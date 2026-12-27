@@ -1,21 +1,16 @@
 import { api } from '../api.js';
 import {
-  EXPENSE_TABLES, METERS, MONTHS, average, billMonth, compareAverages, expenseTotals, monthlyTotals, parseAmount, sum,
-  withConsumption,
+  EXPENSE_TABLES, METERS, MONTHS, average, billMonth, compareAmounts, compareAverages, expenseTotals, monthlyTotals, parseAmount, sum,
 } from '../budget.js';
 import { h } from '../dom.js';
 import {
-  formatCount, formatMonth, formatNumber, formatPercent, formatShortDate, monthName, t,
+  formatCount, formatMonth, formatMoney, formatNumber, formatPercent, formatRate, formatShortDate, monthName, t,
 } from '../i18n.js';
+import { withEstimates } from '../tariffs.js';
+import { field, itemForm, markSent } from './forms.js';
 
 const TABLES = Object.keys(EXPENSE_TABLES);
 const tableName = (table) => t(`expenseTables.${table}`);
-
-const button = (key, onclick, className) => h('button', { type: 'button', class: className, onclick }, t(key));
-const field = (label, control) => h('label', { class: 'field' }, label, control);
-
-/** Marks what was typed as sent, so that the page does not put it back after saving. */
-const markSent = (form) => form.querySelectorAll('input').forEach((input) => { input.defaultValue = input.value; });
 
 /** The months, total, average and comparison columns are the same in every table. */
 function tableTools({ year, previousYear, currentMonth }) {
@@ -74,25 +69,6 @@ function summaryCard(tools, data, previous, previousYear) {
       tools.totals(t('allExpenses'), monthlyTotals(current), monthlyTotals(before))));
 }
 
-/** A form that adds an item, or edits the one passed to show(). */
-function itemForm({ id, build, save, remove, addLabel }) {
-  const form = h('form', { class: 'entry-form', id: `${id}-form` });
-  const show = (item) => {
-    form.onsubmit = (event) => {
-      event.preventDefault();
-      save(item, form);
-    };
-    form.replaceChildren(...build(item, form), h('div', { class: 'actions' },
-      h('button', { class: 'primary' }, t(item ? 'save' : addLabel)),
-      item && button('cancel', () => show()),
-      item && button('remove', () => remove(item), 'danger')));
-    form.classList.toggle('editing', Boolean(item));
-    if (item) form.querySelector('input').focus();
-  };
-  show();
-  return { form, show };
-}
-
 let lastMonth = null; // the month of the last purchase, to add several in a row
 
 function foodCard(tools, { change }, data, previous, now) {
@@ -143,10 +119,32 @@ function fuelCard(tools) {
     tools.table(tableName('fuel'), tools.totals(t('allExpenses'), empty, empty)));
 }
 
+/** Every line of an estimate, to compare with the lines of the real bill. */
+function estimateDetails({ estimate, billMonth: month }, onclose) {
+  const period = (line) => `${formatShortDate(line.from)} – ${formatShortDate(line.to)}`;
+  return h('div', { class: 'details' },
+    h('div', { class: 'page-head' },
+      h('h3', {}, t('estimateOf', { month: formatMonth(month) })),
+      h('button', { type: 'button', onclick: onclose }, t('close'))),
+    estimate.bills.map((bill) => h('div', { class: 'table-scroll', tabindex: '0', role: 'region', 'aria-label': t(`supplies.${bill.supply}`) },
+      h('table', {},
+        h('thead', {}, h('tr', {}, [t(`supplies.${bill.supply}`), t('period'), t('quantity'), t('price'), t('vat'), t('amount')]
+          .map((text) => h('th', { scope: 'col' }, text)))),
+        h('tbody', {},
+          bill.lines.map((line) => h('tr', {},
+            h('th', { scope: 'row' }, t(`tariffFields.${bill.supply}.${line.item}`).replace(/ \(.*\)$/, '')),
+            [period(line), `${formatRate(line.quantity)} ${t(`units.${line.unit}`)}`, formatRate(line.price), line.vat ? `${line.vat}%` : '–', formatNumber(line.amount)]
+              .map((text) => h('td', {}, text)))),
+          bill.vat.map((vat) => h('tr', {},
+            h('th', { scope: 'row' }, `${t('vat')} ${vat.rate}%`), h('td', { colspan: 4 }, formatNumber(vat.base)), h('td', {}, formatNumber(vat.amount)))),
+          h('tr', { class: 'result' },
+            h('th', { scope: 'row' }, t('allExpenses')), h('td', { colspan: 4 }), h('td', {}, formatMoney(bill.total))))))));
+}
+
 /** The readings of a meter: a form, the rows for the table, and a note about those that count for the next year. */
-function meterParts(meter, tools, { change, selectExpenseYear }, data) {
+function meterParts(meter, tools, { change, selectExpenseYear }, data, tariffs) {
   const { fields, optional, uses } = METERS[meter];
-  const readings = withConsumption(meter, data.readings[meter]);
+  const readings = withEstimates(meter, data.readings[meter], tariffs);
   const months = MONTHS.map((_, month) =>
     readings.find((reading) => reading.billMonth === `${tools.year}-${String(month + 1).padStart(2, '0')}`));
 
@@ -176,6 +174,16 @@ function meterParts(meter, tools, { change, selectExpenseYear }, data) {
     remove: (reading) => change(() => api.removeReading(meter, reading.id)),
   });
 
+  const details = h('div', { id: `${meter}-details` });
+  const showDetails = (reading) => details.replaceChildren(...(reading ? [estimateDetails(reading, () => showDetails())] : []));
+  const bills = data[meter].months;
+  const difference = (reading, month) => {
+    if (!reading?.estimate || bills[month].amount === null) return null;
+    const value = bills[month].amount - reading.estimate.total;
+    return h('span', { class: `status ${compareAmounts(bills[month].amount, reading.estimate.total).status}` },
+      `${value > 0 ? '+' : ''}${formatNumber(value)}`);
+  };
+
   const amount = (value) => h('span', { class: value < 0 && 'negative' }, formatCount(value));
   const upcoming = readings.filter((reading) =>
     Number(reading.date.slice(0, 4)) === tools.year && Number(reading.billMonth.slice(0, 4)) > tools.year);
@@ -189,19 +197,29 @@ function meterParts(meter, tools, { change, selectExpenseYear }, data) {
       fields.map((name) => tools.row(t(`meterFields.${name}`), months.map((reading) => reading && formatCount(reading.values[name])))),
       Object.keys(uses).map((use) => tools.row(t(`consumptions.${use}`), months.map((reading) => reading && amount(reading.consumption[use])))),
     ],
+    estimates: [
+      tools.row(t('estimated'), months.map((reading) => reading?.estimate && h('button', {
+        type: 'button', class: 'cell', title: t('seeCalculation'), onclick: () => showDetails(reading),
+      }, formatNumber(reading.estimate.total)))),
+      tools.row(t('difference'), months.map(difference)),
+    ],
+    details,
+    missing: readings.slice(1).some((reading) => months.includes(reading) && !reading.estimate)
+      && h('p', { class: 'missing muted' }, t('estimateMissing'), ' ', h('a', { href: '#/tariffs' }, t('tabs.tariffs'))),
     note: upcoming.length > 0 && h('ul', { class: 'upcoming muted' }, upcoming.map((reading) => h('li', {},
       t('nextYear', { date: formatShortDate(reading.date), month: formatMonth(reading.billMonth) }), ' ',
       Object.entries(reading.consumption).filter(([, value]) => value !== null)
-        .map(([use, value]) => `${t(`consumptions.${use}`)}: ${formatCount(value)}`).join(' · '), ' ',
+        .map(([use, value]) => `${t(`consumptions.${use}`)}: ${formatCount(value)}`).join(' · '),
+      reading.estimate && ` · ${t('estimated')}: ${formatMoney(reading.estimate.total)}`, ' ',
       h('button', { type: 'button', class: 'link', onclick: () => selectExpenseYear(Number(reading.billMonth.slice(0, 4))) },
         reading.billMonth.slice(0, 4))))),
   };
 }
 
-function billCard(table, tools, context, data, previous) {
+function billCard(table, tools, context, data, previous, tariffs) {
   const { change } = context;
   const { months } = data[table];
-  const meter = Object.hasOwn(METERS, table) && meterParts(table, tools, context, data);
+  const meter = Object.hasOwn(METERS, table) && meterParts(table, tools, context, data, tariffs);
 
   const amountCell = (bill, month) => h('input', {
     id: `${table}-${month}`,
@@ -231,15 +249,16 @@ function billCard(table, tools, context, data, previous) {
     tools.table(tableName(table),
       meter && meter.rows,
       tools.totals(t('amountToPay'), expenseTotals(data[table]), expenseTotals(previous[table]), { cells: months.map(amountCell) }),
+      meter && meter.estimates,
       tools.row(t('paidQuestion'), months.map(paidCell))),
-    meter && meter.note);
+    meter && [meter.details, meter.missing, meter.note]);
 }
 
 export async function expensesView(context) {
   const { state, now, selectExpenseYear } = context;
   const year = state.expenseYear;
   const previousYear = year - 1;
-  const [data, previous] = await Promise.all([api.expenses(year), api.expenses(previousYear)]);
+  const [data, previous, tariffs] = await Promise.all([api.expenses(year), api.expenses(previousYear), api.tariffs()]);
   const years = [...new Set([...state.years, ...state.expenseYears, now.getFullYear(), year])].sort((a, b) => b - a);
   const tools = tableTools({ year, previousYear, currentMonth: year === now.getFullYear() ? now.getMonth() : null });
 
@@ -252,5 +271,5 @@ export async function expensesView(context) {
     summaryCard(tools, data, previous, previousYear),
     foodCard(tools, context, data, previous, now),
     fuelCard(tools),
-    TABLES.filter((table) => EXPENSE_TABLES[table] === 'bills').map((table) => billCard(table, tools, context, data, previous)));
+    TABLES.filter((table) => EXPENSE_TABLES[table] === 'bills').map((table) => billCard(table, tools, context, data, previous, tariffs)));
 }

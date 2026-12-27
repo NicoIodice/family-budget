@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { before, test } from 'node:test';
 import { JSDOM } from 'jsdom';
-import { addDummyExpenses, dummyYear, startApp } from './helpers/dummy.js';
+import { addDummyExpenses, dummyTariff, dummyYear, startApp } from './helpers/dummy.js';
 
 const YEAR = new Date().getFullYear();
 const realFetch = globalThis.fetch;
@@ -46,7 +46,7 @@ test('the interface works from the landing page to the settings', async (t) => {
 
   await t.test('landing page in Portuguese, with every tab', () => {
     assert.equal(document.documentElement.lang, 'pt-PT');
-    assert.deepEqual(texts('nav a'), ['Início', 'Visão Geral', 'Gráficos', 'Despesas Mensais', 'Carro', 'Despesas Anteriores']);
+    assert.deepEqual(texts('nav a'), ['Início', 'Visão Geral', 'Gráficos', 'Despesas Mensais', 'Tarifas', 'Carro', 'Despesas Anteriores']);
     assert.equal(document.querySelectorAll('.stats dd').length, 3);
   });
 
@@ -114,8 +114,8 @@ test('the interface works from the landing page to the settings', async (t) => {
 
   await t.test('language and design are saved', async () => {
     $('header [lang="en"]').click();
-    await until(() => document.documentElement.lang === 'en');
-    assert.equal($('h1').textContent, 'Settings');
+    await until(() => $('h1').textContent === 'Settings');
+    assert.equal(document.documentElement.lang, 'en');
     $('[name="theme"][value="dark"]').click();
     await until(() => document.documentElement.dataset.theme === 'dark');
     $('[name="accent"][value="violet"]').click();
@@ -209,5 +209,69 @@ test('the expenses page', async (t) => {
     await until(() => $('#expense-year').value === String(YEAR + 1));
     assert.equal(cells([...document.querySelectorAll('#water tbody tr')][1])[1], '120');
     assert.equal($('#water .upcoming'), null);
+  });
+});
+
+test('tariffs and the estimated bills', async (t) => {
+  const { url, store } = await startApp(t);
+  baseUrl = url;
+  await main.start();
+  await go('tariffs');
+  const input = (name) => $(`#tariff-water-form [name="${name}"]`);
+  const reading = (month, water) => store.addReading('water', { date: `${YEAR}-0${month}-20`, billMonth: `${YEAR}-0${month + 2}`, values: { water } });
+
+  await t.test('a tariff is added, and the next one starts with its prices', async () => {
+    assert.match($('#tariffs-water').textContent, /Ainda não há tarifas/);
+    $('#tariff-water-form button').click();
+    const { from, values } = dummyTariff('water', `${YEAR}-01-01`);
+    input('from').value = from;
+    for (const [name, value] of Object.entries(values)) input(name).value = String(value);
+    fire($('#tariff-water-form'), 'submit');
+    await until(() => document.querySelectorAll('#tariffs-water thead .link').length === 1);
+
+    $('#tariff-water-form button').click();
+    assert.equal(input('waste').value, '0.5');
+    input('from').value = `${YEAR}-05-10`;
+    input('waste').value = '0.6';
+    fire($('#tariff-water-form'), 'submit');
+    await until(() => document.querySelectorAll('#tariffs-water thead .link').length === 2);
+    assert.match(texts('#tariffs-water thead .link')[1], new RegExp(`09/05/${YEAR % 100}`));
+    assert.deepEqual(texts('#tariffs-water .status'), ['+20%']);
+  });
+
+  await t.test('a tariff can be changed and removed', async () => {
+    $('#tariffs-water thead .link').click();
+    assert.equal(input('from').value, `${YEAR}-05-10`);
+    input('waste').value = '0.55';
+    fire($('#tariff-water-form'), 'submit');
+    await until(() => texts('#tariffs-water .status')[0] === '+10%');
+    $('#tariffs-water thead .link').click();
+    $('#tariff-water-form .danger').click();
+    await until(() => document.querySelectorAll('#tariffs-water thead .link').length === 1);
+  });
+
+  await t.test('the bill is estimated, explained, and compared with the amount billed', async () => {
+    await reading(1, 100);
+    await reading(2, 110);
+    await store.updateBill(YEAR, 'water', 3, { amount: 40 });
+    await go('monthly');
+    const row = (name) => [...document.querySelectorAll('#water tbody tr')].find((item) => item.firstChild.textContent === name);
+    const estimate = row('Valor estimado').children[4].firstChild;
+    const { total } = (await import('../public/js/tariffs.js')).withEstimates('water', (await store.getExpenses(YEAR)).readings.water, await store.getTariffs())[1].estimate;
+    assert.equal(estimate.textContent, total.toFixed(2).replace('.', ','));
+    assert.equal(row('Cobrado menos estimado').children[4].firstChild.className, 'status bad');
+    assert.equal($('#water-details').children.length, 0);
+    estimate.click();
+    assert.match($('#water-details').textContent, /1\.º escalão/);
+    $('#water-details button').click();
+    assert.equal($('#water-details').children.length, 0);
+  });
+
+  await t.test('a reading that cannot be estimated says why', async () => {
+    assert.equal($('#water .missing'), null);
+    await reading(3, 90);
+    await go('home');
+    await go('monthly');
+    assert.match($('#water .missing').textContent, /leituras sem valor estimado/);
   });
 });

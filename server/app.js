@@ -57,6 +57,7 @@ async function handleApi(store, request, response, pathname) {
   const food = /^(POST|PUT|DELETE) \/api\/expenses\/(\d{4})\/food(?:\/([\w-]+))?$/.exec(route);
   const bill = /^PUT \/api\/expenses\/(\d{4})\/([a-z]+)\/(1[0-2]|[1-9])$/.exec(route);
   const reading = /^(POST|PUT|DELETE) \/api\/readings\/([a-z]+)(?:\/([\w-]+))?$/.exec(route);
+  const tariff = /^(POST|PUT|DELETE) \/api\/tariffs\/([a-z]+)(?:\/([\w-]+))?$/.exec(route);
   const member = /^(PUT|DELETE) \/api\/members\/([\w-]+)$/.exec(route);
 
   if (route === 'GET /api/state') {
@@ -90,6 +91,18 @@ async function handleApi(store, request, response, pathname) {
     if (method === 'PUT' && id) return send(response, 200, await store.updateReading(meter, id, await readBody(request)));
     if (method === 'DELETE' && id) {
       await store.removeReading(meter, id);
+      return send(response, 200, {});
+    }
+  }
+  if (route === 'GET /api/tariffs') {
+    return send(response, 200, await store.getTariffs());
+  }
+  if (tariff) {
+    const [, method, supply, id] = tariff;
+    if (method === 'POST' && !id) return send(response, 201, await store.addTariff(supply, await readBody(request)));
+    if (method === 'PUT' && id) return send(response, 200, await store.updateTariff(supply, id, await readBody(request)));
+    if (method === 'DELETE' && id) {
+      await store.removeTariff(supply, id);
       return send(response, 200, {});
     }
   }

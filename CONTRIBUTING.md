@@ -24,7 +24,7 @@ The repository is not a place for personal data.
 
 | What changed | Where to test it |
 | --- | --- |
-| Calculations | `test/budget.test.js` |
+| Calculations | `test/budget.test.js`, `test/tariffs.test.js` |
 | API, validation | `test/api.test.js` |
 | Storage adapters | `test/storage.test.js` |
 | Excel import | `test/import.test.js` |
@@ -36,7 +36,7 @@ A bug fix starts with a test that fails. Layout and colours are not covered by t
 ## Code
 
 - Plain HTML, CSS and JavaScript modules, with no build step. The application has no runtime dependencies; discuss before adding one.
-- `public/js/budget.js` holds all calculations, without DOM or server code.
+- `public/js/budget.js` and `public/js/tariffs.js` (estimated bills) hold all calculations, without DOM or server code.
 - Only `server/storage/` knows where data is kept. Everything else goes through `server/store.js`.
 - Create elements with `h()` from `public/js/dom.js`. Never use `innerHTML`.
 - Every visible text goes in `public/js/i18n.js`, in PT-PT and EN.

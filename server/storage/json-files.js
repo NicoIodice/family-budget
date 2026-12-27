@@ -1,6 +1,21 @@
 import { mkdir, readFile, readdir, rename, rm, writeFile } from 'node:fs/promises';
 import { randomUUID } from 'node:crypto';
 import path from 'node:path';
+import { setTimeout as wait } from 'node:timers/promises';
+
+const RETRIES = 8;
+
+/** Windows refuses to replace a file while another program (antivirus, Dropbox) has it open, so try for about 2 seconds. */
+async function replace(temporary, file) {
+  for (let attempt = 1; ; attempt += 1) {
+    try {
+      return await rename(temporary, file);
+    } catch (error) {
+      if (attempt > RETRIES || !['EPERM', 'EACCES', 'EBUSY'].includes(error.code)) throw error;
+      await wait(attempt * 50);
+    }
+  }
+}
 
 /**
  * Storage adapter that keeps each document in its own JSON file: "years/2030" is <dataDir>/years/2030.json.
@@ -40,7 +55,7 @@ export function createJsonFiles(dataDir) {
     const temporary = `${file}.${randomUUID()}.tmp`;
     try {
       await writeFile(temporary, `${JSON.stringify(value, null, 2)}\n`, 'utf8');
-      await rename(temporary, file);
+      await replace(temporary, file);
     } finally {
       await rm(temporary, { force: true });
     }

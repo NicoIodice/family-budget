@@ -7,6 +7,7 @@ import { homeView } from './views/home.js';
 import { overviewView } from './views/overview.js';
 import { placeholderView } from './views/placeholder.js';
 import { settingsView } from './views/settings.js';
+import { tariffsView } from './views/tariffs.js';
 
 // To add a page: create its view and register it here.
 export const PAGES = {
@@ -14,6 +15,7 @@ export const PAGES = {
   overview: overviewView,
   charts: placeholderView,
   monthly: expensesView,
+  tariffs: tariffsView,
   car: placeholderView,
   previous: placeholderView,
   settings: settingsView,

@@ -1,8 +1,9 @@
 import { randomUUID } from 'node:crypto';
 import { EXPENSE_TABLES, METERS } from '../public/js/budget.js';
+import { SUPPLIES } from '../public/js/tariffs.js';
 import {
   DEFAULT_CONFIG, ValidationError, checkExpenseYear, validateBill, validateEntry, validateMember, validatePreferences,
-  validateReading, validateYear,
+  validateReading, validateTariff, validateYear,
 } from './schema.js';
 
 const BILL_TABLES = Object.keys(EXPENSE_TABLES).filter((table) => EXPENSE_TABLES[table] === 'bills');
@@ -17,6 +18,7 @@ const emptyTable = (table) => (EXPENSE_TABLES[table] === 'bills'
  *   years/<year>               the overview of one budget year
  *   expenses/<year>/<table>    one expense table (food, water, ...) of one year
  *   readings/<meter>           every reading of one meter, because consumption continues from year to year
+ *   tariffs/<supply>           the prices of water, electricity or gas, with the date each started
  */
 export function createStore(storage) {
   const expenseKey = (year, table) => `expenses/${year}/${table}`;
@@ -54,6 +56,11 @@ export function createStore(storage) {
   const updateReadings = async (meter, change) => {
     if (!Object.hasOwn(METERS, meter)) throw new ValidationError('notFound', 404);
     return edit(`readings/${meter}`, (saved) => saved ?? { schemaVersion: 1, meter, readings: [] }, change);
+  };
+
+  const updateTariffs = async (supply, change) => {
+    if (!Object.hasOwn(SUPPLIES, supply)) throw new ValidationError('notFound', 404);
+    return edit(`tariffs/${supply}`, (saved) => saved ?? { schemaVersion: 1, supply, tariffs: [] }, change);
   };
 
   function find(list, id, code) {
@@ -125,6 +132,27 @@ export function createStore(storage) {
 
     removeReading: (meter, id) => updateReadings(meter, (data) => {
       data.readings.splice(data.readings.indexOf(find(data.readings, id, 'entryNotFound')), 1);
+    }),
+
+    /** Every tariff of every supply. */
+    async getTariffs() {
+      return Object.fromEntries(await Promise.all(Object.keys(SUPPLIES).map(async (supply) =>
+        [supply, (await storage.read(`tariffs/${supply}`))?.tariffs ?? []])));
+    },
+
+    addTariff: (supply, input) => updateTariffs(supply, (data) => {
+      const tariff = { id: randomUUID(), ...validateTariff(supply, input, data.tariffs) };
+      data.tariffs.push(tariff);
+      return tariff;
+    }),
+
+    updateTariff: (supply, id, input) => updateTariffs(supply, (data) => Object.assign(
+      find(data.tariffs, id, 'entryNotFound'),
+      validateTariff(supply, input, data.tariffs.filter((item) => item.id !== id)),
+    )),
+
+    removeTariff: (supply, id) => updateTariffs(supply, (data) => {
+      data.tariffs.splice(data.tariffs.indexOf(find(data.tariffs, id, 'entryNotFound')), 1);
     }),
 
     addMember: (input) => updateConfig((config) => {

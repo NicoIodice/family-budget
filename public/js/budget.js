@@ -65,19 +65,24 @@ export function expenseTotals({ entries, months }) {
 
 const TOLERANCE = 0.05;
 
+/** The same or less is good, up to 5% more is a warning, and above that is bad. */
+export function compareAmounts(current, previous) {
+  let status = 'bad';
+  if (current <= previous) status = 'good';
+  else if (current <= previous * (1 + TOLERANCE) + 1e-9) status = 'warning';
+  return { status, change: previous > 0 ? (current - previous) / previous : null };
+}
+
 /**
- * Compares the monthly average with the year before: the same or less is good, up to 5% more is a warning,
- * above that is bad. Only months filled in both years count, so an unfinished year is compared fairly.
+ * Compares the monthly average with the year before. Only months filled in both years count, so an
+ * unfinished year is compared fairly.
  */
 export function compareAverages(values, previousValues) {
   const both = MONTHS.map((_, month) => month).filter((month) => values[month] !== null && previousValues[month] !== null);
   if (!both.length) return null;
   const current = average(both.map((month) => values[month]));
   const previous = average(both.map((month) => previousValues[month]));
-  let status = 'bad';
-  if (current <= previous) status = 'good';
-  else if (current <= cents(previous * (1 + TOLERANCE))) status = 'warning';
-  return { status, previous, months: both.length, change: previous > 0 ? (current - previous) / previous : null };
+  return { ...compareAmounts(current, previous), previous, months: both.length };
 }
 
 /** Reads what a person types: "12,50", "1.234,50" or a sum such as "10,20 + 5,30". Empty gives null. */
@@ -94,17 +99,19 @@ export function parseAmount(text) {
 
 /**
  * Meters that are read by the family. "delay" is the usual number of months between a reading and the month
- * its bill counts for; each reading keeps its own month, so exceptions are possible.
+ * its bill counts for; each reading keeps its own month, so exceptions are possible. Since November 2026 Endesa
+ * asks for readings in the first days of the month and bills them in the same month.
  */
 export const METERS = {
-  endesa: { delay: 1, fields: ['offPeak', 'peak', 'mid', 'gas'], optional: ['gas'], uses: { electricity: ['offPeak', 'peak', 'mid'], gas: ['gas'] } },
+  endesa: { delay: 1, newDelay: { from: '2026-11-01', delay: 0 }, fields: ['offPeak', 'peak', 'mid', 'gas'], optional: ['gas'], uses: { electricity: ['offPeak', 'peak', 'mid'], gas: ['gas'] } },
   water: { delay: 2, fields: ['water'], optional: [], uses: { water: ['water'] } },
 };
 
 /** The month ("2031-01") that a reading taken on a date ("2030-11-20") normally counts for. */
 export function billMonth(meter, date) {
   const [year, month] = date.split('-').map(Number);
-  const index = year * 12 + (month - 1) + METERS[meter].delay;
+  const { delay, newDelay } = METERS[meter];
+  const index = year * 12 + (month - 1) + (newDelay && date >= newDelay.from ? newDelay.delay : delay);
   return `${Math.floor(index / 12)}-${String((index % 12) + 1).padStart(2, '0')}`;
 }
 

@@ -3,7 +3,7 @@ import { readFile, readdir, writeFile } from 'node:fs/promises';
 import http from 'node:http';
 import path from 'node:path';
 import { test } from 'node:test';
-import { dummyYear, startApp } from './helpers/dummy.js';
+import { dummyTariff, dummyYear, startApp } from './helpers/dummy.js';
 
 const send = (url, method, body, headers = { 'Content-Type': 'application/json' }) =>
   fetch(url, { method, headers, body: JSON.stringify(body) });
@@ -151,4 +151,34 @@ test('invalid expenses and readings are refused', async (t) => {
   }
   assert.equal((await send(`${url}/api/readings/water/${id}`, 'PUT', { ...reading, values: { water: 6 } })).status, 200);
   assert.equal((await fetch(`${url}/api/readings/water/${id}`, { method: 'DELETE' })).status, 200);
+});
+
+test('tariffs are saved in one file per supply, and invalid ones are refused', async (t) => {
+  const { url, dataDir } = await startApp(t);
+  const tariff = dummyTariff('gas', '2030-01-01');
+  const added = await send(`${url}/api/tariffs/gas`, 'POST', tariff);
+  assert.equal(added.status, 201);
+  const { id } = await added.json();
+  assert.deepEqual(await readdir(path.join(dataDir, 'tariffs')), ['gas.json']);
+  const changed = { from: '2030-02-01', values: { ...tariff.values, energy: 0.123456 } };
+  assert.equal((await send(`${url}/api/tariffs/gas/${id}`, 'PUT', changed)).status, 200);
+  const tariffs = await (await fetch(`${url}/api/tariffs`)).json();
+  assert.deepEqual(tariffs, { water: [], electricity: [], gas: [{ id, ...changed }] });
+
+  const cases = [
+    ['gas', changed, 409, 'duplicateTariff'],
+    ['gas', { ...tariff, from: '' }, 400, 'invalidDate'],
+    ['gas', { ...tariff, values: { ...tariff.values, energy: null } }, 400, 'invalidTariff'],
+    ['gas', { ...tariff, values: { ...tariff.values, discount: 101 } }, 400, 'invalidTariff'],
+    ['gas', { ...tariff, values: { ...tariff.values, energy: -1 } }, 400, 'invalidTariff'],
+    ['constructor', tariff, 404, 'notFound'],
+  ];
+  for (const [supply, body, status, error] of cases) {
+    const response = await send(`${url}/api/tariffs/${supply}`, 'POST', body);
+    assert.deepEqual([response.status, (await response.json()).error], [status, error]);
+  }
+  const water = dummyTariff('water', '2030-01-01');
+  water.values.waterTier3 = null;
+  assert.equal((await send(`${url}/api/tariffs/water`, 'POST', water)).status, 201);
+  assert.equal((await fetch(`${url}/api/tariffs/gas/${id}`, { method: 'DELETE' })).status, 200);
 });

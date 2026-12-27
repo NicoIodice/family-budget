@@ -3,8 +3,8 @@ import { sum, summarise } from '../budget.js';
 import { h } from '../dom.js';
 import { formatDate, formatMoney, t } from '../i18n.js';
 
-const CARDS = ['overview', 'charts', 'monthly', 'car', 'previous', 'settings'];
-const READY = ['overview', 'monthly', 'settings'];
+const CARDS = ['overview', 'charts', 'monthly', 'tariffs', 'car', 'previous', 'settings'];
+const READY = ['overview', 'monthly', 'tariffs', 'settings'];
 
 export async function homeView({ state, now }) {
   const summary = state.year && summarise(await api.year(state.year));

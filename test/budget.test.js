@@ -84,7 +84,9 @@ test('readings count for later months, also across the year', () => {
   assert.equal(billMonth('water', '2030-10-22'), '2030-12');
   assert.equal(billMonth('water', '2030-11-20'), '2031-01');
   assert.equal(billMonth('water', '2030-12-19'), '2031-02');
-  assert.equal(billMonth('endesa', '2030-12-23'), '2031-01');
+  assert.equal(billMonth('endesa', '2026-10-23'), '2026-11');
+  assert.equal(billMonth('endesa', '2026-11-04'), '2026-11'); // billed in the same month since then
+  assert.equal(billMonth('endesa', '2030-12-04'), '2030-12');
 });
 
 test('consumption is the difference to the previous reading', () => {

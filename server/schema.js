@@ -1,4 +1,5 @@
 import { METERS } from '../public/js/budget.js';
+import { PERCENT_FIELDS, SUPPLIES } from '../public/js/tariffs.js';
 
 export const DEFAULT_CONFIG = Object.freeze({
   schemaVersion: 1,
@@ -101,6 +102,24 @@ export function validateBill(input, current) {
     next.paid = input.paid;
   }
   return next;
+}
+
+/** The prices of one supply from a date on. Only one tariff can start on a date. */
+export function validateTariff(supply, input, others) {
+  if (!isObject(input) || !isObject(input.values)) throw new ValidationError('invalidTariff');
+  const from = validateDate(input.from);
+  if (!from) throw new ValidationError('invalidDate');
+  if (others.some((other) => other.from === from)) throw new ValidationError('duplicateTariff', 409);
+  const { fields, optional } = SUPPLIES[supply];
+  const values = Object.fromEntries(fields.map((field) => {
+    const value = input.values[field] ?? null;
+    const maximum = PERCENT_FIELDS.includes(field) ? 100 : 10_000;
+    if (value === null ? !optional.includes(field) : !(Number.isFinite(value) && value >= 0 && value <= maximum)) {
+      throw new ValidationError('invalidTariff');
+    }
+    return [field, value];
+  }));
+  return { from, values };
 }
 
 /** One meter reading. billMonth is the month its bill counts for, and only one reading can count for a month. */

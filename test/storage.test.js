@@ -1,6 +1,6 @@
 // What every storage adapter must do. A new one, such as a database, is added to ADAPTERS.
 import assert from 'node:assert/strict';
-import { mkdtemp } from 'node:fs/promises';
+import { mkdtemp, open } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
@@ -41,3 +41,13 @@ for (const [name, create] of Object.entries(ADAPTERS)) {
     assert.equal((await store.getConfig()).members.length, 1);
   });
 }
+
+test('JSON files: saving waits when another program, such as Dropbox, has the file open', async () => {
+  const dataDir = await mkdtemp(path.join(tmpdir(), 'family-budget-'));
+  const storage = createJsonFiles(dataDir);
+  await storage.write('config', { n: 1 });
+  const other = await open(path.join(dataDir, 'config.json')); // Windows refuses to replace an open file
+  setTimeout(() => other.close(), 150);
+  await storage.write('config', { n: 2 });
+  assert.deepEqual(await storage.read('config'), { n: 2 });
+});

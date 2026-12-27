@@ -41,6 +41,22 @@ export async function addDummyExpenses(store, year, { factor = 1, months = 12 } 
   }
 }
 
+/** Invented prices with round numbers. "factor" makes a later tariff more expensive. */
+export function dummyTariff(supply, from, factor = 1) {
+  const prices = {
+    water: { waterDay: 0.1, waterTier1: 0.5, waterTier2: 1, waterTier3: 2, waterResource: 0.1, sewageDay: 0.1, sewage: 0.5, sewageResource: 0.1, wasteDay: 0.1, waste: 0.5, wasteManagement: 0.1 },
+    electricity: { energy: 0.2, powerDay: 0.3, accessDay: 0.2, audiovisualMonth: 3, dgegMonth: 0.1, energyTax: 0.001 },
+    gas: { energy: 0.1, fixedDay: 0.2, accessDay: 0.1, energyTax: 0.01, subsoil: 0.01, subsoilDay: 0.01 },
+  }[supply];
+  const fixed = {
+    water: { vatReduced: 6 },
+    electricity: { discount: 10, reducedKwh: 200, vatReduced: 6, vatNormal: 23 },
+    gas: { discount: 10, kwhPerM3: 11, vatReduced: 6, vatNormal: 23 },
+  }[supply];
+  const values = Object.fromEntries(Object.entries(prices).map(([name, price]) => [name, Number((price * factor).toFixed(6))]));
+  return { from, values: { ...values, ...fixed } };
+}
+
 /** Storage kept in memory: shows that the store does not depend on files. */
 export function createMemoryStorage() {
   const documents = new Map();

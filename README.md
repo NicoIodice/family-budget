@@ -37,6 +37,7 @@ Data folder, with each kind of data in its own file:
 | `config.json` | Members, line ownership, preferences |
 | `years/<year>.json` | The overview of one year |
 | `expenses/<year>/<table>.json` | One expense table (food, endesa, water, vodafone, condominium) of one year |
+| `tariffs/<supply>.json` | The prices of water, electricity and gas, with the date each started |
 | `readings/<meter>.json` | The meter readings of water and Endesa, for all years |
 
 `server/store.js` holds what the application can do with the data. `server/storage/json-files.js` is the adapter that keeps it in files; a database needs another adapter with the same four functions.

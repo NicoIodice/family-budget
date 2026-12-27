@@ -8,6 +8,9 @@
   --text: light-dark(#142024, #e8eef0);
   --muted: light-dark(#566469, #9babb0);
   --danger: light-dark(#b42318, #ff9a8f);
+  --good: light-dark(#176b3a, #6fdc9a);
+  --warning: light-dark(#7a5200, #f5cd62);
+  --warning-soft: light-dark(#ffec9e, #4d3f0f);
   --on-accent: light-dark(#ffffff, #0e1315);
   --teal: light-dark(#0f766e, #2dd4bf);
   --blue: light-dark(#2563eb, #7db0ff);
@@ -94,6 +97,26 @@ tbody tr > th:first-child { min-width: 190px; max-width: 250px; white-space: nor
 .total, .result > * { font-weight: 650; }
 .now { background: var(--soft); }
 .negative { color: var(--danger); }
+
+/* Expenses */
+.expenses th, .expenses td { padding-inline: 5px; }
+.expenses thead .total { white-space: normal; }
+.expenses tbody tr > th:first-child { min-width: 150px; }
+.expenses .status { padding-inline: 6px; }
+.expenses td:empty { background: var(--raised); }
+.cell { width: 100%; max-width: 84px; min-width: 56px; min-height: 28px; padding: 0 6px; border-color: transparent; border-radius: 6px; background: none; text-align: right; }
+input.cell { min-height: 28px; padding: 0 4px; border-color: var(--line); border-radius: 6px; }
+.status { display: inline-block; min-height: 0; padding: 2px 8px; border: 1px solid transparent; border-radius: 6px; font-weight: 600; white-space: nowrap; }
+.status.good { background: color-mix(in srgb, var(--good) 16%, var(--surface)); color: var(--good); }
+.status.warning { background: var(--warning-soft); color: var(--warning); }
+.status.bad { background: color-mix(in srgb, var(--danger) 14%, var(--surface)); color: var(--danger); }
+.entry-form { display: flex; flex-wrap: wrap; align-items: end; gap: 10px 12px; margin-top: 14px; }
+.entry-form input { width: 170px; color: var(--text); }
+.entry-form input[type='number'] { width: 130px; }
+.entry-form.editing { padding: 12px; border-radius: 10px; background: var(--soft); }
+.actions { display: flex; gap: 8px; }
+.upcoming { list-style: none; margin-top: 12px; font-size: 0.86rem; }
+.link { min-height: 0; padding: 0; border: 0; background: none; color: var(--accent); text-decoration: underline; }
 
 /* Chart */
 .chart { position: relative; min-width: 620px; margin-top: 12px; }

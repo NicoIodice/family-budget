@@ -1,92 +1,131 @@
-import { mkdir, readFile, readdir, rename, rm, writeFile } from 'node:fs/promises';
 import { randomUUID } from 'node:crypto';
-import path from 'node:path';
-import { DEFAULT_CONFIG, ValidationError, validateMember, validatePreferences, validateYear } from './schema.js';
+import { EXPENSE_TABLES, METERS } from '../public/js/budget.js';
+import {
+  DEFAULT_CONFIG, ValidationError, checkExpenseYear, validateBill, validateEntry, validateMember, validatePreferences,
+  validateReading, validateYear,
+} from './schema.js';
+
+const BILL_TABLES = Object.keys(EXPENSE_TABLES).filter((table) => EXPENSE_TABLES[table] === 'bills');
+const emptyTable = (table) => (EXPENSE_TABLES[table] === 'bills'
+  ? { months: Array.from({ length: 12 }, () => ({ amount: null, paid: false })) }
+  : { entries: [] });
 
 /**
- * JSON file storage:
- *   <dataDir>/config.json        members, line ownership and preferences
- *   <dataDir>/years/<year>.json  one file per budget year
+ * Everything the application can read and save. It works with any storage adapter (see storage/json-files.js).
+ * Each document is kept apart:
+ *   config                     members, line ownership and preferences
+ *   years/<year>               the overview of one budget year
+ *   expenses/<year>/<table>    one expense table (food, water, ...) of one year
+ *   readings/<meter>           every reading of one meter, because consumption continues from year to year
  */
-export function createStore(dataDir) {
-  const configFile = path.join(dataDir, 'config.json');
-  const yearsDir = path.join(dataDir, 'years');
-  const yearFile = (year) => path.join(yearsDir, `${year}.json`);
-  let queue = Promise.resolve();
-
-  async function readJson(file) {
-    let text;
-    try {
-      text = await readFile(file, 'utf8');
-    } catch (error) {
-      if (error.code === 'ENOENT') return null;
-      throw error;
-    }
-    try {
-      return JSON.parse(text);
-    } catch {
-      // Never fall back to defaults here: the next save would erase the user's data.
-      throw new Error(`Invalid JSON in ${file}`);
-    }
-  }
-
-  // Write to a temporary file first, so an interruption never leaves half a file.
-  async function writeJson(file, value) {
-    await mkdir(path.dirname(file), { recursive: true });
-    const temporary = `${file}.${randomUUID()}.tmp`;
-    try {
-      await writeFile(temporary, `${JSON.stringify(value, null, 2)}\n`, 'utf8');
-      await rename(temporary, file);
-    } finally {
-      await rm(temporary, { force: true });
-    }
-  }
+export function createStore(storage) {
+  const expenseKey = (year, table) => `expenses/${year}/${table}`;
 
   async function getConfig() {
-    const saved = (await readJson(configFile)) ?? {};
-    return {
-      ...structuredClone(DEFAULT_CONFIG),
-      ...saved,
-      preferences: { ...DEFAULT_CONFIG.preferences, ...saved.preferences },
-    };
+    const saved = (await storage.read('config')) ?? {};
+    return withDefaults(saved);
   }
 
-  // Changes run one at a time so that parallel requests cannot overwrite each other.
-  function updateConfig(change) {
-    const run = queue.then(async () => {
-      const config = await getConfig();
-      const result = change(config);
-      await writeJson(configFile, config);
-      return result;
+  const withDefaults = (saved) => ({
+    ...structuredClone(DEFAULT_CONFIG),
+    ...saved,
+    preferences: { ...DEFAULT_CONFIG.preferences, ...saved?.preferences },
+  });
+
+  /** Applies change(document) to a document, saves it, and returns what change returned. */
+  async function edit(key, prepare, change) {
+    let result;
+    await storage.update(key, (saved) => {
+      const document = prepare(saved);
+      result = change(document);
+      return document;
     });
-    queue = run.catch(() => {});
-    return run;
+    return result;
   }
 
-  function findMember(config, id) {
-    const member = config.members.find((item) => item.id === id);
-    if (!member) throw new ValidationError('memberNotFound', 404);
-    return member;
+  const updateConfig = (change) => edit('config', withDefaults, change);
+
+  const updateExpenses = async (year, table, change) => edit(
+    expenseKey(checkExpenseYear(year), table),
+    (saved) => saved ?? { schemaVersion: 1, year, table, ...emptyTable(table) },
+    change,
+  );
+
+  const updateReadings = async (meter, change) => {
+    if (!Object.hasOwn(METERS, meter)) throw new ValidationError('notFound', 404);
+    return edit(`readings/${meter}`, (saved) => saved ?? { schemaVersion: 1, meter, readings: [] }, change);
+  };
+
+  function find(list, id, code) {
+    const item = list.find((candidate) => candidate.id === id);
+    if (!item) throw new ValidationError(code, 404);
+    return item;
   }
+  const findMember = (config, id) => find(config.members, id, 'memberNotFound');
 
   return {
     getConfig,
 
     async listYears() {
-      let files = [];
-      try {
-        files = await readdir(yearsDir);
-      } catch (error) {
-        if (error.code !== 'ENOENT') throw error;
-      }
-      return files
-        .filter((name) => /^\d{4}\.json$/.test(name))
-        .map((name) => Number(name.slice(0, 4)))
-        .sort((a, b) => a - b);
+      return (await storage.keys('years/'))
+        .filter((key) => /^years\/\d{4}$/.test(key))
+        .map((key) => Number(key.slice(-4)));
     },
 
-    getYear: (year) => readJson(yearFile(year)),
-    saveYear: (data) => writeJson(yearFile(data.year), validateYear(data)),
+    getYear: (year) => storage.read(`years/${year}`),
+    saveYear: async (data) => storage.write(`years/${data.year}`, validateYear(data)),
+
+    async listExpenseYears() {
+      const years = (await storage.keys('expenses/')).map((key) => Number(/^expenses\/(\d{4})\/[a-z]+$/.exec(key)?.[1]));
+      return [...new Set(years.filter(Boolean))];
+    },
+
+    /** All the expense tables of a year, and the readings of every year. What has no data yet is empty. */
+    async getExpenses(year) {
+      checkExpenseYear(year);
+      const tables = await Promise.all(Object.keys(EXPENSE_TABLES).map(async (table) =>
+        [table, (await storage.read(expenseKey(year, table))) ?? emptyTable(table)]));
+      const readings = await Promise.all(Object.keys(METERS).map(async (meter) =>
+        [meter, (await storage.read(`readings/${meter}`))?.readings ?? []]));
+      return { year, ...Object.fromEntries(tables), readings: Object.fromEntries(readings) };
+    },
+
+    addFood: (year, input) => updateExpenses(year, 'food', (data) => {
+      const entry = { id: randomUUID(), ...validateEntry(input) };
+      data.entries.push(entry);
+      return entry;
+    }),
+
+    updateFood: (year, id, input) => updateExpenses(year, 'food', (data) =>
+      Object.assign(find(data.entries, id, 'entryNotFound'), validateEntry(input))),
+
+    removeFood: (year, id) => updateExpenses(year, 'food', (data) => {
+      data.entries.splice(data.entries.indexOf(find(data.entries, id, 'entryNotFound')), 1);
+    }),
+
+    /** Changes the amount or the paid mark of one month (0 to 11). */
+    updateBill: async (year, table, month, input) => {
+      if (!BILL_TABLES.includes(table)) throw new ValidationError('notFound', 404);
+      return updateExpenses(year, table, (data) => {
+        data.months[month] = validateBill(input, data.months[month]);
+        return data.months[month];
+      });
+    },
+
+    addReading: (meter, input) => updateReadings(meter, (data) => {
+      const reading = { id: randomUUID(), ...validateReading(meter, input, data.readings) };
+      data.readings.push(reading);
+      return reading;
+    }),
+
+    updateReading: (meter, id, input) => updateReadings(meter, (data) => Object.assign(
+      find(data.readings, id, 'entryNotFound'),
+      validateReading(meter, input, data.readings.filter((item) => item.id !== id)),
+    )),
+
+    removeReading: (meter, id) => updateReadings(meter, (data) => {
+      data.readings.splice(data.readings.indexOf(find(data.readings, id, 'entryNotFound')), 1);
+    }),
 
     addMember: (input) => updateConfig((config) => {
       const member = { id: randomUUID(), ...validateMember(input, config.members) };

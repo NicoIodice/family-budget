@@ -53,16 +53,49 @@ function isLocal({ headers }) {
 async function handleApi(store, request, response, pathname) {
   const route = `${request.method} ${pathname}`;
   const year = /^GET \/api\/years\/(\d{4})$/.exec(route);
+  const expenses = /^GET \/api\/expenses\/(\d{4})$/.exec(route);
+  const food = /^(POST|PUT|DELETE) \/api\/expenses\/(\d{4})\/food(?:\/([\w-]+))?$/.exec(route);
+  const bill = /^PUT \/api\/expenses\/(\d{4})\/([a-z]+)\/(1[0-2]|[1-9])$/.exec(route);
+  const reading = /^(POST|PUT|DELETE) \/api\/readings\/([a-z]+)(?:\/([\w-]+))?$/.exec(route);
   const member = /^(PUT|DELETE) \/api\/members\/([\w-]+)$/.exec(route);
 
   if (route === 'GET /api/state') {
-    const [config, years] = await Promise.all([store.getConfig(), store.listYears()]);
-    return send(response, 200, { config, years });
+    const [config, years, expenseYears] = await Promise.all([store.getConfig(), store.listYears(), store.listExpenseYears()]);
+    return send(response, 200, { config, years, expenseYears });
   }
   if (year) {
     const data = await store.getYear(Number(year[1]));
     if (!data) throw new ValidationError('yearNotFound', 404);
     return send(response, 200, data);
+  }
+  if (expenses) {
+    return send(response, 200, await store.getExpenses(Number(expenses[1])));
+  }
+  if (food) {
+    const [, method, foodYear, id] = food;
+    if (method === 'POST' && !id) {
+      return send(response, 201, await store.addFood(Number(foodYear), await readBody(request)));
+    }
+    if (method === 'PUT' && id) {
+      return send(response, 200, await store.updateFood(Number(foodYear), id, await readBody(request)));
+    }
+    if (method === 'DELETE' && id) {
+      await store.removeFood(Number(foodYear), id);
+      return send(response, 200, {});
+    }
+  }
+  if (reading) {
+    const [, method, meter, id] = reading;
+    if (method === 'POST' && !id) return send(response, 201, await store.addReading(meter, await readBody(request)));
+    if (method === 'PUT' && id) return send(response, 200, await store.updateReading(meter, id, await readBody(request)));
+    if (method === 'DELETE' && id) {
+      await store.removeReading(meter, id);
+      return send(response, 200, {});
+    }
+  }
+  if (bill) {
+    const [, billYear, table, month] = bill;
+    return send(response, 200, await store.updateBill(Number(billYear), table, Number(month) - 1, await readBody(request)));
   }
   if (route === 'POST /api/members') {
     return send(response, 201, await store.addMember(await readBody(request)));

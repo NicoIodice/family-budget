@@ -2,6 +2,7 @@
 import { spawn } from 'node:child_process';
 import { createApp } from './app.js';
 import { loadSettings } from './config.js';
+import { createJsonFiles } from './storage/json-files.js';
 import { createStore } from './store.js';
 
 const { dataDir, port } = loadSettings();
@@ -28,7 +29,7 @@ async function isAlreadyRunning() {
   }
 }
 
-const server = createApp(createStore(dataDir));
+const server = createApp(createStore(createJsonFiles(dataDir)));
 server.on('error', async (error) => {
   if (error.code === 'EADDRINUSE' && await isAlreadyRunning()) {
     console.log(`Family Budget is already running: ${url}`);

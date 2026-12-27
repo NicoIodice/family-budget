@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { before, test } from 'node:test';
 import { JSDOM } from 'jsdom';
-import { dummyYear, startApp } from './helpers/dummy.js';
+import { addDummyExpenses, dummyYear, startApp } from './helpers/dummy.js';
 
 const YEAR = new Date().getFullYear();
 const realFetch = globalThis.fetch;
@@ -51,7 +51,7 @@ test('the interface works from the landing page to the settings', async (t) => {
   });
 
   await t.test('tabs still to be built say so', async () => {
-    for (const page of ['charts', 'monthly', 'car', 'previous']) {
+    for (const page of ['charts', 'car', 'previous']) {
       await go(page);
       assert.equal($('#view .badge').textContent, 'Em construção');
     }
@@ -129,4 +129,85 @@ test('the overview explains what to do when there is no data', async (t) => {
   await main.start();
   await go('overview');
   assert.match($('.empty').textContent, /npm run import/);
+});
+
+test('the expenses page', async (t) => {
+  const { url, store } = await startApp(t);
+  baseUrl = url;
+  await addDummyExpenses(store, YEAR - 1);
+  await main.start();
+  await go('monthly');
+  const cells = (row) => [...row.children].map((cell) => cell.textContent);
+  const foodTotal = () => cells($('#food .result'));
+  const food = () => store.getExpenses(YEAR).then((data) => data.food.entries);
+
+  await t.test('shows every table of the current year, empty', () => {
+    assert.equal($('#expense-year').value, String(YEAR));
+    assert.deepEqual(texts('#view .card h2'), ['Resumo', 'Comida', 'Combustível', 'Endesa (Luz + Gás)', 'Água', 'Vodafone', 'Condomínio']);
+    assert.equal(document.querySelectorAll('#food tbody tr').length, 1);
+    assert.equal(foodTotal().at(-1), 'Sem dados');
+  });
+
+  await t.test('purchases have no limit, and can be changed and removed', async () => {
+    for (let count = 1; count <= 12; count += 1) {
+      $('#food-form [name="amount"]').value = '1,50+1';
+      $('#food-form [name="month"]').value = '0';
+      fire($('#food-form'), 'submit');
+      await until(() => document.querySelectorAll('#food button.cell').length === count);
+    }
+    assert.equal(foodTotal()[1], '30,00');
+    assert.equal($('#food-form [name="amount"]').value, '');
+    assert.equal($('#food-form [name="month"]').value, '0');
+    assert.equal($('#food .status').className, 'status good');
+
+    $('#food button.cell').click();
+    $('#food-form [name="amount"]').value = '100';
+    fire($('#food-form'), 'submit');
+    await until(() => foodTotal()[1] === '127,50');
+    assert.equal($('#food .status').className, 'status bad');
+
+    $('#food button.cell').click();
+    $('#food-form .danger').click();
+    await until(() => foodTotal()[1] === '27,50');
+    assert.equal((await food()).length, 11);
+  });
+
+  await t.test('a wrong amount is refused with a message', async () => {
+    $('#endesa-0').value = '90-50';
+    fire($('#endesa-0'), 'change');
+    await until(() => $('.toast'));
+    assert.match($('.toast').textContent, /12,50/);
+    assert.equal((await store.getExpenses(YEAR)).endesa.months[0].amount, null);
+  });
+
+  await t.test('a bill starts as not paid, and the cursor stays where the user moved it', async () => {
+    assert.equal($('#endesa-paid-0'), null);
+    $('#endesa-0').value = '80';
+    fire($('#endesa-0'), 'change');
+    $('#endesa-1').focus();
+    $('#endesa-1').value = '7';
+    await until(() => $('#endesa-paid-0'));
+    assert.equal($('#endesa-paid-0').textContent, 'Por pagar');
+    assert.equal(document.activeElement.id, 'endesa-1');
+    assert.equal($('#endesa-1').value, '7');
+    $('#endesa-paid-0').click();
+    await until(() => $('#endesa-paid-0').textContent === 'Pago');
+  });
+
+  await t.test('a reading taken now that counts for next year is mentioned below the table', async () => {
+    await store.addReading('water', { date: `${YEAR}-10-22`, billMonth: `${YEAR}-12`, values: { water: 107 } });
+    const input = (name) => $(`#water-form [name="${name}"]`);
+    input('date').value = `${YEAR}-11-20`;
+    fire(input('date'), 'change');
+    assert.equal(input('billMonth').value, `${YEAR + 1}-01`);
+    input('water').value = '120';
+    fire($('#water-form'), 'submit');
+    await until(() => $('#water .upcoming'));
+    assert.match($('#water .upcoming').textContent, new RegExp(`já conta para janeiro de ${YEAR + 1}.*13`));
+
+    $('#water .upcoming button').click();
+    await until(() => $('#expense-year').value === String(YEAR + 1));
+    assert.equal(cells([...document.querySelectorAll('#water tbody tr')][1])[1], '120');
+    assert.equal($('#water .upcoming'), null);
+  });
 });

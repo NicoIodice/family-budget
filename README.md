@@ -30,6 +30,15 @@ Requires Node.js 22 or later.
 | `scripts/` | Excel import, demo and checks |
 | `test/` | Tests, with invented data |
 
-Data folder: `config.json` (members, line ownership, preferences) and `years/<year>.json`.
+Data folder, with each kind of data in its own file:
+
+| File | Content |
+| --- | --- |
+| `config.json` | Members, line ownership, preferences |
+| `years/<year>.json` | The overview of one year |
+| `expenses/<year>/<table>.json` | One expense table (food, endesa, water, vodafone, condominium) of one year |
+| `readings/<meter>.json` | The meter readings of water and Endesa, for all years |
+
+`server/store.js` holds what the application can do with the data. `server/storage/json-files.js` is the adapter that keeps it in files; a database needs another adapter with the same four functions.
 
 See [CONTRIBUTING.md](CONTRIBUTING.md) before changing anything.

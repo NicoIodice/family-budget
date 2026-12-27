@@ -2,6 +2,7 @@ import { api } from './api.js';
 import { defaultYear } from './budget.js';
 import { h } from './dom.js';
 import { errorText, setLanguage, t } from './i18n.js';
+import { expensesView } from './views/expenses.js';
 import { homeView } from './views/home.js';
 import { overviewView } from './views/overview.js';
 import { placeholderView } from './views/placeholder.js';
@@ -12,13 +13,13 @@ export const PAGES = {
   home: homeView,
   overview: overviewView,
   charts: placeholderView,
-  monthly: placeholderView,
+  monthly: expensesView,
   car: placeholderView,
   previous: placeholderView,
   settings: settingsView,
 };
 
-const state = { config: null, years: [], year: null };
+const state = { config: null, years: [], year: null, expenseYears: [], expenseYear: null };
 let renderCount = 0;
 
 const currentPage = () => {
@@ -47,7 +48,8 @@ function showError(error) {
 async function change(action) {
   try {
     await action();
-    state.config = (await api.state()).config;
+    const { config, expenseYears } = await api.state();
+    Object.assign(state, { config, expenseYears });
     await render();
     document.getElementById('message').replaceChildren();
     return true;
@@ -87,6 +89,17 @@ function header(page) {
   ];
 }
 
+/** Replaces the page, keeping the cursor and any text typed while the change was being saved. */
+function replaceView(content) {
+  const before = document.activeElement;
+  const typed = before?.id && before.value !== before.defaultValue ? before.value : undefined;
+  document.getElementById('view').replaceChildren(content);
+  const after = before?.id && document.getElementById(before.id);
+  if (!after || after === before) return;
+  after.focus();
+  if (after.matches('input') && typed !== undefined) after.value = typed;
+}
+
 export async function render() {
   renderCount += 1;
   const thisRender = renderCount;
@@ -101,18 +114,23 @@ export async function render() {
       state.year = year;
       return render().catch(showError);
     },
+    selectExpenseYear(year) {
+      state.expenseYear = year;
+      return render().catch(showError);
+    },
   };
   const content = await PAGES[page](context);
   if (thisRender !== renderCount) return; // the user already moved on
   document.title = `${t(`tabs.${page}`)} · ${t('appName')}`;
   document.getElementById('header').replaceChildren(...header(page));
-  document.getElementById('view').replaceChildren(content);
+  replaceView(content);
 }
 
 export async function start() {
   try {
     Object.assign(state, await api.state());
     state.year = defaultYear(state.years, new Date().getFullYear());
+    state.expenseYear = new Date().getFullYear();
     window.addEventListener('hashchange', () => render().then(() => window.scrollTo(0, 0)).catch(showError));
     await render();
   } catch (error) {

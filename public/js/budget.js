@@ -44,3 +44,82 @@ export function defaultYear(years, currentYear) {
   if (!years.length) return null;
   return years.filter((year) => year <= currentYear).at(-1) ?? years[0];
 }
+
+/** The expense tables and how each is filled: with any number of entries, or with one bill per month. */
+export const EXPENSE_TABLES = {
+  food: 'entries',
+  endesa: 'bills',
+  water: 'bills',
+  vodafone: 'bills',
+  condominium: 'bills',
+};
+
+/** Value per month of one expense table; a month without values stays empty. */
+export function expenseTotals({ entries, months }) {
+  if (months) return months.map((month) => month.amount);
+  return MONTHS.map((_, month) => {
+    const amounts = entries.filter((entry) => entry.month === month).map((entry) => entry.amount);
+    return amounts.length ? sum(amounts) : null;
+  });
+}
+
+const TOLERANCE = 0.05;
+
+/**
+ * Compares the monthly average with the year before: the same or less is good, up to 5% more is a warning,
+ * above that is bad. Only months filled in both years count, so an unfinished year is compared fairly.
+ */
+export function compareAverages(values, previousValues) {
+  const both = MONTHS.map((_, month) => month).filter((month) => values[month] !== null && previousValues[month] !== null);
+  if (!both.length) return null;
+  const current = average(both.map((month) => values[month]));
+  const previous = average(both.map((month) => previousValues[month]));
+  let status = 'bad';
+  if (current <= previous) status = 'good';
+  else if (current <= cents(previous * (1 + TOLERANCE))) status = 'warning';
+  return { status, previous, months: both.length, change: previous > 0 ? (current - previous) / previous : null };
+}
+
+/** Reads what a person types: "12,50", "1.234,50" or a sum such as "10,20 + 5,30". Empty gives null. */
+export function parseAmount(text) {
+  if (!text.trim()) return null;
+  return sum(text.split('+').map((part) => {
+    const term = part.replace(/[\s€]/g, '');
+    if (/^-?\d{1,3}(\.\d{3})+(,\d{1,2})?$/.test(term)) return Number(term.replaceAll('.', '').replace(',', '.'));
+    if (/^-?\d{1,3}(,\d{3})+\.\d{1,2}$/.test(term)) return Number(term.replaceAll(',', ''));
+    if (/^-?\d+([.,]\d{1,2})?$/.test(term)) return Number(term.replace(',', '.'));
+    throw new Error('invalidAmount');
+  }));
+}
+
+/**
+ * Meters that are read by the family. "delay" is the usual number of months between a reading and the month
+ * its bill counts for; each reading keeps its own month, so exceptions are possible.
+ */
+export const METERS = {
+  endesa: { delay: 1, fields: ['offPeak', 'peak', 'mid', 'gas'], optional: ['gas'], uses: { electricity: ['offPeak', 'peak', 'mid'], gas: ['gas'] } },
+  water: { delay: 2, fields: ['water'], optional: [], uses: { water: ['water'] } },
+};
+
+/** The month ("2031-01") that a reading taken on a date ("2030-11-20") normally counts for. */
+export function billMonth(meter, date) {
+  const [year, month] = date.split('-').map(Number);
+  const index = year * 12 + (month - 1) + METERS[meter].delay;
+  return `${Math.floor(index / 12)}-${String((index % 12) + 1).padStart(2, '0')}`;
+}
+
+/** Adds the consumption since the previous reading. It is empty when one of the two values is missing. */
+export function withConsumption(meter, readings) {
+  const total = (reading, fields) => {
+    const values = fields.map((field) => reading?.values[field] ?? null);
+    return values.includes(null) ? null : sum(values);
+  };
+  const sorted = readings.toSorted((a, b) => a.billMonth.localeCompare(b.billMonth));
+  return sorted.map((reading, index) => ({
+    ...reading,
+    consumption: Object.fromEntries(Object.entries(METERS[meter].uses).map(([use, fields]) => {
+      const [now, before] = [total(reading, fields), total(sorted[index - 1], fields)];
+      return [use, now === null || before === null ? null : cents(now - before)];
+    })),
+  }));
+}

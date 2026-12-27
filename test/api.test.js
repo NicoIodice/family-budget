@@ -94,3 +94,61 @@ test('requests from other sites and files outside public are refused', async (t)
   assert.equal(await raw('/', {}), 200);
   assert.equal((await send(`${url}/api/members`, 'POST', { name: 'Eva' }, { 'Content-Type': 'text/plain' })).status, 415);
 });
+
+test('each expense table is saved in its own file', async (t) => {
+  const { url, dataDir } = await startApp(t);
+  const added = await send(`${url}/api/expenses/2030/food`, 'POST', { month: 0, amount: 12.345, date: '2029-12-30', description: ' Loja ' });
+  assert.equal(added.status, 201);
+  const { id, ...entry } = await added.json();
+  assert.deepEqual(entry, { month: 0, amount: 12.35, date: '2029-12-30', description: 'Loja' });
+  await send(`${url}/api/expenses/2030/water/12`, 'PUT', { amount: 40 });
+  await send(`${url}/api/readings/water`, 'POST', { date: '2030-11-20', billMonth: '2031-01', values: { water: 7 } });
+  assert.deepEqual((await readdir(path.join(dataDir, 'expenses', '2030'))).sort(), ['food.json', 'water.json']);
+  assert.deepEqual(await readdir(path.join(dataDir, 'readings')), ['water.json']);
+
+  const data = await (await fetch(`${url}/api/expenses/2030`)).json();
+  assert.deepEqual(data.water.months[11], { amount: 40, paid: false });
+  assert.equal(data.vodafone.months.length, 12);
+  assert.equal(data.readings.water.length, 1);
+  assert.deepEqual((await (await fetch(`${url}/api/state`)).json()).expenseYears, [2030]);
+
+  assert.equal((await send(`${url}/api/expenses/2030/food/${id}`, 'PUT', { month: 1, amount: 5 })).status, 200);
+  assert.equal((await fetch(`${url}/api/expenses/2030/food/${id}`, { method: 'DELETE' })).status, 200);
+  assert.deepEqual((await (await fetch(`${url}/api/expenses/2030`)).json()).food.entries, []);
+});
+
+test('a bill starts as not paid and needs an amount to be paid', async (t) => {
+  const { url } = await startApp(t);
+  const bill = async (body) => (await send(`${url}/api/expenses/2030/endesa/1`, 'PUT', body)).json();
+  assert.deepEqual(await bill({ paid: true }), { error: 'amountMissing' });
+  assert.deepEqual(await bill({ amount: 80 }), { amount: 80, paid: false });
+  assert.deepEqual(await bill({ paid: true }), { amount: 80, paid: true });
+  assert.deepEqual(await bill({ amount: 81 }), { amount: 81, paid: true });
+  assert.deepEqual(await bill({ amount: null }), { amount: null, paid: false });
+});
+
+test('invalid expenses and readings are refused', async (t) => {
+  const { url, store } = await startApp(t);
+  const reading = { date: '2030-01-20', billMonth: '2030-03', values: { water: 5 } };
+  const { id } = await store.addReading('water', reading);
+  const cases = [
+    ['expenses/2030/food', 'POST', { month: 12, amount: 1 }, 400, 'invalidMonth'],
+    ['expenses/2030/food', 'POST', { month: 1, amount: '1' }, 400, 'invalidAmount'],
+    ['expenses/2030/food', 'POST', { month: 1, amount: 1, date: '2030-02-31' }, 400, 'invalidDate'],
+    ['expenses/2030/food', 'POST', { month: 1, amount: 1, description: 'x'.repeat(81) }, 400, 'invalidDescription'],
+    ['expenses/2030/food/unknown', 'PUT', { month: 1, amount: 1 }, 404, 'entryNotFound'],
+    ['expenses/1000/food', 'POST', { month: 1, amount: 1 }, 404, 'yearNotFound'],
+    ['expenses/2030/other/1', 'PUT', { amount: 1 }, 404, 'notFound'],
+    ['expenses/2030/water/13', 'PUT', { amount: 1 }, 404, 'notFound'],
+    ['readings/water', 'POST', reading, 409, 'duplicateReading'],
+    ['readings/water', 'POST', { ...reading, billMonth: '2030-13' }, 400, 'invalidMonth'],
+    ['readings/water', 'POST', { ...reading, billMonth: '2030-04', values: {} }, 400, 'invalidReading'],
+    ['readings/constructor', 'POST', reading, 404, 'notFound'],
+  ];
+  for (const [route, method, body, status, error] of cases) {
+    const response = await send(`${url}/api/${route}`, method, body);
+    assert.deepEqual([response.status, (await response.json()).error], [status, error], `${route} ${JSON.stringify(body)}`);
+  }
+  assert.equal((await send(`${url}/api/readings/water/${id}`, 'PUT', { ...reading, values: { water: 6 } })).status, 200);
+  assert.equal((await fetch(`${url}/api/readings/water/${id}`, { method: 'DELETE' })).status, 200);
+});

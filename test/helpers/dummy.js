@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { strToU8, zipSync } from 'fflate';
 import { createApp } from '../../server/app.js';
+import { createJsonFiles } from '../../server/storage/json-files.js';
 import { createStore } from '../../server/store.js';
 
 const every = (value) => Array(12).fill(value);
@@ -26,9 +27,41 @@ export function dummyYear(year, extra = 0) {
   };
 }
 
+/** Invented expenses of one year: purchases, bills and readings. */
+export async function addDummyExpenses(store, year, { factor = 1, months = 12 } = {}) {
+  for (let month = 0; month < months; month += 1) {
+    for (let index = 0; index <= month % 4; index += 1) {
+      await store.addFood(year, { month, amount: (40 + 7 * index + month) * factor, description: `Loja ${index + 1}` });
+    }
+    const last = month === months - 1;
+    for (const [table, amount] of [['endesa', 90 - month], ['water', 30 + (month % 3)], ['vodafone', 35], ['condominium', 50]]) {
+      await store.updateBill(year, table, month, { amount: amount * factor });
+      if (!last) await store.updateBill(year, table, month, { paid: true });
+    }
+  }
+}
+
+/** Storage kept in memory: shows that the store does not depend on files. */
+export function createMemoryStorage() {
+  const documents = new Map();
+  const read = async (key) => (documents.has(key) ? structuredClone(documents.get(key)) : null);
+  const write = async (key, value) => { documents.set(key, structuredClone(value)); };
+  let queue = Promise.resolve();
+  return {
+    read,
+    write,
+    update(key, change) {
+      const run = queue.then(async () => write(key, change(await read(key))));
+      queue = run.catch(() => {});
+      return run;
+    },
+    keys: async (prefix) => [...documents.keys()].filter((key) => key.startsWith(prefix)).sort(),
+  };
+}
+
 export async function dummyStore({ years = [], members = [] } = {}) {
   const dataDir = await mkdtemp(path.join(tmpdir(), 'family-budget-'));
-  const store = createStore(dataDir);
+  const store = createStore(createJsonFiles(dataDir));
   for (const data of years) await store.saveYear(data);
   for (const name of members) await store.addMember({ name });
   return { store, dataDir };

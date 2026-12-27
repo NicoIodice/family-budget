@@ -1,3 +1,5 @@
+import { METERS } from '../public/js/budget.js';
+
 export const DEFAULT_CONFIG = Object.freeze({
   schemaVersion: 1,
   members: [],
@@ -54,4 +56,69 @@ export function validateYear(data) {
     throw new ValidationError('invalidYear');
   }
   return data;
+}
+
+export function checkExpenseYear(year) {
+  if (!Number.isInteger(year) || year < 2000 || year > 2100) throw new ValidationError('yearNotFound', 404);
+  return year;
+}
+
+function validateAmount(value) {
+  if (!Number.isFinite(value) || Math.abs(value) > 1_000_000) throw new ValidationError('invalidAmount');
+  return Math.round(value * 100) / 100;
+}
+
+function validateDate(value) {
+  if (value === null || value === undefined || value === '') return null;
+  const date = typeof value === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(value) ? new Date(`${value}T00:00:00Z`) : null;
+  // Comparing the text refuses dates such as 31 February, which JavaScript would move to March.
+  if (!date || Number.isNaN(date.getTime()) || date.toISOString().slice(0, 10) !== value) {
+    throw new ValidationError('invalidDate');
+  }
+  return value;
+}
+
+/** One purchase. The month is the budget month, which can differ from the date of the receipt. */
+export function validateEntry(input) {
+  if (!isObject(input) || !Number.isInteger(input.month) || input.month < 0 || input.month > 11) {
+    throw new ValidationError('invalidMonth');
+  }
+  const description = typeof input.description === 'string' ? input.description.trim() : '';
+  if (description.length > 80) throw new ValidationError('invalidDescription');
+  return { month: input.month, amount: validateAmount(input.amount), date: validateDate(input.date), description };
+}
+
+/** One month of a bill. Fields that are not sent keep their value; without an amount nothing can be paid. */
+export function validateBill(input, current) {
+  if (!isObject(input)) throw new ValidationError('invalidAmount');
+  const next = { ...current };
+  if (Object.hasOwn(input, 'amount')) {
+    next.amount = input.amount === null ? null : validateAmount(input.amount);
+    if (next.amount === null) next.paid = false;
+  }
+  if (Object.hasOwn(input, 'paid')) {
+    if (typeof input.paid !== 'boolean' || (input.paid && next.amount === null)) throw new ValidationError('amountMissing');
+    next.paid = input.paid;
+  }
+  return next;
+}
+
+/** One meter reading. billMonth is the month its bill counts for, and only one reading can count for a month. */
+export function validateReading(meter, input, others) {
+  if (!isObject(input) || !isObject(input.values)) throw new ValidationError('invalidReading');
+  const date = validateDate(input.date);
+  if (!date) throw new ValidationError('invalidDate');
+  if (typeof input.billMonth !== 'string' || !/^20\d{2}-(0[1-9]|1[0-2])$/.test(input.billMonth)) {
+    throw new ValidationError('invalidMonth');
+  }
+  if (others.some((other) => other.billMonth === input.billMonth)) throw new ValidationError('duplicateReading', 409);
+  const { fields, optional } = METERS[meter];
+  const values = Object.fromEntries(fields.map((field) => {
+    const value = input.values[field] ?? null;
+    if (value === null ? !optional.includes(field) : !(Number.isFinite(value) && value >= 0 && value <= 10_000_000)) {
+      throw new ValidationError('invalidReading');
+    }
+    return [field, value];
+  }));
+  return { date, billMonth: input.billMonth, values };
 }

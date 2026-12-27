@@ -1,6 +1,9 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { average, defaultYear, forMember, monthlyTotals, sum, summarise } from '../public/js/budget.js';
+import {
+  average, billMonth, compareAverages, defaultYear, expenseTotals, forMember, monthlyTotals, parseAmount, sum, summarise,
+  withConsumption,
+} from '../public/js/budget.js';
 import { axisTicks } from '../public/js/chart.js';
 import { dummyYear } from './helpers/dummy.js';
 
@@ -48,4 +51,50 @@ test('chart axis covers the data and includes zero', () => {
     assert.ok(ticks.includes(0));
     assert.ok(ticks[0] <= Math.min(0, ...values) && ticks.at(-1) >= Math.max(0, ...values));
   }
+});
+
+const every = (value) => Array(12).fill(value);
+
+test('an average is good up to last year, a warning up to 5% above, and bad beyond that', () => {
+  const status = (value) => compareAverages(every(value), every(100)).status;
+  assert.deepEqual([90, 100, 100.01, 105, 105.01].map(status), ['good', 'good', 'warning', 'warning', 'bad']);
+  assert.equal(compareAverages(every(110), every(100)).change, 0.1);
+  assert.deepEqual(compareAverages(every(5), every(0)), { status: 'bad', previous: 0, months: 12, change: null });
+});
+
+test('averages are compared over the months filled in both years', () => {
+  const january = [100, ...Array(11).fill(null)];
+  assert.deepEqual(compareAverages(january, [100, ...Array(11).fill(10)]), { status: 'good', previous: 100, months: 1, change: 0 });
+  assert.equal(compareAverages(january, every(null)), null);
+});
+
+test('expenses are totalled per month from purchases or from bills', () => {
+  const entries = [{ month: 0, amount: 0.1 }, { month: 0, amount: 0.2 }, { month: 2, amount: 5 }];
+  assert.deepEqual(expenseTotals({ entries }).slice(0, 3), [0.3, null, 5]);
+  assert.deepEqual(expenseTotals({ months: [{ amount: 3 }, { amount: null }] }), [3, null]);
+});
+
+test('typed amounts accept commas, thousands and sums, and refuse the rest', () => {
+  const cases = { '12,50': 12.50, '12.50': 12.50, '10,20+5,30': 15.5, '1.234,50': 1234.5, '1\u00a0250,00': 1250, '1,250.00': 1250, '5 €': 5, '-3': -3, ' ': null };
+  for (const [text, value] of Object.entries(cases)) assert.equal(parseAmount(text), value, text);
+  for (const text of ['90-50', 'abc', '1,2,3', '5+', '1,234']) assert.throws(() => parseAmount(text), /invalidAmount/, text);
+});
+
+test('readings count for later months, also across the year', () => {
+  assert.equal(billMonth('water', '2030-10-22'), '2030-12');
+  assert.equal(billMonth('water', '2030-11-20'), '2031-01');
+  assert.equal(billMonth('water', '2030-12-19'), '2031-02');
+  assert.equal(billMonth('endesa', '2030-12-23'), '2031-01');
+});
+
+test('consumption is the difference to the previous reading', () => {
+  const water = withConsumption('water', [
+    { billMonth: '2031-01', values: { water: 120 } }, { billMonth: '2030-12', values: { water: 107 } },
+  ]);
+  assert.deepEqual(water.map((reading) => reading.consumption.water), [null, 13]);
+  const endesa = withConsumption('endesa', [
+    { billMonth: '2030-01', values: { offPeak: 10, peak: 10, mid: 10, gas: null } },
+    { billMonth: '2030-02', values: { offPeak: 20, peak: 15, mid: 11, gas: 5 } },
+  ]);
+  assert.deepEqual(endesa[1].consumption, { electricity: 16, gas: null });
 });

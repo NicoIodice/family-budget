@@ -1,0 +1,141 @@
+// Everything that opens over the page in the style of the application: hints, form messages and calendars.
+import { h, svg } from './dom.js';
+import { formatMonth, monthName, t, weekdayName } from './i18n.js';
+
+let tip = null; // the hint being shown: { element, target }
+
+function hideTip() {
+  tip?.element.remove();
+  tip?.target.removeAttribute('aria-describedby');
+  tip = null;
+}
+
+/** Places a popup next to an element, inside the window. */
+function place(popup, anchor, side) {
+  const [box, size] = [anchor.getBoundingClientRect(), popup.getBoundingClientRect()];
+  const above = box.top - size.height - 6;
+  const below = box.bottom + 6;
+  const fitsBelow = below + size.height < window.innerHeight;
+  const top = side === 'above' ? (above > 6 ? above : below) : (fitsBelow || above < 6 ? below : above);
+  const left = side === 'above' ? box.left + (box.width - size.width) / 2 : box.left;
+  popup.style.top = `${top}px`;
+  popup.style.left = `${Math.max(6, Math.min(left, document.documentElement.clientWidth - size.width - 6))}px`;
+}
+
+function showTip(target, text) {
+  if (tip?.target === target) return;
+  hideTip();
+  const element = h('div', { class: 'tip', id: 'tip', role: 'tooltip', popover: 'manual' }, text);
+  (target.closest('dialog') ?? document.body).append(element);
+  element.showPopover?.();
+  target.setAttribute('aria-describedby', 'tip');
+  tip = { element, target };
+  place(element, target, 'above');
+}
+
+/** Elements with "data-tip" show it on hover and on keyboard focus. Forms explain what is wrong in the same way. */
+export function installPopups() {
+  if (document.documentElement.dataset.popups) return;
+  document.documentElement.dataset.popups = 'ready';
+  const showFor = ({ target }) => {
+    const owner = target.closest?.('[data-tip]');
+    if (owner) showTip(owner, owner.dataset.tip);
+    else if (tip?.target.dataset.tip) hideTip();
+  };
+  document.addEventListener('pointerover', showFor);
+  document.addEventListener('focusin', ({ target }) => { if (target.matches('[data-tip]:focus-visible')) showTip(target, target.dataset.tip); });
+  for (const event of ['focusout', 'pointerdown', 'input']) document.addEventListener(event, hideTip);
+  document.addEventListener('scroll', hideTip, true);
+  document.addEventListener('keydown', ({ key }) => { if (key === 'Escape') hideTip(); });
+  document.addEventListener('invalid', (event) => {
+    event.preventDefault();
+    const { target } = event;
+    if (target.form && [...target.form.elements].find((item) => item.validity && !item.validity.valid) !== target) return;
+    target.focus();
+    showTip(target, t(target.validity.valueMissing ? 'fillIn' : 'invalidValue'));
+  }, true);
+}
+
+const pad = (number) => String(number).padStart(2, '0');
+
+function calendar(input, close) {
+  const monthly = input.type === 'month';
+  const now = new Date();
+  const today = `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;
+  let [year, month] = (input.value || today).split('-').map(Number);
+  const root = h('div', { class: 'calendar', role: 'dialog', 'aria-label': t('openCalendar'), popover: 'auto', onclick: (event) => event.preventDefault() });
+
+  const choose = (value) => {
+    input.value = value;
+    input.dispatchEvent(new window.Event('change', { bubbles: true }));
+    close();
+    input.focus();
+  };
+  const move = (step) => {
+    const index = monthly ? year * 12 + month - 1 + step * 12 : year * 12 + month - 1 + step;
+    [year, month] = [Math.floor(index / 12), (index % 12) + 1];
+    draw();
+  };
+  const option = (value, text, current) => h('button', {
+    type: 'button', class: value === current ? 'is-today' : null, 'data-value': value, 'aria-pressed': String(value === input.value), onclick: () => choose(value),
+  }, text);
+
+  function draw() {
+    const start = `${year}-${pad(month)}`;
+    const blanks = (new Date(Date.UTC(year, month - 1, 1)).getUTCDay() + 6) % 7; // weeks start on Monday
+    root.replaceChildren(
+      h('div', { class: 'calendar-head' },
+        h('button', { type: 'button', 'aria-label': t('before'), onclick: () => move(-1) }, '‹'),
+        h('strong', { 'aria-live': 'polite' }, monthly ? year : formatMonth(start)),
+        h('button', { type: 'button', 'aria-label': t('after'), onclick: () => move(1) }, '›')),
+      monthly
+        ? h('div', { class: 'calendar-months' }, Array.from({ length: 12 }, (_, index) =>
+          option(`${year}-${pad(index + 1)}`, monthName(index), today.slice(0, 7))))
+        : h('div', { class: 'calendar-days' },
+          Array.from({ length: 7 }, (_, index) => h('span', {}, weekdayName(index))),
+          Array.from({ length: blanks }, () => h('i')),
+          Array.from({ length: new Date(Date.UTC(year, month, 0)).getUTCDate() }, (_, index) =>
+            option(`${start}-${pad(index + 1)}`, index + 1, today))),
+      h('div', { class: 'calendar-foot' },
+        h('button', { type: 'button', class: 'link', onclick: () => choose(monthly ? today.slice(0, 7) : today) }, t(monthly ? 'thisMonth' : 'todayShort')),
+        !input.required && h('button', { type: 'button', class: 'link', onclick: () => choose('') }, t('clear'))));
+  }
+
+  root.addEventListener('keydown', (event) => {
+    const step = { ArrowLeft: -1, ArrowRight: 1, ArrowUp: monthly ? -3 : -7, ArrowDown: monthly ? 3 : 7 }[event.key];
+    const options = [...root.querySelectorAll('[data-value]')];
+    const index = options.indexOf(document.activeElement);
+    if (!step || index < 0) return;
+    event.preventDefault();
+    options[Math.max(0, Math.min(options.length - 1, index + step))].focus();
+  });
+  draw();
+  return root;
+}
+
+/** An input of type "date" or "month" that opens the calendar of the application. */
+export function dateInput(attributes) {
+  const input = h('input', attributes);
+  let popup = null;
+  let closed = 0;
+  const close = () => {
+    if (popup) closed = Date.now();
+    popup?.remove();
+    popup = null;
+  };
+  const open = () => {
+    // The click that closes the calendar by being outside of it must not open it again.
+    if (popup || Date.now() - closed < 200) return close();
+    popup = calendar(input, close);
+    wrapper.append(popup);
+    popup.addEventListener('toggle', ({ newState }) => { if (newState === 'closed') close(); });
+    popup.showPopover?.();
+    place(popup, wrapper, 'below');
+    (popup.querySelector('[aria-pressed="true"]') ?? popup.querySelector('.is-today') ?? popup.querySelector('[data-value]')).focus();
+  };
+  const wrapper = h('span', { class: 'picker' }, input,
+    h('button', { type: 'button', 'aria-label': t('openCalendar'), onclick: open },
+      svg('svg', { viewBox: '0 0 16 16', width: 16, height: 16, 'aria-hidden': 'true' },
+        svg('path', { d: 'M2.5 4h11v9.5h-11zM2.5 7h11M5.5 2v3M10.5 2v3', fill: 'none', stroke: 'currentColor', 'stroke-width': 1.4 }))));
+  return wrapper;
+}

@@ -1,7 +1,7 @@
 // Usage: npm run demo [-- <date> [<port>]]
 // Runs the application with invented data in a temporary folder, on port 3100. A date such as 2031-01-01 replaces
 // today, to see how a year starts.
-import { billMonth } from '../public/js/budget.js';
+import { billMonth, budgetMonth } from '../public/js/budget.js';
 import { createApp } from '../server/app.js';
 import { addDummyExpenses, dummyStore, dummyTariff, dummyYear } from '../test/helpers/dummy.js';
 
@@ -30,6 +30,21 @@ await store.addReceipt({ source: 'demo:1', date: `${year}-12-05`, amount: 18.4, 
   { name: 'Desconto cartão', amount: -1 }] });
 await store.addReceipt({ source: 'demo:2', date: `${year - 1}-11-20`, amount: 6, description: 'Mercearia', items: [
   { name: 'Arroz carolino', quantity: 1, unit: 'un', price: 1.8, amount: 1.8 }, { name: 'Maçã', quantity: 2, unit: 'kg', price: 1.9, amount: 3.8 }] });
+// A car with two fuels, and refuels that continue from last year.
+const car = await store.addCarItem('cars', { name: 'Carro Exemplo 1.2', year: 2010, fuels: ['petrol', 'lpg'], notes: 'GPL desde 2018' });
+const lastDay = `${year}-${String(months).padStart(2, '0')}-20`;
+for (let index = 0; index < 50; index += 1) {
+  const date = new Date(Date.UTC(year - 1, 0, 8 + index * 15)).toISOString().slice(0, 10);
+  if (date > lastDay) break;
+  const fuel = index % 5 === 4 ? 'petrol' : 'lpg';
+  await store.addCarItem('refuels', { carId: car.id, fuel, date, month: budgetMonth(date), km: 80_000 + index * 410, price: fuel === 'lpg' ? 0.9 : 1.8, amount: fuel === 'lpg' ? 36 + (index % 4) : 20 });
+}
+for (const [day, type, amount, km, title, parts] of [
+  ['01-10', 'iuc', 50, null, '', []], ['03-04', 'service', 120, 90_500, 'Óleo e filtros', ['oil', 'oilFilter', 'airFilter']],
+  ['05-12', 'repair', 85, 92_400, 'Sensor', []], ['06-28', 'insurance', 210, null, 'Seguro anual', []], ['09-02', 'tyres', 160, 95_800, 'Dois pneus', ['frontTyres']]]) {
+  if (`${year}-${day}` <= lastDay) await store.addCarItem('maintenance', { carId: car.id, type, date: `${year}-${day}`, month: `${year}-${day.slice(0, 2)}`, amount, km, title, notes: '', parts });
+}
+await store.addCarItem('maintenance', { carId: car.id, type: 'service', date: `${year - 1}-02-03`, month: `${year - 1}-02`, amount: 180, km: 80_900, title: 'Revisão grande', notes: '', parts: ['lpgFilter', 'shocks', 'brakes'] });
 for (const supply of ['water', 'electricity', 'gas']) {
   await store.addTariff(supply, dummyTariff(supply, `${year - 2}-01-01`));
   await store.addTariff(supply, dummyTariff(supply, `${year}-01-01`, 1.02));

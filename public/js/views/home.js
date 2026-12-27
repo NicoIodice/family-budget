@@ -4,7 +4,7 @@ import { h } from '../dom.js';
 import { formatDate, formatMoney, t } from '../i18n.js';
 
 const CARDS = ['overview', 'monthly', 'tariffs', 'car', 'previous', 'settings'];
-const READY = ['overview', 'monthly', 'tariffs', 'settings'];
+const READY = ['overview', 'monthly', 'tariffs', 'car', 'settings'];
 
 export async function homeView({ state, now }) {
   const summary = state.year && summarise(await api.year(state.year));

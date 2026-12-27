@@ -1,5 +1,5 @@
 import { api } from '../api.js';
-import { MONTHS, average, forMember, sum, summarise } from '../budget.js';
+import { MONTHS, average, forMember, managedMonth, sum, summarise } from '../budget.js';
 import { trendChart } from '../chart.js';
 import { h } from '../dom.js';
 import { formatDate, formatNumber, monthName, t } from '../i18n.js';
@@ -50,7 +50,7 @@ export async function overviewView({ state, now, selectYear }) {
       h('section', { class: 'card empty' }, h('p', {}, t('noData')), h('p', { class: 'muted' }, t('noDataHint'))));
   }
   const data = await api.year(state.year);
-  const currentMonth = state.year === now.getFullYear() ? now.getMonth() : null;
+  const currentMonth = managedMonth(state.year, now);
   return h('div', {},
     h('div', { class: 'page-head' },
       h('h1', {}, t('tabs.overview')),

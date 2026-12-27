@@ -45,6 +45,29 @@ export function defaultYear(years, currentYear) {
   return years.filter((year) => year <= currentYear).at(-1) ?? years[0];
 }
 
+const FIRST_DAY = 25; // from this day on, the family is already managing the next month
+
+/** The budget month ("2031-01") of a date ("2030-12-25"). */
+export function budgetMonth(date) {
+  const [year, month, day] = date.split('-').map(Number);
+  const index = year * 12 + month - 1 + (day >= FIRST_DAY ? 1 : 0);
+  return `${Math.floor(index / 12)}-${String((index % 12) + 1).padStart(2, '0')}`;
+}
+
+/** How many months of a year have started, counting the one being managed now. */
+export function monthsSoFar(year, now) {
+  const text = [now.getFullYear(), now.getMonth() + 1, now.getDate()].map((part) => String(part).padStart(2, '0')).join('-');
+  const [managedYear, month] = budgetMonth(text).split('-').map(Number);
+  if (year === managedYear) return month;
+  return year < managedYear ? 12 : 0;
+}
+
+/** The month (0 to 11) of a year that is being managed now, or null when it belongs to another year. */
+export function managedMonth(year, now) {
+  const months = monthsSoFar(year, now);
+  return months > 0 && monthsSoFar(year + 1, now) === 0 ? months - 1 : null;
+}
+
 /** The expense tables and how each is filled: with any number of entries, or with one bill per month. */
 export const EXPENSE_TABLES = {
   food: 'entries',

@@ -231,3 +231,41 @@ test('a year with expenses only can be closed too', async (t) => {
   assert.equal((await send(`${url}/api/years/2030/close`, 'POST', {})).status, 200);
   assert.deepEqual(await store.listYears(), []);
 });
+
+test('cars, refuels and maintenance are checked, saved and removed', async (t) => {
+  const { url, dataDir } = await startApp(t);
+  const call = async (method, path, body) => {
+    const response = await send(`${url}/api/car/${path}`, method, body);
+    return [response.status, await response.json()];
+  };
+  const refuse = async (method, path, body, status, error) => assert.deepEqual(await call(method, path, body), [status, { error }]);
+  const input = { name: ' Carro A ', year: 2010, fuels: ['petrol', 'lpg'], notes: '' };
+  const [, car] = await call('POST', 'cars', input);
+  assert.deepEqual([car.name, car.fuels, car.limits], ['Carro A', ['lpg', 'petrol'], {}]);
+  await refuse('POST', 'cars', { ...input, name: ' ' }, 400, 'invalidCar');
+  await refuse('POST', 'cars', { ...input, fuels: [] }, 400, 'carFuelMissing');
+  await refuse('POST', 'cars', { ...input, limits: { oil: 0 } }, 400, 'invalidKm');
+
+  const refuel = { carId: car.id, fuel: 'lpg', date: '2030-12-27', month: '2031-01', km: 1000, price: 0.924, amount: 34.84 };
+  const [status, saved] = await call('POST', 'refuels', refuel);
+  assert.deepEqual([status, saved], [201, { id: saved.id, ...refuel }]);
+  for (const [change, code, error] of [[{ carId: 'x' }, 404, 'carNotFound'], [{ fuel: 'diesel' }, 400, 'invalidFuel'], [{ price: -1 }, 400, 'invalidPrice'],
+    [{ km: 1.5 }, 400, 'invalidKm'], [{ km: null }, 400, 'invalidKm'], [{ month: '2031-13' }, 400, 'invalidMonth'], [{ date: '' }, 400, 'invalidDate'], [{ amount: null }, 400, 'invalidAmount']]) {
+    await refuse('POST', 'refuels', { ...refuel, ...change }, code, error);
+  }
+
+  const cost = { carId: car.id, type: 'service', date: '2030-03-02', month: '2030-03', km: 900, amount: 100, title: 'Óleo', notes: 'x', parts: ['oil'] };
+  const [, service] = await call('POST', 'maintenance', cost);
+  assert.equal((await call('POST', 'maintenance', { ...cost, type: 'iuc', km: null, parts: [] }))[0], 201);
+  await refuse('POST', 'maintenance', { ...cost, km: null }, 400, 'partsNeedKm');
+  await refuse('POST', 'maintenance', { ...cost, type: 'constructor' }, 400, 'invalidCostType');
+  assert.equal((await call('PUT', `maintenance/${service.id}`, { ...cost, amount: 120 }))[1].amount, 120);
+
+  assert.deepEqual((await (await fetch(`${url}/api/state`)).json()).expenseYears, [2030, 2031]);
+  await refuse('PUT', `cars/${car.id}`, { ...input, fuels: ['petrol'] }, 409, 'fuelInUse');
+  await refuse('DELETE', `cars/${car.id}`, undefined, 409, 'carInUse');
+  await refuse('POST', 'other', {}, 404, 'notFound');
+  await refuse('DELETE', 'refuels/other', undefined, 404, 'entryNotFound');
+  assert.equal((await call('DELETE', `refuels/${saved.id}`))[0], 200);
+  assert.deepEqual((await readdir(path.join(dataDir, 'car'))).sort(), ['cars.json', 'maintenance.json', 'refuels.json']);
+});

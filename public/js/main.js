@@ -2,6 +2,8 @@ import { api } from './api.js';
 import { defaultYear, yearEnd } from './budget.js';
 import { h } from './dom.js';
 import { errorText, setLanguage, t } from './i18n.js';
+import { installPopups } from './popups.js';
+import { carView } from './views/car.js';
 import { closingView, yearEndNotice } from './views/closing.js';
 import { expensesView } from './views/expenses.js';
 import { homeView } from './views/home.js';
@@ -16,14 +18,14 @@ export const PAGES = {
   overview: overviewView,
   monthly: expensesView,
   tariffs: tariffsView,
-  car: placeholderView,
+  car: carView,
   previous: placeholderView,
   settings: settingsView,
   closing: closingView,
 };
 const NOT_IN_MENU = ['settings', 'closing'];
 
-const state = { config: null, years: [], year: null, expenseYears: [], expenseYear: null, compareYear: null, expensesAs: 'tables', today: null, noticeHidden: false };
+const state = { config: null, years: [], year: null, expenseYears: [], expenseYear: null, compareYear: null, expensesAs: 'tables', carId: null, today: null, noticeHidden: false };
 let section = null; // the part of the next page to scroll to
 let renderCount = 0;
 
@@ -95,10 +97,10 @@ function header(page) {
         type: 'button',
         class: 'icon-button',
         'aria-label': t('toggleTheme'),
-        title: t('toggleTheme'),
+        'data-tip': t('toggleTheme'),
         onclick: () => change(() => api.savePreferences({ theme: isDark() ? 'light' : 'dark' })),
       }, '◐'),
-      h('a', { class: 'icon-button', href: '#/settings', 'aria-label': t('tabs.settings'), title: t('tabs.settings'), 'aria-current': page === 'settings' ? 'page' : null }, '⚙')),
+      h('a', { class: 'icon-button', href: '#/settings', 'aria-label': t('tabs.settings'), 'data-tip': t('tabs.settings'), 'aria-current': page === 'settings' ? 'page' : null }, '⚙')),
   ];
 }
 
@@ -172,6 +174,7 @@ function scrollToSection() {
 }
 
 export async function start() {
+  installPopups();
   try {
     Object.assign(state, await api.state());
     // Until it is closed, last year is still the one in use.

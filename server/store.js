@@ -2,9 +2,8 @@ import { randomUUID } from 'node:crypto';
 import { EXPENSE_TABLES, METERS, sum } from '../public/js/budget.js';
 import { SUPPLIES } from '../public/js/tariffs.js';
 import {
-  DEFAULT_CONFIG, ValidationError, checkExpenseYear, validateBill, validateEntry, validateItems, validateMember,
-  validatePreferences,
-  validateReading, validateTariff, validateYear,
+  DEFAULT_CONFIG, ValidationError, checkExpenseYear, validateBill, validateCar, validateEntry, validateItems, validateMaintenance,
+  validateMember, validatePreferences, validateReading, validateRefuel, validateTariff, validateYear,
 } from './schema.js';
 
 const BILL_TABLES = Object.keys(EXPENSE_TABLES).filter((table) => EXPENSE_TABLES[table] === 'bills');
@@ -26,6 +25,7 @@ function upgrade(table, saved) {
  *   years/<year>               the overview of one budget year
  *   expenses/<year>/<table>    one expense table (food, water, ...) of one year
  *   readings/<meter>           every reading of one meter, because consumption continues from year to year
+ *   car/<list>                 the cars, and the refuels and maintenance of all years, because distances continue
  *   tariffs/<supply>           the prices of water, electricity or gas, with the date each started
  */
 export function createStore(storage) {
@@ -63,9 +63,30 @@ export function createStore(storage) {
 
   const readTable = async (year, table) => upgrade(table, await storage.read(expenseKey(year, table)));
 
+  const readCarList = async (list) => (await storage.read(`car/${list}`))?.[list] ?? [];
+  const updateCarList = (list, change) => edit(`car/${list}`, (saved) => saved ?? { schemaVersion: 1, [list]: [] }, (data) => change(data[list]));
+
+  /** The check for an item of one of the car lists. */
+  async function carValidator(list, id) {
+    if (list === 'cars') {
+      const used = new Set((await readCarList('refuels')).filter((refuel) => refuel.carId === id).map((refuel) => refuel.fuel));
+      return (input) => {
+        const car = validateCar(input);
+        if ([...used].some((fuel) => !car.fuels.includes(fuel))) throw new ValidationError('fuelInUse', 409);
+        return car;
+      };
+    }
+    const validate = { refuels: validateRefuel, maintenance: validateMaintenance }[list];
+    if (!validate) throw new ValidationError('notFound', 404);
+    const cars = await readCarList('cars');
+    return (input) => validate(input, cars);
+  }
+
+  /** The years with expenses, including those of the car. */
   async function listExpenseYears() {
     const years = (await storage.keys('expenses/')).map((key) => Number(/^expenses\/(\d{4})\/[a-z]+$/.exec(key)?.[1]));
-    return [...new Set(years.filter(Boolean))];
+    const entries = (await Promise.all(['refuels', 'maintenance'].map(readCarList))).flat();
+    return [...new Set([...years.filter(Boolean), ...entries.map((entry) => Number(entry.month.slice(0, 4)))])].sort();
   }
 
   /** Every purchase of every year, with the budget year it belongs to. */
@@ -198,6 +219,35 @@ export function createStore(storage) {
     removeReading: (meter, id) => updateReadings(meter, (data) => {
       data.readings.splice(data.readings.indexOf(find(data.readings, id, 'entryNotFound')), 1);
     }),
+
+    /** The cars, and their refuels and maintenance of every year. */
+    async getCar() {
+      const lists = ['cars', 'refuels', 'maintenance'];
+      return Object.fromEntries(await Promise.all(lists.map(async (list) => [list, await readCarList(list)])));
+    },
+
+    async addCarItem(list, input) {
+      const item = { id: randomUUID(), ...(await carValidator(list))(input) };
+      return updateCarList(list, (items) => {
+        items.push(item);
+        return item;
+      });
+    },
+
+    async updateCarItem(list, id, input) {
+      const values = (await carValidator(list, id))(input);
+      return updateCarList(list, (items) => Object.assign(find(items, id, 'entryNotFound'), values));
+    },
+
+    /** Removes an item. A car with refuels or maintenance stays, so that they are not lost. */
+    async removeCarItem(list, id) {
+      await carValidator(list);
+      if (list === 'cars') {
+        const entries = (await Promise.all(['refuels', 'maintenance'].map(readCarList))).flat();
+        if (entries.some((entry) => entry.carId === id)) throw new ValidationError('carInUse', 409);
+      }
+      return updateCarList(list, (items) => { items.splice(items.indexOf(find(items, id, 'entryNotFound')), 1); });
+    },
 
     /** Every tariff of every supply. */
     async getTariffs() {

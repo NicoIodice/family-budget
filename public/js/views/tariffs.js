@@ -3,6 +3,7 @@ import { compareAmounts } from '../budget.js';
 import { h } from '../dom.js';
 import { formatPercent, formatRate, formatShortDate, t } from '../i18n.js';
 import { PERCENT_FIELDS, SUPPLIES, priceChange, withPeriods } from '../tariffs.js';
+import { dateInput } from '../popups.js';
 import { field, itemForm, markSent } from './forms.js';
 
 const value = (name, amount) => (PERCENT_FIELDS.includes(name) && amount !== null ? `${formatRate(amount)}%` : formatRate(amount));
@@ -27,7 +28,7 @@ function supplyCard(supply, saved, { change }) {
     collapsed: true,
     // A new tariff starts with the latest prices, so only what changed has to be typed.
     build: (tariff) => [
-      field(t('validFrom'), h('input', { type: 'date', name: 'from', required: true, value: tariff?.from })),
+      field(t('validFrom'), dateInput({ type: 'date', name: 'from', required: true, value: tariff?.from })),
       ...fields.map((name) => field(label(name), h('input', {
         type: 'number', name, min: 0, step: 'any', required: !optional.includes(name), value: (tariff ?? tariffs[0])?.values[name],
       }))),
@@ -52,7 +53,7 @@ function supplyCard(supply, saved, { change }) {
           h('thead', {}, h('tr', {},
             h('th', { scope: 'col' }, t('price')),
             tariffs.map((tariff) => h('th', { scope: 'col' },
-              h('button', { type: 'button', class: 'link', title: t('edit'), onclick: () => show(tariff) },
+              h('button', { type: 'button', class: 'link', 'data-tip': t('edit'), onclick: () => show(tariff) },
                 `${formatShortDate(tariff.from)} – ${tariff.to ? formatShortDate(tariff.to) : t('stillValid')}`))))),
           h('tbody', {}, fields.map((name) => h('tr', {},
             h('th', { scope: 'row' }, label(name)),

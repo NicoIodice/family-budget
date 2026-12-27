@@ -1,4 +1,5 @@
 import { METERS, UNITS } from '../public/js/budget.js';
+import { COST_TYPES, FUELS, PARTS } from '../public/js/car.js';
 import { PERCENT_FIELDS, SUPPLIES } from '../public/js/tariffs.js';
 
 export const DEFAULT_CONFIG = Object.freeze({
@@ -136,6 +137,68 @@ export function validateTariff(supply, input, others) {
     return [field, value];
   }));
   return { from, values };
+}
+
+function validateText(value, maximum, code, { required = false } = {}) {
+  const text = typeof value === 'string' ? value.trim() : '';
+  if (text.length > maximum || (required && !text)) throw new ValidationError(code);
+  return text;
+}
+
+function validateMonth(value) {
+  if (typeof value !== 'string' || !/^20\d{2}-(0[1-9]|1[0-2])$/.test(value)) throw new ValidationError('invalidMonth');
+  return value;
+}
+
+function validateKm(value) {
+  if (!Number.isInteger(value) || value < 0 || value > 5_000_000) throw new ValidationError('invalidKm');
+  return value;
+}
+
+/** A car. "limits" holds the km after which each part should be changed, when they are not the usual ones. */
+export function validateCar(input) {
+  if (!isObject(input)) throw new ValidationError('invalidCar');
+  const { year, fuels, limits = {} } = input;
+  if (!Number.isInteger(year) || year < 1900 || year > 2100) throw new ValidationError('invalidCar');
+  if (!Array.isArray(fuels) || !fuels.length || fuels.some((fuel) => !FUELS.includes(fuel))) throw new ValidationError('carFuelMissing');
+  if (!isObject(limits) || Object.entries(limits).some(([part, limit]) =>
+    !Object.hasOwn(PARTS, part) || !Number.isInteger(limit) || limit <= 0 || limit > 1_000_000)) throw new ValidationError('invalidKm');
+  return {
+    name: validateText(input.name, 60, 'invalidCar', { required: true }), year,
+    fuels: FUELS.filter((fuel) => fuels.includes(fuel)), notes: validateText(input.notes, 500, 'invalidText'), limits,
+  };
+}
+
+/** What refuels and maintenance have in common. The month is the budget month, which can differ from the date. */
+function validateCarEntry(input, cars) {
+  if (!isObject(input)) throw new ValidationError('invalidRequest');
+  const car = cars.find((item) => item.id === input.carId);
+  if (!car) throw new ValidationError('carNotFound', 404);
+  const date = validateDate(input.date);
+  if (!date) throw new ValidationError('invalidDate');
+  return { car, entry: { carId: car.id, date, month: validateMonth(input.month), amount: validateAmount(input.amount) } };
+}
+
+export function validateRefuel(input, cars) {
+  const { car, entry } = validateCarEntry(input, cars);
+  if (!car.fuels.includes(input.fuel)) throw new ValidationError('invalidFuel');
+  const price = input.price ?? null;
+  if (price !== null && !(Number.isFinite(price) && price > 0 && price <= 100)) throw new ValidationError('invalidPrice');
+  return { ...entry, fuel: input.fuel, km: validateKm(input.km), price };
+}
+
+export function validateMaintenance(input, cars) {
+  const { entry } = validateCarEntry(input, cars);
+  if (!Object.hasOwn(COST_TYPES, input.type ?? '')) throw new ValidationError('invalidCostType');
+  const parts = input.parts ?? [];
+  if (!Array.isArray(parts) || parts.some((part) => !Object.hasOwn(PARTS, part))) throw new ValidationError('invalidRequest');
+  const km = (input.km ?? null) === null ? null : validateKm(input.km);
+  // Without the km, the alerts could not count from this change.
+  if (parts.length && km === null) throw new ValidationError('partsNeedKm');
+  return {
+    ...entry, type: input.type, km, title: validateText(input.title, 120, 'invalidText'),
+    notes: validateText(input.notes, 500, 'invalidText'), parts: [...new Set(parts)],
+  };
 }
 
 /** One meter reading. billMonth is the month its bill counts for, and only one reading can count for a month. */

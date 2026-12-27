@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import {
   average, billMonth, compareAverages, defaultYear, expenseTotals, forMember, itemTotals, missingData, monthlyTotals,
-  monthsToCheck, parseAmount, searchItems,
+  budgetMonth, managedMonth, monthsSoFar, monthsToCheck, parseAmount, searchItems,
   sum, summarise, withConsumption, yearEnd,
 } from '../public/js/budget.js';
 import { axisTicks } from '../public/js/chart.js';
@@ -150,4 +150,12 @@ test('missing data: empty months, readings after the first one, and unpaid bills
     readings: [{ table: 'water', months: [2] }],
     unpaid: [{ table: 'endesa', months: [1] }],
   });
+});
+
+test('from the 25th on, the month being managed is the next one', () => {
+  assert.deepEqual(['2030-08-24', '2030-08-25', '2030-09-24', '2030-12-25', '2031-01-01'].map(budgetMonth), ['2030-08', '2030-09', '2030-09', '2031-01', '2031-01']);
+  const on = (month, day) => new Date(2030, month - 1, day, 12);
+  assert.deepEqual([on(8, 24), on(8, 25), on(9, 24), on(12, 24)].map((now) => managedMonth(2030, now)), [7, 8, 8, 11]);
+  assert.deepEqual([2029, 2030, 2031, 2032].map((year) => managedMonth(year, on(12, 25))), [null, null, 0, null]);
+  assert.deepEqual([2029, 2030, 2031].map((year) => monthsSoFar(year, on(8, 25))), [12, 9, 0]);
 });

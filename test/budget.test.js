@@ -1,8 +1,9 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import {
-  average, billMonth, compareAverages, defaultYear, expenseTotals, forMember, itemTotals, monthlyTotals, parseAmount, searchItems,
-  sum, summarise, withConsumption,
+  average, billMonth, compareAverages, defaultYear, expenseTotals, forMember, itemTotals, missingData, monthlyTotals,
+  monthsToCheck, parseAmount, searchItems,
+  sum, summarise, withConsumption, yearEnd,
 } from '../public/js/budget.js';
 import { axisTicks } from '../public/js/chart.js';
 import { dummyYear } from './helpers/dummy.js';
@@ -116,4 +117,37 @@ test('ingredients are found by word and by date of purchase', () => {
   assert.deepEqual(names({ month: 3, day: 5 }).length, 3);
   assert.deepEqual(names({ text: 'maçã', day: 6 }), []);
   assert.deepEqual(itemTotals(searchItems(receipts, { text: 'maçã' })), { amount: 12.5, quantities: { kg: 4.5, un: 1 }, purchases: 3 });
+});
+
+test('a year can be closed once it is over, and is checked in December', () => {
+  const state = { years: [2028], expenseYears: [2029], config: { closedYears: [] } };
+  const on = (date, change) => yearEnd({ ...state, ...change }, new Date(`${date}T00:00:00`));
+  assert.equal(on('2029-11-30'), null);
+  assert.deepEqual(on('2029-12-01'), { year: 2029, canClose: false });
+  assert.deepEqual(on('2029-12-31'), { year: 2029, canClose: false });
+  assert.deepEqual(on('2030-01-01'), { year: 2029, canClose: true });
+  assert.equal(on('2030-07-01'), null);
+  assert.equal(on('2030-01-01', { config: { closedYears: [2029] } }), null);
+  assert.equal(on('2031-01-01'), null);
+  assert.deepEqual([2028, 2029, 2030].map((year) => monthsToCheck(year, new Date(2029, 11, 5))), [12, 11, 0]);
+});
+
+test('missing data: empty months, readings after the first one, and unpaid bills', () => {
+  const bills = (bill) => ({ months: Array.from({ length: 12 }, () => ({ ...bill })) });
+  const data = {
+    year: 2030,
+    food: { entries: [0, 1, 2, 3].map((month) => ({ month, amount: 1 })) },
+    endesa: bills({ amount: 1, paid: true }), water: bills({ amount: 0, paid: false }),
+    vodafone: bills({ amount: 1, paid: true }), condominium: bills({ amount: 1, paid: true }),
+    readings: { water: [{ billMonth: '2030-02' }, { billMonth: '2030-04' }], endesa: [] },
+  };
+  assert.deepEqual(missingData(data, 2), { amounts: [], readings: [], unpaid: [] });
+  data.endesa.months[1].paid = false;
+  data.vodafone.months[2] = { amount: null, paid: false };
+  data.food.entries.pop();
+  assert.deepEqual(missingData(data, 4), {
+    amounts: [{ table: 'food', months: [3] }, { table: 'vodafone', months: [2] }],
+    readings: [{ table: 'water', months: [2] }],
+    unpaid: [{ table: 'endesa', months: [1] }],
+  });
 });

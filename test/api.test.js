@@ -205,3 +205,29 @@ test('the lines of a receipt are saved with the purchase, and stay when it is ed
   }
   assert.equal((await send(`${url}/api/expenses/2030/food/other/items`, 'PUT', { items })).status, 404);
 });
+
+test('closing a year opens the next one with the same lines and values', async (t) => {
+  const { url, store } = await startApp(t, { years: [dummyYear(2029), dummyYear(2030)], today: '2031-01-01' });
+  const close = (year) => send(`${url}/api/years/${year}/close`, 'POST', {});
+  assert.deepEqual((await (await fetch(`${url}/api/state`)).json()).config.closedYears, []);
+  for (const [year, status, error] of [[2031, 409, 'yearNotOver'], [2028, 404, 'yearNotFound']]) {
+    const response = await close(year);
+    assert.deepEqual([response.status, (await response.json()).error], [status, error]);
+  }
+  assert.equal((await close(2030)).status, 200);
+  assert.deepEqual(await store.getYear(2031), dummyYear(2031));
+
+  // A year that already exists is never replaced, and closing twice changes nothing.
+  await store.saveYear(dummyYear(2031, 5));
+  assert.equal((await close(2030)).status, 200);
+  assert.deepEqual(await store.getYear(2031), dummyYear(2031, 5));
+  assert.deepEqual((await store.getConfig()).closedYears, [2030]);
+  assert.equal((await send(`${url}/api/expenses/2030/water/12`, 'PUT', { amount: 5 })).status, 200);
+});
+
+test('a year with expenses only can be closed too', async (t) => {
+  const { url, store } = await startApp(t, { today: '2031-01-01' });
+  await store.addFood(2030, { month: 0, amount: 1 });
+  assert.equal((await send(`${url}/api/years/2030/close`, 'POST', {})).status, 200);
+  assert.deepEqual(await store.listYears(), []);
+});

@@ -405,3 +405,78 @@ test('full receipts and the search for an ingredient', async (t) => {
     await until(() => $('#search-results .link'));
   });
 });
+
+test('the end of a year', async (t) => {
+  const open = async (today) => {
+    const { url, store } = await startApp(t, { years: [dummyYear(YEAR)], today });
+    baseUrl = url;
+    await addDummyExpenses(store, YEAR, { months: 12 });
+    await store.updateBill(YEAR, 'water', 4, { amount: null });
+    window.location.hash = '#/home';
+    await main.start();
+    return store;
+  };
+  // This page is not in the menu.
+  const goToClosing = () => {
+    window.location.hash = '#/closing';
+    return until(() => $('h1')?.textContent === 'Fecho do ano');
+  };
+  window.HTMLElement.prototype.scrollIntoView = function scrollIntoView() { window.scrolledTo = this.id; };
+
+  await t.test('there is no notice before December', async () => {
+    await open(`${YEAR}-11-30`);
+    assert.equal($('.notice'), null);
+  });
+
+  await t.test('December says what is missing, without closing, and can be hidden', async () => {
+    await open(`${YEAR}-12-10`);
+    assert.match($('.notice').textContent, /Valores em falta: 1. Contas por pagar: 0/);
+    assert.equal($('#close-year'), null);
+    await goToClosing();
+    assert.equal($('.notice'), null);
+    assert.equal($('#close-year'), null);
+    assert.match($('#close').textContent, new RegExp(`1 de janeiro de ${YEAR + 1}`));
+    await go('home');
+    $('.notice button').click();
+    await until(() => !$('.notice'));
+  });
+
+  await t.test('from 1 January the notice stays, and last year is still the one in use', async () => {
+    await open(`${YEAR + 1}-01-01`);
+    assert.match($('.notice').textContent, new RegExp(`${YEAR} terminou.*Valores em falta: 1. Contas por pagar: 4`));
+    await go('monthly');
+    assert.equal($('#expense-year').value, String(YEAR));
+    assert.equal($('#food-form [name="month"]').value, '11');
+    assert.ok($('.notice #close-year'));
+  });
+
+  await t.test('the missing data is listed, with links to each table', async () => {
+    await goToClosing();
+    assert.deepEqual(texts('#missing h3'), ['Meses sem valor', 'Contas por pagar']);
+    assert.match($('.missing-list li').textContent, /Água mai/);
+    assert.equal(document.querySelectorAll('nav a[href="#/closing"]').length, 0);
+    $('.missing-list button').click();
+    await until(() => window.scrolledTo === 'water');
+  });
+
+  await t.test('closing opens the next year, empty and with every month editable', async () => {
+    await goToClosing();
+    $('#close-year').click();
+    await until(() => $('#expense-year')?.value === String(YEAR + 1));
+    assert.equal($('.notice'), null);
+    assert.equal(document.querySelectorAll('#water input.cell').length, 12);
+    assert.equal($('#water-11').value, '');
+    assert.equal($('#food-form [name="month"]').value, '0');
+    assert.ok([...$('#expense-year').options].some((option) => option.value === String(YEAR)));
+    await go('overview');
+    assert.equal($('#year').value, String(YEAR + 1));
+    assert.ok($('#family .result'));
+  });
+
+  await t.test('it can also be closed from the notice, on the expenses page', async () => {
+    await open(`${YEAR + 1}-01-01`);
+    await go('monthly');
+    $('.notice #close-year').click();
+    await until(() => $('#expense-year').value === String(YEAR + 1) && !$('.notice'));
+  });
+});

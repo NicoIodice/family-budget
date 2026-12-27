@@ -1,7 +1,8 @@
 import { api } from './api.js';
-import { defaultYear } from './budget.js';
+import { defaultYear, yearEnd } from './budget.js';
 import { h } from './dom.js';
 import { errorText, setLanguage, t } from './i18n.js';
+import { closingView, yearEndNotice } from './views/closing.js';
 import { expensesView } from './views/expenses.js';
 import { homeView } from './views/home.js';
 import { overviewView } from './views/overview.js';
@@ -18,10 +19,16 @@ export const PAGES = {
   car: placeholderView,
   previous: placeholderView,
   settings: settingsView,
+  closing: closingView,
 };
+const NOT_IN_MENU = ['settings', 'closing'];
 
-const state = { config: null, years: [], year: null, expenseYears: [], expenseYear: null, compareYear: null, expensesAs: 'tables' };
+const state = { config: null, years: [], year: null, expenseYears: [], expenseYear: null, compareYear: null, expensesAs: 'tables', today: null, noticeHidden: false };
+let section = null; // the part of the next page to scroll to
 let renderCount = 0;
+
+/** The date of this computer, unless the server was started with another one. */
+const currentDate = () => (state.today ? new Date(`${state.today}T12:00:00`) : new Date());
 
 const currentPage = () => {
   const page = location.hash.replace(/^#\/?/, '');
@@ -55,8 +62,7 @@ function showError(error) {
 async function change(action) {
   try {
     await action();
-    const { config, expenseYears } = await api.state();
-    Object.assign(state, { config, expenseYears });
+    Object.assign(state, await api.state());
     await render();
     document.getElementById('message').replaceChildren();
     return true;
@@ -76,7 +82,7 @@ function header(page) {
   const link = (name) => h('a', { href: `#/${name}`, 'aria-current': name === page ? 'page' : null }, t(`tabs.${name}`));
   return [
     h('a', { class: 'brand', href: '#/home' }, h('img', { src: '/icon.svg', alt: '', width: 30, height: 30 }), h('span', {}, t('appName'))),
-    h('nav', { 'aria-label': t('navigation') }, Object.keys(PAGES).filter((name) => name !== 'settings').map(link)),
+    h('nav', { 'aria-label': t('navigation') }, Object.keys(PAGES).filter((name) => !NOT_IN_MENU.includes(name)).map(link)),
     h('div', { class: 'tools' },
       h('div', { class: 'segmented', role: 'group', 'aria-label': t('language') },
         [['pt-PT', 'PT'], ['en', 'EN']].map(([value, text]) => h('button', {
@@ -113,6 +119,22 @@ function showExpenses(options) {
   return render().catch(showError);
 }
 
+/** Opens one table of the expenses of a year. */
+function openExpenses(year, table) {
+  Object.assign(state, { expenseYear: year, compareYear: null, expensesAs: 'tables' });
+  section = table;
+  location.hash = '#/monthly';
+}
+
+/** Closes a year and shows the expenses of the next one, ready to be filled in. */
+async function closeYear(year) {
+  if (!await change(() => api.closeYear(year))) return;
+  if (state.years.includes(year + 1)) state.year = year + 1;
+  if (currentPage() !== 'monthly') openExpenses(year + 1, null);
+  else await showExpenses({ expenseYear: year + 1, compareYear: null }).then(scrollToSection);
+}
+
+/** Draws the current page. Returns false when another page was asked for in the meantime. */
 export async function render() {
   renderCount += 1;
   const thisRender = renderCount;
@@ -121,7 +143,7 @@ export async function render() {
   const context = {
     page,
     state,
-    now: new Date(),
+    now: currentDate(),
     change,
     selectYear(year) {
       state.year = year;
@@ -129,20 +151,35 @@ export async function render() {
     },
     selectExpenseYear: (year) => showExpenses({ expenseYear: year, compareYear: null }),
     showExpenses,
+    openExpenses,
+    closeYear,
+    hideNotice: () => showExpenses({ noticeHidden: true }),
   };
-  const content = await PAGES[page](context);
-  if (thisRender !== renderCount) return; // the user already moved on
+  const [content, notice] = await Promise.all([PAGES[page](context), yearEndNotice(context)]);
+  if (thisRender !== renderCount) return false; // the user already moved on
   document.title = `${t(`tabs.${page}`)} · ${t('appName')}`;
   document.getElementById('header').replaceChildren(...header(page));
+  document.getElementById('notice').replaceChildren(...(notice ? [notice] : []));
   replaceView(content);
+  return true;
+}
+
+function scrollToSection() {
+  const target = section && document.getElementById(section);
+  section = null;
+  if (target) target.scrollIntoView();
+  else window.scrollTo(0, 0);
 }
 
 export async function start() {
   try {
     Object.assign(state, await api.state());
-    state.year = defaultYear(state.years, new Date().getFullYear());
-    state.expenseYear = new Date().getFullYear();
-    window.addEventListener('hashchange', () => render().then(() => window.scrollTo(0, 0)).catch(showError));
+    // Until it is closed, last year is still the one in use.
+    const end = yearEnd(state, currentDate());
+    const year = end?.canClose ? end.year : currentDate().getFullYear();
+    state.year = defaultYear(state.years, year);
+    state.expenseYear = year;
+    window.addEventListener('hashchange', () => render().then((shown) => shown && scrollToSection()).catch(showError));
     await render();
   } catch (error) {
     showError(error);

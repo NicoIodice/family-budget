@@ -104,6 +104,22 @@ export function createStore(storage) {
     getYear: (year) => storage.read(`years/${year}`),
     saveYear: async (data) => storage.write(`years/${data.year}`, validateYear(data)),
 
+    /**
+     * Marks a year as finished and opens the next one, whose overview starts with the same lines and values. A next
+     * year that already exists is kept as it is, and the closed year can still be edited.
+     */
+    async closeYear(year) {
+      const [overview, expenseYears] = [await storage.read(`years/${year}`), await listExpenseYears()];
+      if (!overview && !expenseYears.includes(year)) throw new ValidationError('yearNotFound', 404);
+      if (overview) {
+        await storage.update(`years/${year + 1}`, (saved) => saved ?? validateYear({ ...overview, year: year + 1 }));
+      }
+      return updateConfig((config) => {
+        config.closedYears = [...new Set([...config.closedYears, year])].sort();
+        return { closedYears: config.closedYears };
+      });
+    },
+
     listExpenseYears,
 
     /** The purchases that have the lines of their receipt. */

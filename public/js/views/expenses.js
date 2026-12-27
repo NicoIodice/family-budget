@@ -70,7 +70,7 @@ function summaryCard(tools, data, previous, compareYear) {
       tools.totals(t('allExpenses'), monthlyTotals(current), monthlyTotals(before))));
 }
 
-let lastMonth = null; // the month of the last purchase, to add several in a row
+let last = null; // the year and month of the last purchase, to add several in a row
 
 let editPurchase = null; // opens a purchase in the form of the page being shown
 
@@ -78,7 +78,8 @@ function foodCard(tools, context, data, previous, now) {
   const { change } = context;
   const { year } = tools;
   const receipt = (entry) => openReceipt(year, entry, context, (latest) => editPurchase(latest));
-  const defaultMonth = lastMonth ?? now.getMonth();
+  const currentMonth = { [now.getFullYear()]: now.getMonth(), [now.getFullYear() - 1]: 11 }[year] ?? 0;
+  const defaultMonth = last?.year === year ? last.month : currentMonth;
 
   const { form, show } = itemForm({
     id: 'food',
@@ -95,7 +96,7 @@ function foodCard(tools, context, data, previous, now) {
       const amount = parseAmount(elements.amount.value);
       if (amount === null) throw new Error('invalidAmount');
       const input = { amount, month: Number(elements.month.value), date: elements.date.value || null, description: elements.description.value };
-      lastMonth = input.month;
+      last = { year, month: input.month };
       markSent(form);
       return entry ? api.updateFood(year, entry.id, input) : api.addFood(year, input);
     }).then((saved) => saved && document.getElementById('food-amount')?.focus()),

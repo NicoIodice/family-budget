@@ -1,9 +1,16 @@
-// Runs the application with invented data in a temporary folder, on port 3100.
+// Usage: npm run demo [-- <date> [<port>]]
+// Runs the application with invented data in a temporary folder, on port 3100. A date such as 2031-01-01 replaces
+// today, to see how a year starts.
 import { billMonth } from '../public/js/budget.js';
 import { createApp } from '../server/app.js';
 import { addDummyExpenses, dummyStore, dummyTariff, dummyYear } from '../test/helpers/dummy.js';
 
-const year = new Date().getFullYear();
+const [today, port = '3100'] = process.argv.slice(2);
+if (today && Number.isNaN(Date.parse(today))) throw new Error('Usage: npm run demo -- <date> <port>, such as 2031-01-01 3101');
+const now = today ? new Date(`${today}T12:00:00`) : new Date();
+// In January the last full year is the one with data, and it is still open.
+const year = now.getMonth() === 0 ? now.getFullYear() - 1 : now.getFullYear();
+const months = now.getMonth() === 0 ? 12 : now.getMonth() + 1;
 const { store, dataDir } = await dummyStore({
   years: [dummyYear(year - 2, -200), dummyYear(year - 1, -100), dummyYear(year)],
   members: ['Ana', 'Rui'],
@@ -14,7 +21,8 @@ await store.setOwner('revenues:vencimento-rui', rui.id);
 await store.setOwner('expenses:seguro', rui.id);
 
 await addDummyExpenses(store, year - 1);
-await addDummyExpenses(store, year, { factor: 1.03, months: new Date().getMonth() + 1 });
+await addDummyExpenses(store, year, { factor: 1.03, months });
+if (months > 1) await store.updateBill(year, 'water', months - 2, { amount: null }); // something missing
 // Two receipts with lines, one of them different from the amount paid.
 await store.addReceipt({ source: 'demo:1', date: `${year}-12-05`, amount: 18.4, description: 'Mercado', items: [
   { name: 'Arroz agulha', quantity: 2, unit: 'un', price: 1.5, amount: 3 }, { name: 'Maçã', quantity: 1.25, unit: 'kg', price: 2, amount: 2.5 },
@@ -35,4 +43,4 @@ for (let index = 0; index < 14; index += 1) {
   await store.addReading('endesa', { date: start, billMonth: date.slice(0, 7), values: { offPeak: 900 + index * 60, peak: 400 + index * 30, mid: 1500 + index * 90, gas: 300 + index * 20 } });
 }
 
-createApp(store).listen(3100, '127.0.0.1', () => console.log(`Demo: http://localhost:3100 (data in ${dataDir})`));
+createApp(store, { today }).listen(Number(port), '127.0.0.1', () => console.log(`Demo: http://localhost:${port} (data in ${dataDir})`));

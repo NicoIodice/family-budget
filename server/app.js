@@ -50,9 +50,10 @@ function isLocal({ headers }) {
   return !headers.origin || headers.origin === `http://${headers.host}`;
 }
 
-async function handleApi(store, request, response, pathname) {
+async function handleApi(store, today, request, response, pathname) {
   const route = `${request.method} ${pathname}`;
   const year = /^GET \/api\/years\/(\d{4})$/.exec(route);
+  const close = /^POST \/api\/years\/(\d{4})\/close$/.exec(route);
   const expenses = /^GET \/api\/expenses\/(\d{4})$/.exec(route);
   const food = /^(POST|PUT|DELETE) \/api\/expenses\/(\d{4})\/food(?:\/([\w-]+))?$/.exec(route);
   const receipt = /^PUT \/api\/expenses\/(\d{4})\/food\/([\w-]+)\/items$/.exec(route);
@@ -63,12 +64,18 @@ async function handleApi(store, request, response, pathname) {
 
   if (route === 'GET /api/state') {
     const [config, years, expenseYears] = await Promise.all([store.getConfig(), store.listYears(), store.listExpenseYears()]);
-    return send(response, 200, { config, years, expenseYears });
+    return send(response, 200, { config, years, expenseYears, today });
   }
   if (year) {
     const data = await store.getYear(Number(year[1]));
     if (!data) throw new ValidationError('yearNotFound', 404);
     return send(response, 200, data);
+  }
+  if (close) {
+    await readBody(request);
+    const currentYear = today ? Number(today.slice(0, 4)) : new Date().getFullYear();
+    if (Number(close[1]) >= currentYear) throw new ValidationError('yearNotOver', 409);
+    return send(response, 200, await store.closeYear(Number(close[1])));
   }
   if (expenses) {
     return send(response, 200, await store.getExpenses(Number(expenses[1])));
@@ -151,7 +158,8 @@ async function handleStatic(request, response, pathname) {
   send(response, 200, content, type);
 }
 
-export function createApp(store) {
+/** today ("2030-01-01") replaces the real date, for the demo and the tests. */
+export function createApp(store, { today = null } = {}) {
   return createServer(async (request, response) => {
     try {
       if (!isLocal(request)) throw new ValidationError('forbidden', 403);
@@ -161,7 +169,7 @@ export function createApp(store) {
       } catch {
         throw new ValidationError('invalidRequest');
       }
-      if (pathname.startsWith('/api/')) await handleApi(store, request, response, pathname);
+      if (pathname.startsWith('/api/')) await handleApi(store, today, request, response, pathname);
       else await handleStatic(request, response, pathname);
     } catch (error) {
       if (!(error instanceof ValidationError)) console.error(error);

@@ -83,10 +83,10 @@ export async function dummyStore({ years = [], members = [] } = {}) {
   return { store, dataDir };
 }
 
-/** Starts the application on a free port; it stops when the test ends. */
-export async function startApp(test, options) {
+/** Starts the application on a free port, in September unless "today" is given; it stops when the test ends. */
+export async function startApp(test, { today = `${new Date().getFullYear()}-09-15`, ...options } = {}) {
   const { store, dataDir } = await dummyStore(options);
-  const server = createApp(store);
+  const server = createApp(store, { today });
   await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
   test.after(() => new Promise((resolve) => {
     server.close(resolve);

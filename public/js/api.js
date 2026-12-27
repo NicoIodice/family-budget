@@ -18,6 +18,7 @@ async function request(method, url, body) {
 export const api = {
   state: () => request('GET', '/api/state'),
   year: (year) => request('GET', `/api/years/${year}`),
+  closeYear: (year) => request('POST', `/api/years/${year}/close`, {}),
   expenses: (year) => request('GET', `/api/expenses/${year}`),
   addFood: (year, entry) => request('POST', `/api/expenses/${year}/food`, entry),
   updateFood: (year, id, entry) => request('PUT', `/api/expenses/${year}/food/${id}`, entry),

@@ -99,6 +99,12 @@ tbody tr > th:first-child { min-width: 190px; max-width: 250px; white-space: nor
 .now { background: var(--soft); }
 .negative { color: var(--danger); }
 
+/* End of the year */
+.notice { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 24px; padding: 10px 28px; background: var(--warning-soft); color: var(--text); }
+.notice a { color: var(--text); }
+.missing-list { display: grid; gap: 6px; margin-top: 8px; list-style: none; }
+#close .actions { margin-top: 14px; }
+
 /* Expenses */
 .expenses th, .expenses td { padding-inline: 5px; }
 .expenses thead .total { white-space: normal; }
@@ -191,6 +197,7 @@ input[type='radio'] { accent-color: var(--accent); margin: 0; }
   header { flex-wrap: wrap; padding: 10px 16px; }
   .brand { flex: 1; }
   nav { order: 3; flex-basis: 100%; }
+  .notice { padding: 10px 16px; }
   main { padding: 20px 16px 48px; }
   .card { padding: 16px; }
   tbody tr > th:first-child { min-width: 130px; max-width: 130px; }

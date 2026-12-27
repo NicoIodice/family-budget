@@ -5,6 +5,7 @@ export const DEFAULT_CONFIG = Object.freeze({
   schemaVersion: 1,
   members: [],
   owners: {},
+  closedYears: [],
   preferences: { language: 'pt-PT', theme: 'system', accent: 'teal' },
 });
 

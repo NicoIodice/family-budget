@@ -147,6 +147,46 @@ export function billMonth(meter, date) {
   return `${Math.floor(index / 12)}-${String((index % 12) + 1).padStart(2, '0')}`;
 }
 
+/**
+ * The year whose end needs attention, or null. A year can be closed after it ends. Only the first half of the next
+ * year asks for it, so that old years added later do not. In December the year can only be checked.
+ */
+export function yearEnd({ years, expenseYears, config }, now) {
+  const year = now.getFullYear();
+  const hasData = (item) => years.includes(item) || expenseYears.includes(item);
+  if (now.getMonth() < 6 && hasData(year - 1) && !config.closedYears.includes(year - 1)) return { year: year - 1, canClose: true };
+  if (now.getMonth() === 11 && hasData(year)) return { year, canClose: false };
+  return null;
+}
+
+/** How many months of a year should be filled in: all of a past year, and those before the current month. */
+export function monthsToCheck(year, now) {
+  if (year < now.getFullYear()) return 12;
+  return year === now.getFullYear() ? now.getMonth() : 0;
+}
+
+/**
+ * What is missing in the first months of a year, per table: amounts, readings (only after the first one ever
+ * taken) and bills still to be paid. A zero is a value, so it is not missing.
+ */
+export function missingData(data, monthCount) {
+  const months = MONTHS.map((_, month) => month).slice(0, monthCount);
+  const collect = (tables, isMissing) => tables
+    .map((table) => ({ table, months: months.filter((month) => isMissing(table, month)) }))
+    .filter((row) => row.months.length > 0);
+  const totals = Object.fromEntries(Object.keys(EXPENSE_TABLES).map((table) => [table, expenseTotals(data[table])]));
+  const keyOf = (month) => `${data.year}-${String(month + 1).padStart(2, '0')}`;
+  return {
+    amounts: collect(Object.keys(EXPENSE_TABLES), (table, month) => totals[table][month] === null),
+    readings: collect(Object.keys(METERS), (meter, month) => {
+      const taken = data.readings[meter].map((reading) => reading.billMonth);
+      return taken.some((other) => other < keyOf(month)) && !taken.includes(keyOf(month));
+    }),
+    unpaid: collect(Object.keys(EXPENSE_TABLES).filter((table) => EXPENSE_TABLES[table] === 'bills'),
+      (table, month) => data[table].months[month].amount > 0 && !data[table].months[month].paid),
+  };
+}
+
 /** Adds the consumption since the previous reading. It is empty when one of the two values is missing. */
 export function withConsumption(meter, readings) {
   const total = (reading, fields) => {

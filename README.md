@@ -17,7 +17,7 @@ Requires Node.js 22 or later.
 | --- | --- |
 | `npm start` | Run the application |
 | `npm run dev` | Run it and restart when server code changes |
-| `npm run demo` | Run it with invented data, on port 3100 |
+| `npm run demo` | Run it with invented data, on port 3100. Add `-- 2031-01-01` to see it on another date |
 | `npm run import` | Import years that are not imported yet. Add `-- --force` to replace them, or `-- <file>` for one workbook |
 | `npm run receipts -- <file>` | Add food purchases with their receipt lines from a JSON file |
 | `npm run verify` | Run all checks and tests |

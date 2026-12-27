@@ -11,6 +11,7 @@
   --good: light-dark(#176b3a, #6fdc9a);
   --warning: light-dark(#7a5200, #f5cd62);
   --warning-soft: light-dark(#ffec9e, #4d3f0f);
+  --compared: light-dark(#8a979c, #66767c);
   --on-accent: light-dark(#ffffff, #0e1315);
   --teal: light-dark(#0f766e, #2dd4bf);
   --blue: light-dark(#2563eb, #7db0ff);
@@ -138,6 +139,20 @@ input.cell { min-height: 28px; padding: 0 4px; border-color: var(--line); border
 .hit { fill: transparent; }
 .tooltip { position: absolute; display: grid; padding: 6px 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); box-shadow: 0 6px 20px rgb(0 0 0 / 0.16); font-size: 0.85rem; white-space: nowrap; pointer-events: none; transform: translate(-50%, calc(-100% - 12px)); }
 .tooltip.below { transform: translate(-50%, 14px); }
+
+.charts { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 560px), 1fr)); gap: 20px; }
+.charts .page-head { align-items: center; gap: 6px 16px; }
+.charts h2 { flex: 1; }
+.bars { min-width: 520px; }
+.bar.current { fill: var(--accent); }
+.bar.compared { fill: var(--compared); }
+.average { stroke-width: 1.5; }
+.average.current { stroke: var(--text); }
+.average.compared { stroke: var(--muted); stroke-dasharray: 6 4; }
+.legend { display: flex; gap: 16px; margin-top: 10px; color: var(--muted); font-size: 0.86rem; }
+.key i { display: inline-block; width: 10px; height: 10px; margin-right: 6px; border-radius: 3px; }
+.key .current { background: var(--accent); }
+.key .compared { background: var(--compared); }
 
 /* Settings */
 .rows { list-style: none; margin: 12px 0; }

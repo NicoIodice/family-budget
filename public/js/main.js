@@ -13,7 +13,6 @@ import { tariffsView } from './views/tariffs.js';
 export const PAGES = {
   home: homeView,
   overview: overviewView,
-  charts: placeholderView,
   monthly: expensesView,
   tariffs: tariffsView,
   car: placeholderView,
@@ -21,7 +20,7 @@ export const PAGES = {
   settings: settingsView,
 };
 
-const state = { config: null, years: [], year: null, expenseYears: [], expenseYear: null };
+const state = { config: null, years: [], year: null, expenseYears: [], expenseYear: null, compareYear: null, expensesAs: 'tables' };
 let renderCount = 0;
 
 const currentPage = () => {
@@ -102,6 +101,12 @@ function replaceView(content) {
   if (after.matches('input') && typed !== undefined) after.value = typed;
 }
 
+/** Changes what the expenses page shows. Without compareYear it compares with the year before. */
+function showExpenses(options) {
+  Object.assign(state, options);
+  return render().catch(showError);
+}
+
 export async function render() {
   renderCount += 1;
   const thisRender = renderCount;
@@ -116,10 +121,8 @@ export async function render() {
       state.year = year;
       return render().catch(showError);
     },
-    selectExpenseYear(year) {
-      state.expenseYear = year;
-      return render().catch(showError);
-    },
+    selectExpenseYear: (year) => showExpenses({ expenseYear: year, compareYear: null }),
+    showExpenses,
   };
   const content = await PAGES[page](context);
   if (thisRender !== renderCount) return; // the user already moved on

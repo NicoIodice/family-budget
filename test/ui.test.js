@@ -46,12 +46,12 @@ test('the interface works from the landing page to the settings', async (t) => {
 
   await t.test('landing page in Portuguese, with every tab', () => {
     assert.equal(document.documentElement.lang, 'pt-PT');
-    assert.deepEqual(texts('nav a'), ['Início', 'Visão Geral', 'Gráficos', 'Despesas Mensais', 'Tarifas', 'Carro', 'Despesas Anteriores']);
+    assert.deepEqual(texts('nav a'), ['Início', 'Visão Geral', 'Despesas Mensais', 'Tarifas', 'Carro', 'Despesas Anteriores']);
     assert.equal(document.querySelectorAll('.stats dd').length, 3);
   });
 
   await t.test('tabs still to be built say so', async () => {
-    for (const page of ['charts', 'car', 'previous']) {
+    for (const page of ['car', 'previous']) {
       await go(page);
       assert.equal($('#view .badge').textContent, 'Em construção');
     }
@@ -273,5 +273,49 @@ test('tariffs and the estimated bills', async (t) => {
     await go('home');
     await go('monthly');
     assert.match($('#water .missing').textContent, /leituras sem valor estimado/);
+  });
+});
+
+test('the expenses as charts, and another year to compare', async (t) => {
+  const { url, store } = await startApp(t);
+  baseUrl = url;
+  await addDummyExpenses(store, YEAR - 2, { factor: 2 });
+  await addDummyExpenses(store, YEAR - 1);
+  await addDummyExpenses(store, YEAR, { months: 3 });
+  await main.start();
+  await go('monthly');
+  const labels = (id) => texts(`#chart-${id} text.tick`).join(' ');
+
+  await t.test('the year before is compared unless another is chosen', async () => {
+    assert.equal($('#compare-year').value, String(YEAR - 1));
+    assert.deepEqual([...$('#compare-year').options].map((option) => option.value), [String(YEAR - 1), String(YEAR - 2)]);
+    assert.equal($('#vodafone .status').textContent, '✓ 0%');
+    $('#compare-year').value = String(YEAR - 2);
+    fire($('#compare-year'), 'change');
+    await until(() => $('#vodafone .status').textContent === '✓ -50%');
+    assert.ok(texts('#vodafone thead th').includes(`Média ${YEAR - 2}`));
+  });
+
+  await t.test('each expense has bars for both years and their averages', async () => {
+    $('#show-charts').click();
+    await until(() => $('#chart-vodafone'));
+    assert.equal($('#food-form'), null);
+    assert.deepEqual([...document.querySelectorAll('.charts .card')].map((card) => card.id),
+      ['chart-summary', 'chart-food', 'chart-endesa', 'chart-water', 'chart-vodafone', 'chart-condominium']);
+    assert.equal(document.querySelectorAll('#chart-vodafone .bar.current').length, 3);
+    assert.equal(document.querySelectorAll('#chart-vodafone .bar.compared').length, 12);
+    assert.match(labels('vodafone'), new RegExp(`Média ${YEAR} 35,00\\s€ Média ${YEAR - 2} 70,00\\s€`));
+    fire($('#chart-vodafone .hit'), 'pointerenter');
+    assert.match($('#chart-vodafone .tooltip').textContent, /^janeiro.*35,00.*70,00/);
+  });
+
+  await t.test('changing the year goes back to comparing with the year before it, and keeps the charts', async () => {
+    $('#expense-year').value = String(YEAR - 2);
+    fire($('#expense-year'), 'change');
+    await until(() => $('#compare-year').value === String(YEAR - 3));
+    assert.equal(document.querySelectorAll('#chart-food .bar.current').length, 12);
+    assert.equal($('.bar.compared'), null);
+    $('#show-tables').click();
+    await until(() => $('#food-form'));
   });
 });

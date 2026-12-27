@@ -162,16 +162,20 @@ test('invalid expenses and readings are refused', async (t) => {
 });
 
 test('tariffs are saved in one file per supply, and invalid ones are refused', async (t) => {
-  const { url, dataDir } = await startApp(t);
+  const { url, dataDir, store } = await startApp(t);
   const tariff = dummyTariff('gas', '2030-01-01');
+  const early = await send(`${url}/api/tariffs/gas`, 'POST', tariff);
+  assert.deepEqual([early.status, (await early.json()).error], [409, 'needHouse']);
+  const { id: houseId } = await dummyHouse(store);
+  tariff.houseId = houseId;
   const added = await send(`${url}/api/tariffs/gas`, 'POST', tariff);
   assert.equal(added.status, 201);
   const { id } = await added.json();
   assert.deepEqual(await readdir(path.join(dataDir, 'tariffs')), ['gas.json']);
-  const changed = { from: '2030-02-01', values: { ...tariff.values, energy: 0.123456 } };
+  const changed = { houseId, from: '2030-02-01', values: { ...tariff.values, energy: 0.123456 } };
   assert.equal((await send(`${url}/api/tariffs/gas/${id}`, 'PUT', changed)).status, 200);
   const tariffs = await (await fetch(`${url}/api/tariffs`)).json();
-  assert.deepEqual(tariffs, { water: [], electricity: [], gas: [{ id, houseId: null, ...changed }] });
+  assert.deepEqual(tariffs, { water: [], electricity: [], gas: [{ id, ...changed }] });
 
   const cases = [
     ['gas', changed, 409, 'duplicateTariff'],
@@ -179,13 +183,14 @@ test('tariffs are saved in one file per supply, and invalid ones are refused', a
     ['gas', { ...tariff, values: { ...tariff.values, energy: null } }, 400, 'invalidTariff'],
     ['gas', { ...tariff, values: { ...tariff.values, discount: 101 } }, 400, 'invalidTariff'],
     ['gas', { ...tariff, values: { ...tariff.values, energy: -1 } }, 400, 'invalidTariff'],
+    ['gas', { ...tariff, houseId: 'other' }, 404, 'houseNotFound'],
     ['constructor', tariff, 404, 'notFound'],
   ];
   for (const [supply, body, status, error] of cases) {
     const response = await send(`${url}/api/tariffs/${supply}`, 'POST', body);
     assert.deepEqual([response.status, (await response.json()).error], [status, error]);
   }
-  const water = dummyTariff('water', '2030-01-01');
+  const water = { houseId, ...dummyTariff('water', '2030-01-01') };
   water.values.waterTier3 = null;
   assert.equal((await send(`${url}/api/tariffs/water`, 'POST', water)).status, 201);
   assert.equal((await fetch(`${url}/api/tariffs/gas/${id}`, { method: 'DELETE' })).status, 200);
@@ -230,7 +235,92 @@ test('closing a year opens the next one with the same lines and values', async (
   assert.equal((await close(2030)).status, 200);
   assert.deepEqual(await store.getYear(2031), dummyYear(2031, 5));
   assert.deepEqual((await store.getConfig()).closedYears, [2030]);
-  assert.equal((await send(`${url}/api/expenses/2030/bills/water/${(await dummyHouse(store)).id}/12`, 'PUT', { amount: 5 })).status, 200);
+});
+
+test('a closed year keeps its values and cannot be changed until it is opened again', async (t) => {
+  const { url, store, dataDir } = await startApp(t, { years: [dummyYear(2030)], today: '2031-02-01' });
+  const { id: houseId } = await dummyHouse(store);
+  const car = await dummyCar(store);
+  const food = await store.addFood(2030, { month: 0, amount: 1 });
+  const refuel = { carId: car.id, fuel: 'lpg', price: 1, amount: 10 };
+  await store.addCarEntry('refuels', { ...refuel, date: '2029-12-01', month: '2029-12', km: 1000 });
+  const { id: refuelId } = await store.addCarEntry('refuels', { ...refuel, date: '2030-01-10', month: '2030-01', km: 1400 });
+  const tariff = await store.addTariff('water', { houseId, ...dummyTariff('water', '2029-01-01') });
+  const reading = { houseId, values: { water: 100 } };
+  await store.addReading('water', { ...reading, date: '2029-11-20', billMonth: '2030-01' });
+  const { id: readingId } = await store.addReading('water', { ...reading, date: '2029-12-20', billMonth: '2030-02', values: { water: 110 } });
+
+  assert.equal((await send(`${url}/api/years/2030/close`, 'POST', {})).status, 200);
+  const closing = await (await fetch(`${url}/api/years/2030/closing`)).json();
+  const { total } = closing.readings[`water-${houseId}`][1].estimate;
+  assert.ok(total > 0);
+  assert.deepEqual([closing.refuels.length, closing.refuels[0].distance, closing.houses[0].name, closing.cars[0].id], [1, 400, 'Casa A', car.id]);
+
+  // What changes later does not change the closed year.
+  await store.updateTariff('water', tariff.id, dummyTariff('water', '2029-01-01', 2));
+  assert.equal((await store.getClosing(2030)).readings[`water-${houseId}`][1].estimate.total, total);
+  const before = await readFile(path.join(dataDir, 'years/2030/food.json'), 'utf8');
+  for (const [method, address, body] of [
+    ['POST', 'expenses/2030/food', { month: 0, amount: 1 }], ['PUT', `expenses/2030/food/${food.id}`, { month: 0, amount: 2 }],
+    ['DELETE', `expenses/2030/food/${food.id}`], ['PUT', `expenses/2030/food/${food.id}/items`, { items: [] }],
+    ['PUT', `expenses/2030/bills/water/${houseId}/12`, { amount: 5 }],
+    ['DELETE', `readings/water/${readingId}`], ['POST', 'readings/water', { ...reading, date: '2030-02-20', billMonth: '2030-04' }],
+    ['POST', 'car/refuels', { ...refuel, date: '2030-12-20', month: '2030-12', km: 2000 }],
+    ['PUT', `car/refuels/${refuelId}`, { ...refuel, date: '2030-01-10', month: '2031-01', km: 1400 }], ['DELETE', `car/refuels/${refuelId}`],
+  ]) {
+    const response = await send(`${url}/api/${address}`, method, body);
+    assert.deepEqual([address, response.status, (await response.json()).error], [address, 409, 'yearClosed']);
+  }
+  await assert.rejects(store.saveYear(dummyYear(2030)), /yearClosed/);
+  assert.equal(await readFile(path.join(dataDir, 'years/2030/food.json'), 'utf8'), before);
+
+  assert.equal((await send(`${url}/api/years/2030/reopen`, 'POST', {})).status, 200);
+  assert.deepEqual([(await store.getConfig()).closedYears, await store.getClosing(2030)], [[], null]);
+  assert.equal((await send(`${url}/api/expenses/2030/food/${food.id}`, 'PUT', { month: 0, amount: 2 })).status, 200);
+  assert.equal((await send(`${url}/api/years/2030/reopen`, 'POST', {})).status, 404);
+});
+
+test('the last change can be undone, whatever it was', async (t) => {
+  const { url, store } = await startApp(t, { years: [dummyYear(2030)], today: '2031-02-01' });
+  const change = async (method, address, body) => {
+    const response = await send(`${url}/api/${address}`, method, body);
+    assert.ok(response.ok, address);
+    return { undo: response.headers.get('X-Undo'), result: await response.json() };
+  };
+  const undo = async (id) => { const response = await send(`${url}/api/undo/${id}`, 'POST', {}); return [response.status, (await response.json()).error]; };
+  const foods = async () => (await store.getExpenses(2030)).food.entries.map((entry) => entry.amount);
+
+  const added = await change('POST', 'expenses/2030/food', { month: 0, amount: 5 });
+  const edited = await change('PUT', `expenses/2030/food/${added.result.id}`, { month: 0, amount: 6 });
+  assert.deepEqual(await undo(added.undo), [409, 'cannotUndo']); // only the last one
+  assert.deepEqual(await undo(edited.undo), [200, undefined]);
+  assert.deepEqual(await foods(), [5]);
+  assert.deepEqual(await undo(edited.undo), [409, 'cannotUndo']);
+  const removed = await change('DELETE', `expenses/2030/food/${added.result.id}`, undefined);
+  assert.deepEqual([await foods(), await undo(removed.undo), await foods()], [[], [200, undefined], [5]]);
+
+  // An entry moved to another year is in two files, and a member removed also changes the lines.
+  const car = await dummyCar(store);
+  const refuel = { carId: car.id, fuel: 'lpg', date: '2030-12-28', month: '2030-12', km: 1, price: null, amount: 1 };
+  const { result } = await change('POST', 'car/refuels', refuel);
+  const moved = await change('PUT', `car/refuels/${result.id}`, { ...refuel, month: '2031-01' });
+  assert.deepEqual(await undo(moved.undo), [200, undefined]);
+  assert.deepEqual((await store.getCar()).refuels.map((entry) => entry.month), ['2030-12']);
+  const rui = await store.addMember({ name: 'Rui' });
+  await store.setOwner('expenses:casa', rui.id);
+  const gone = await change('DELETE', `members/${rui.id}`, undefined);
+  assert.deepEqual((await store.getConfig()).owners, {});
+  await undo(gone.undo);
+  assert.deepEqual((await store.getConfig()).owners, { 'expenses:casa': rui.id });
+
+  // Something else changed the same file in the meantime, or the year was closed.
+  const late = await change('POST', 'expenses/2030/food', { month: 1, amount: 7 });
+  await store.addFood(2030, { month: 1, amount: 8 });
+  assert.deepEqual(await undo(late.undo), [409, 'cannotUndo']);
+  const last = await change('POST', 'expenses/2030/food', { month: 1, amount: 9 });
+  await change('POST', 'years/2030/close', {});
+  assert.deepEqual(await undo(last.undo), [409, 'cannotUndo']);
+  assert.equal((await send(`${url}/api/preferences`, 'PUT', { theme: 'dark' })).headers.get('X-Undo'), null);
 });
 
 test('a year with expenses only can be closed too', async (t) => {

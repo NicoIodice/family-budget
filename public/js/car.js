@@ -15,6 +15,9 @@ export function powertrain({ fuels, plugIn }) {
 /** What can be put in a car. A hybrid that has no plug makes its own electricity. */
 export const refuelFuels = (car) => (powertrain(car) === 'hybrid' ? car.fuels.filter((fuel) => fuel !== 'electric') : car.fuels);
 
+/** What could be put in a car in a year. LPG only counts from the year it was installed. */
+export const fuelsInYear = (car, year) => refuelFuels(car).filter((fuel) => fuel !== 'lpg' || !car.lpgSince || car.lpgSince <= year);
+
 /** The formats of Portuguese plates, and the last year each was given to new cars. */
 const PLATES = [[/^[A-Z]{2}\d{4}$/, 1992], [/^\d{4}[A-Z]{2}$/, 2005], [/^\d{2}[A-Z]{2}\d{2}$/, 2020], [/^[A-Z]{2}\d{2}[A-Z]{2}$/, null]];
 
@@ -42,7 +45,7 @@ export function carProblem({ year, fuels, lpgSince, plate }, currentYear) {
 
 /** Types of cost, and whether they come every year or are upkeep. */
 export const COST_TYPES = {
-  iuc: 'yearly', insurance: 'yearly', inspection: 'yearly', service: 'upkeep', repair: 'upkeep', tyres: 'upkeep', other: 'upkeep',
+  iuc: 'yearly', insurance: 'yearly', inspection: 'yearly', service: 'upkeep', repair: 'upkeep', other: 'upkeep',
 };
 
 /** Parts that wear: change after "limit" km, and look at them after "check" km (90% of the limit when not given). */

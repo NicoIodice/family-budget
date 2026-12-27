@@ -40,10 +40,9 @@ export function forMember(data, owners, memberId) {
 }
 
 /** The current year if it has data, otherwise the closest earlier one, otherwise the first. */
-export function defaultYear(years, currentYear) {
-  if (!years.length) return null;
-  return years.filter((year) => year <= currentYear).at(-1) ?? years[0];
-}
+/** The years that can be chosen, from the newest: those with data, the current one, and the one being shown. */
+export const yearsToChoose = ({ years, expenseYears, year }, now) =>
+  [...new Set([...years, ...expenseYears, now.getFullYear(), year])].sort((a, b) => b - a);
 
 const FIRST_DAY = 25; // from this day on, the family is already managing the next month
 

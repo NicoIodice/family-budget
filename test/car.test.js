@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { carProblem, costTotals, currentKm, fuelSummary, parsePlate, parsePrice, partAlerts, partsOf, powertrain, refuelFuels, totalsByMonth, withDistances } from '../public/js/car.js';
+import { carProblem, costTotals, currentKm, fuelSummary, fuelsInYear, parsePlate, parsePrice, partAlerts, partsOf, powertrain, refuelFuels, totalsByMonth, withDistances } from '../public/js/car.js';
 
 const refuel = (fuel, date, km, more) => ({ carId: 'a', fuel, date, month: date.slice(0, 7), km, price: 1, amount: 10, ...more });
 
@@ -33,6 +33,12 @@ test('the distance counts from the last refuel of the same fuel and car, also ac
     refuel('petrol', '2029-10-01', 700), refuel('lpg', '2030-01-02', 50, { carId: 'b' }), refuel('lpg', '2030-02-01', 1300),
   ]);
   assert.deepEqual(refuels.map(({ km, distance }) => [km, distance]), [[700, null], [1000, null], [50, null], [1400, 400], [1300, -100], [1500, 800]]);
+});
+
+test('LPG counts from the year it was installed', () => {
+  const car = { fuels: ['petrol', 'lpg'], lpgSince: 2018 };
+  assert.deepEqual([fuelsInYear(car, 2017), fuelsInYear(car, 2018), fuelsInYear({ ...car, lpgSince: null }, 2017)], [['petrol'], ['petrol', 'lpg'], ['petrol', 'lpg']]);
+  assert.deepEqual(fuelsInYear({ fuels: ['petrol', 'electric'], plugIn: false }, 2030), ['petrol']);
 });
 
 test('litres come from the price, and refuels without one stay out of the average', () => {

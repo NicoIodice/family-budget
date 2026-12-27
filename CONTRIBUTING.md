@@ -42,6 +42,8 @@ A bug fix starts with a test that fails. Layout and colours are not covered by t
 - Create elements with `h()` from `public/js/dom.js`. Never use `innerHTML`.
 - Every visible text goes in `public/js/i18n.js`, in PT-PT and EN.
 - What belongs to a year goes in the folder of that year, in a small file of its own (`server/store.js` lists them). A list that does not depend on the year stays outside.
+- A closed year is only read: the store refuses changes to it, and pages use `context.closing` instead of calculating.
+- The year is chosen in the header. A page that depends on it goes in `YEAR_PAGES` in `public/js/main.js`.
 - Bills belong to a house and a kind of service, never to a company, so that years can be compared after a change of company.
 - Hints use `data-tip` instead of `title`, long lists use `comboInput()` and dates use `dateInput()` from `public/js/popups.js`, so that every popup has the style of the application.
 - Every page works on a phone, from 320 pixels wide. Lists of entries use `asList()` from `public/js/views/forms.js`.

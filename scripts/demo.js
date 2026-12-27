@@ -56,14 +56,14 @@ for (let index = 0; index < 50; index += 1) {
 }
 for (const [day, type, amount, km, title, parts] of [
   ['01-10', 'iuc', 50, null, '', []], ['03-04', 'service', 120, 90_500, 'Óleo e filtros', ['oil', 'oilFilter', 'airFilter']],
-  ['05-12', 'repair', 85, 92_400, 'Sensor', []], ['06-28', 'insurance', 210, null, 'Seguro anual', []], ['09-02', 'tyres', 160, 95_800, 'Dois pneus', ['frontTyres']]]) {
+  ['05-12', 'repair', 85, 92_400, 'Sensor', []], ['06-28', 'insurance', 210, null, 'Seguro anual', []], ['09-02', 'repair', 160, 95_800, 'Dois pneus', ['frontTyres']]]) {
   if (`${year}-${day}` <= lastDay) await store.addCarEntry('maintenance', { carId: car.id, type, date: `${year}-${day}`, month: `${year}-${day.slice(0, 2)}`, amount, km, title, notes: '', parts });
 }
 await store.addCarEntry('maintenance', { carId: car.id, type: 'service', date: `${year - 1}-02-03`, month: `${year - 1}-02`, amount: 180, km: 80_900, title: 'Revisão grande', notes: '', parts: ['lpgFilter', 'shocks', 'brakes'] });
-for (const supply of ['water', 'electricity', 'gas']) {
-  await store.addTariff(supply, dummyTariff(supply, `${year - 2}-01-01`));
-  await store.addTariff(supply, dummyTariff(supply, `${year}-01-01`, 1.02));
-  await store.addTariff(supply, dummyTariff(supply, `${year}-06-16`, 1.1));
+for (const supply of ['water', 'electricity', 'gas']) for (const houseId of [house.id, flat.id]) {
+  await store.addTariff(supply, { houseId, ...dummyTariff(supply, `${year - 2}-01-01`) });
+  await store.addTariff(supply, { houseId, ...dummyTariff(supply, `${year}-01-01`, 1.02) });
+  await store.addTariff(supply, { houseId, ...dummyTariff(supply, `${year}-06-16`, 1.1) });
 }
 // Readings from the end of last year until December, so that the last ones count for next year.
 for (let index = 0; index < 14; index += 1) {

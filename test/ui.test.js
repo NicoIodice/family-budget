@@ -103,16 +103,36 @@ test('the interface works from the landing page to the settings', async (t) => {
   await t.test('a refused change shows a message', async () => {
     $('#add-member input').value = 'ana';
     fire($('#add-member'), 'submit');
-    await until(() => $('.toast'));
-    assert.match($('.toast').textContent, /Já existe um membro/);
+    await until(() => /Já existe um membro/.test($('.toast')?.textContent));
   });
 
   await t.test('a line can be given to a member', async () => {
     const select = $('[data-line="expenses:casa"]');
     select.value = ana.id;
     fire(select, 'change');
-    await until(() => !$('.toast'));
+    await until(() => /Alteração guardada/.test($('.toast')?.textContent));
     assert.equal((await store.getConfig()).owners['expenses:casa'], ana.id);
+  });
+
+  await t.test('a change can be undone', async () => {
+    $('.toast button').click();
+    await until(() => !$('.toast'));
+    assert.equal((await store.getConfig()).owners['expenses:casa'], undefined);
+    assert.equal($('[data-line="expenses:casa"]').value, '');
+  });
+
+  await t.test('the year is only in the header of the pages that use it, and every page follows it', async () => {
+    assert.equal($('#year'), null);
+    await go('car');
+    assert.equal($('header #year').value, String(YEAR - 1)); // chosen in the overview
+    await go('monthly');
+    $('#year').value = String(YEAR);
+    fire($('#year'), 'change');
+    await until(() => $('#compare-year').value === String(YEAR - 1));
+    await go('overview');
+    assert.equal($('#year').value, String(YEAR));
+    assert.equal(document.querySelectorAll('#year').length, 1);
+    await go('profile');
   });
 
   await t.test('language and design are saved', async () => {
@@ -147,7 +167,7 @@ test('the expenses page', async (t) => {
   const food = () => store.getExpenses(YEAR).then((data) => data.food.entries);
 
   await t.test('shows every table of the current year, empty', () => {
-    assert.equal($('#expense-year').value, String(YEAR));
+    assert.equal($('#year').value, String(YEAR));
     assert.deepEqual(texts('#view .card h2'), ['Casa', 'Resumo', 'Comida', 'Pesquisar nos talões', 'Luz e gás · Energia Exemplo', 'Água · Águas Exemplo', 'Net, TV e telefone · Rede Exemplo', 'Condomínio']);
     assert.equal(document.querySelectorAll('#food tbody tr').length, 1);
     assert.equal(foodTotal().at(-1), 'Sem dados');
@@ -211,7 +231,7 @@ test('the expenses page', async (t) => {
     assert.match($(`#${water} .upcoming`).textContent, new RegExp(`já conta para janeiro de ${YEAR + 1}.*13`));
 
     $(`#${water} .upcoming button`).click();
-    await until(() => $('#expense-year').value === String(YEAR + 1));
+    await until(() => $('#year').value === String(YEAR + 1));
     assert.equal(cells([...document.querySelectorAll(`#${water} tbody tr`)][1])[1], '120');
     assert.equal($(`#${water} .upcoming`), null);
   });
@@ -222,9 +242,12 @@ test('tariffs and the estimated bills', async (t) => {
   baseUrl = url;
   await main.start();
   await go('tariffs');
+  assert.match($('#tariffs-need-house').textContent, /pertencem a uma casa/);
+  assert.equal($('#tariffs-water'), null);
   const { id: houseId } = await dummyHouse(store);
   const water = `water-${houseId}`;
   const input = (name) => $(`#tariff-water-form [name="${name}"]`);
+  await main.start();
   const reading = (month, water) => store.addReading('water', { houseId, date: `${YEAR}-0${month}-20`, billMonth: `${YEAR}-0${month + 2}`, values: { water } });
 
   await t.test('a tariff is added, and the next one starts with its prices', async () => {
@@ -264,7 +287,9 @@ test('tariffs and the estimated bills', async (t) => {
     await go('monthly');
     const row = (name) => [...document.querySelectorAll(`#${water} tbody tr`)].find((item) => item.firstChild.textContent === name);
     const estimate = row('Valor estimado').children[4].firstChild;
-    const { total } = (await import('../public/js/tariffs.js')).withEstimates('water', (await store.getExpenses(YEAR)).readings[water], await store.getTariffs())[1].estimate;
+    const { tariffsOf, withEstimates } = await import('../public/js/tariffs.js');
+    const { total } = withEstimates('water', (await store.getExpenses(YEAR)).readings[water], tariffsOf(await store.getTariffs(), houseId))[1].estimate;
+    assert.match($(`#${water} .used-tariffs`).textContent, new RegExp(`Água: desde 01/01/${YEAR % 100}`));
     assert.equal(estimate.textContent, total.toFixed(2).replace('.', ','));
     assert.equal(row('Cobrado menos estimado').children[4].firstChild.className, 'status bad');
     assert.equal($(`#${water}-details`).children.length, 0);
@@ -280,6 +305,19 @@ test('tariffs and the estimated bills', async (t) => {
     await go('home');
     await go('monthly');
     assert.match($(`#${water} .missing`).textContent, /leituras sem valor estimado/);
+  });
+
+  await t.test('with two houses, each one has its tariffs', async () => {
+    const residents = (await store.getMembers()).map((member) => member.id);
+    const flat = await store.addHouseholdItem('houses', { name: 'Casa B', ownership: 'rented', paysCondominium: false, residents });
+    await main.start();
+    await go('tariffs');
+    assert.equal($('#tariff-house').value, houseId);
+    $('#tariff-house').value = flat.id;
+    fire($('#tariff-house'), 'change');
+    await until(() => /Ainda não há tarifas/.test($('#tariffs-water').textContent));
+    $('#tariff-water-form button').click();
+    assert.equal(input('waste').value, '0.5'); // starts with the prices of the other house
   });
 });
 
@@ -318,8 +356,8 @@ test('the expenses as charts, and another year to compare', async (t) => {
   });
 
   await t.test('changing the year goes back to comparing with the year before it, and keeps the charts', async () => {
-    $('#expense-year').value = String(YEAR - 2);
-    fire($('#expense-year'), 'change');
+    $('#year').value = String(YEAR - 2);
+    fire($('#year'), 'change');
     await until(() => $('#compare-year').value === String(YEAR - 3));
     assert.equal(document.querySelectorAll('#chart-food .bar.current').length, 12);
     assert.equal($('.bar.compared'), null);
@@ -405,7 +443,7 @@ test('full receipts and the search for an ingredient', async (t) => {
     $('#search-results .link').click();
     assert.match($('dialog').textContent, /Mercearia/);
     $('dialog .page-head button').click();
-    await until(() => $('#expense-year').value === String(YEAR - 1) && $('#food-form').classList.contains('editing'));
+    await until(() => $('#year').value === String(YEAR - 1) && $('#food-form').classList.contains('editing'));
     assert.equal($('#food-form [name="description"]').value, 'Mercearia');
     await until(() => $('#search-results .link'));
   });
@@ -452,7 +490,7 @@ test('the end of a year', async (t) => {
     await open(`${YEAR + 1}-01-01`);
     assert.match($('.notice').textContent, new RegExp(`${YEAR} terminou.*Valores em falta: 1. Contas por pagar: 4`));
     await go('monthly');
-    assert.equal($('#expense-year').value, String(YEAR));
+    assert.equal($('#year').value, String(YEAR));
     assert.equal($('#food-form [name="month"]').value, '11');
     assert.ok($('.notice #close-year'));
   });
@@ -469,22 +507,38 @@ test('the end of a year', async (t) => {
   await t.test('closing opens the next year, empty and with every month editable', async () => {
     await goToClosing();
     $('#close-year').click();
-    await until(() => $('#expense-year')?.value === String(YEAR + 1));
+    await until(() => $('#year')?.value === String(YEAR + 1));
     assert.equal($('.notice'), null);
     assert.equal(document.querySelectorAll(`#${water} input.cell`).length, 12);
     assert.equal($(`#${water}-11`).value, '');
     assert.equal($('#food-form [name="month"]').value, '0');
-    assert.ok([...$('#expense-year').options].some((option) => option.value === String(YEAR)));
+    assert.ok([...$('#year').options].some((option) => option.value === String(YEAR)));
     await go('overview');
     assert.equal($('#year').value, String(YEAR + 1));
     assert.ok($('#family .result'));
+  });
+
+  await t.test('a closed year only shows its values, until it is opened again', async () => {
+    $('#year').value = String(YEAR);
+    fire($('#year'), 'change');
+    await until(() => $('.notice.closed'));
+    assert.equal($('#year').selectedOptions[0].textContent, `${YEAR} (fechado)`);
+    await go('monthly');
+    assert.equal($('#food-form'), null);
+    assert.equal(document.querySelectorAll('#view input:not(#search-text), #view .cell').length, 0);
+    assert.match($(`#${water}`).textContent, /Valor final a pagar30,00.*Pago/);
+    $('.notice .actions button').click();
+    assert.match($('.notice').textContent, new RegExp(`Reabrir ${YEAR}\\?`));
+    $('.notice .primary').click();
+    await until(() => $('#food-form'));
+    assert.equal(document.querySelectorAll(`#${water} input.cell`).length, 12);
   });
 
   await t.test('it can also be closed from the notice, on the expenses page', async () => {
     await open(`${YEAR + 1}-01-01`);
     await go('monthly');
     $('.notice #close-year').click();
-    await until(() => $('#expense-year').value === String(YEAR + 1) && !$('.notice'));
+    await until(() => $('#year').value === String(YEAR + 1) && !$('.notice'));
   });
 });
 
@@ -601,7 +655,9 @@ test('the car page', async (t) => {
     add('maintenance', { type: 'iuc', date: `${YEAR}-01-05`, amount: '50' });
     await until(() => rows('maintenance').length === 2);
     const line = (name) => rows('car-costs').find((row) => row[0] === name);
-    assert.deepEqual([line('Revisão')[3], line('IUC')[1], line('Total')[1], line('Total').at(-1)], ['100,00', '50,00', '86,00', '206,00']);
+    assert.deepEqual([line('Revisão')[3], line('IUC')[1], line('Total do carro')[1], line('Total do carro').at(-1)], ['100,00', '50,00', '86,00', '206,00']);
+    assert.deepEqual(rows('car-costs').map((row) => row[0]), ['Manutenções e encargos', 'IUC', 'Seguro', 'Inspeção', 'Revisão', 'Reparação', 'Outro', 'Total sem combustível',
+      'Combustível', 'GPL', 'Gasolina', 'Total de combustível', 'Total do carro']);
     assert.equal($('#car-costs b'), null);
     fire([...document.querySelectorAll('#car-costs .has-tip')].at(-1), 'pointerover');
     assert.match($('.tip').textContent, /Gasolina · 20,00/);
@@ -616,8 +672,7 @@ test('the car page', async (t) => {
   await t.test('parts changed need the km', async () => {
     $('#maintenance-form [value="brakes"]').checked = true;
     add('maintenance', { type: 'repair', date: `${YEAR}-04-05`, amount: '10' });
-    await until(() => $('.toast'));
-    assert.match($('.toast').textContent, /KM/);
+    await until(() => /KM/.test($('.toast')?.textContent));
   });
 
   await t.test('the expenses show the sums, without a form, and highlight the month being managed', async () => {
@@ -702,13 +757,13 @@ test('the profile: members, houses, contracts and cars', async (t) => {
   await t.test('a rented house does not pay the condominium unless it is ticked', async () => {
     open('house');
     assert.equal(input('house', 'paysCondominium').checked, true);
-    type('house', { name: 'Casa <b>', ownership: 'rented' });
+    type('house', { name: 'Casa <b>', description: 'Perto do rio', ownership: 'rented' });
     assert.equal(input('house', 'paysCondominium').checked, false);
     submit('house');
     await until(() => $('#houses .item'));
     [house] = (await store.getHousehold()).houses;
     assert.equal(house.residents.length, 2);
-    assert.match($('#houses .item').textContent, /Casa <b>.*Arrendada · sem condomínio.*Ana, Rui/);
+    assert.match($('#houses .item').textContent, /Casa <b>.*Perto do rio.*Arrendada · sem condomínio.*Ana, Rui/);
   });
 
   await t.test('the company comes from a list that is searched while typing', async () => {
@@ -768,8 +823,7 @@ test('the profile: members, houses, contracts and cars', async (t) => {
   await t.test('who has a house or a car is not removed', async () => {
     $('#members .danger').click();
     $('#members .danger').click();
-    await until(() => $('.toast'));
-    assert.match($('.toast').textContent, /vive numa casa ou tem um carro/);
+    await until(() => /vive numa casa ou tem um carro/.test($('.toast')?.textContent));
     assert.equal((await store.getMembers()).length, 2);
   });
 

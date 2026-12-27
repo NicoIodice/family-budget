@@ -1,3 +1,12 @@
+let undoId = null; // what undoes the last change
+
+/** The id that undoes the change just made, or null. It is given only once. */
+export function takeUndo() {
+  const id = undoId;
+  undoId = null;
+  return id;
+}
+
 async function request(method, url, body) {
   let response;
   try {
@@ -11,6 +20,7 @@ async function request(method, url, body) {
   }
   const result = await response.json();
   if (!response.ok) throw new Error(result.error);
+  if (method !== 'GET') undoId = response.headers.get('X-Undo');
   return result;
 }
 
@@ -18,7 +28,10 @@ async function request(method, url, body) {
 export const api = {
   state: () => request('GET', '/api/state'),
   year: (year) => request('GET', `/api/years/${year}`),
+  closing: (year) => request('GET', `/api/years/${year}/closing`),
   closeYear: (year) => request('POST', `/api/years/${year}/close`, {}),
+  reopenYear: (year) => request('POST', `/api/years/${year}/reopen`, {}),
+  undo: (id) => request('POST', `/api/undo/${id}`, {}),
   expenses: (year) => request('GET', `/api/expenses/${year}`),
   addFood: (year, entry) => request('POST', `/api/expenses/${year}/food`, entry),
   updateFood: (year, id, entry) => request('PUT', `/api/expenses/${year}/food/${id}`, entry),

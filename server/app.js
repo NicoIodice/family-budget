@@ -20,7 +20,8 @@ const HEADERS = {
 };
 
 function send(response, status, body, type = 'application/json; charset=utf-8') {
-  response.writeHead(status, { ...HEADERS, 'Content-Type': type });
+  const undo = status < 300 ? response.keepChange?.() : null;
+  response.writeHead(status, { ...HEADERS, 'Content-Type': type, ...(undo && { 'X-Undo': undo }) });
   response.end(type.startsWith('application/json') ? JSON.stringify(body) : body);
 }
 
@@ -53,7 +54,9 @@ function isLocal({ headers }) {
 async function handleApi(store, today, request, response, pathname) {
   const route = `${request.method} ${pathname}`;
   const year = /^GET \/api\/years\/(\d{4})$/.exec(route);
-  const close = /^POST \/api\/years\/(\d{4})\/close$/.exec(route);
+  const close = /^POST \/api\/years\/(\d{4})\/(close|reopen)$/.exec(route);
+  const closing = /^GET \/api\/years\/(\d{4})\/closing$/.exec(route);
+  const undo = /^POST \/api\/undo\/([\w-]+)$/.exec(route);
   const expenses = /^GET \/api\/expenses\/(\d{4})$/.exec(route);
   const food = /^(POST|PUT|DELETE) \/api\/expenses\/(\d{4})\/food(?:\/([\w-]+))?$/.exec(route);
   const receipt = /^PUT \/api\/expenses\/(\d{4})\/food\/([\w-]+)\/items$/.exec(route);
@@ -75,9 +78,18 @@ async function handleApi(store, today, request, response, pathname) {
   }
   if (close) {
     await readBody(request);
+    if (close[2] === 'reopen') return send(response, 200, await store.reopenYear(Number(close[1])));
     const currentYear = today ? Number(today.slice(0, 4)) : new Date().getFullYear();
     if (Number(close[1]) >= currentYear) throw new ValidationError('yearNotOver', 409);
     return send(response, 200, await store.closeYear(Number(close[1])));
+  }
+  if (closing) {
+    return send(response, 200, await store.getClosing(Number(closing[1])));
+  }
+  if (undo) {
+    await readBody(request);
+    await store.undo(undo[1]);
+    return send(response, 200, {});
   }
   if (expenses) {
     return send(response, 200, await store.getExpenses(Number(expenses[1])));
@@ -195,7 +207,14 @@ export function createApp(store, { today = null } = {}) {
       } catch {
         throw new ValidationError('invalidRequest');
       }
-      if (pathname.startsWith('/api/')) await handleApi(store, today, request, response, pathname);
+      const api = () => handleApi(store, today, request, response, pathname);
+      if (/^\/api\/(undo|preferences|years)/.test(pathname) || (pathname.startsWith('/api/') && request.method === 'GET')) await api();
+      else if (pathname.startsWith('/api/')) {
+        await store.recordChange((keep) => {
+          response.keepChange = keep;
+          return api();
+        });
+      }
       else await handleStatic(request, response, pathname);
     } catch (error) {
       if (!(error instanceof ValidationError)) console.error(error);

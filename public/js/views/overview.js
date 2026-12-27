@@ -34,30 +34,29 @@ function budgetTable(title, data, currentMonth) {
       group(t('expenses'), lines(data.expenses))));
 }
 
-function memberCard(member, data, state, currentMonth) {
-  const own = forMember(data, state.config.owners, member.id);
+function memberCard(member, owners, data, currentMonth) {
+  const own = forMember(data, owners, member.id);
   const hasLines = own.revenues.length + own.expenses.length > 0;
   return h('section', { class: 'card', id: `member-${member.id}`, 'data-member': member.id },
     h('h2', {}, member.name),
-    h('p', { class: 'muted' }, t(hasLines ? 'memberHint' : 'noLines', { name: member.name, year: state.year }),
+    h('p', { class: 'muted' }, t(hasLines ? 'memberHint' : 'noLines', { name: member.name, year: data.year }),
       ' ', h('a', { href: '#/profile' }, t('assignLink'))),
     hasLines && budgetTable(member.name, own, currentMonth));
 }
 
-export async function overviewView({ state, now, selectYear }) {
-  if (!state.year) {
-    return h('div', {}, h('h1', {}, t('tabs.overview')),
-      h('section', { class: 'card empty' }, h('p', {}, t('noData')), h('p', { class: 'muted' }, t('noDataHint'))));
+export async function overviewView({ state, now, closing }) {
+  if (!state.years.includes(state.year)) {
+    return h('div', {}, h('h1', {}, t('tabs.overview')), h('section', { class: 'card empty' },
+      state.years.length ? h('p', {}, t('noOverview', { year: state.year })) : [h('p', {}, t('noData')), h('p', { class: 'muted' }, t('noDataHint'))]));
   }
+  const { members, owners } = closing ?? state.config;
   const data = await api.year(state.year);
   const currentMonth = managedMonth(state.year, now);
   return h('div', {},
     h('div', { class: 'page-head' },
       h('h1', {}, t('tabs.overview')),
       h('p', { class: 'today' }, h('span', { class: 'muted' }, t('today')), formatDate(now)),
-      h('label', { class: 'field' }, t('year'),
-        h('select', { id: 'year', onchange: (event) => selectYear(Number(event.target.value)) },
-          state.years.toReversed().map((year) => h('option', { value: year, selected: year === state.year }, year))))),
+      !closing && state.year < now.getFullYear() && h('a', { href: '#/closing' }, t('goToClosing', { year: state.year }))),
     h('section', { class: 'card', id: 'trend' },
       h('h2', {}, t('trend')),
       h('p', { class: 'muted' }, t('availableHint')),
@@ -65,5 +64,5 @@ export async function overviewView({ state, now, selectYear }) {
     h('section', { class: 'card', id: 'family' },
       h('h2', {}, t('family')),
       budgetTable(t('family'), data, currentMonth)),
-    state.config.members.map((member) => memberCard(member, data, state, currentMonth)));
+    members.map((member) => memberCard(member, owners, data, currentMonth)));
 }

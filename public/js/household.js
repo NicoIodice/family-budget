@@ -48,5 +48,8 @@ export function billSlots(year, { houses, contracts }, ...years) {
 /** The cars of the people who live in a house. */
 export const carsOf = (house, cars) => cars.filter((car) => house.residents.includes(car.ownerId));
 
+/** The house being shown: the one chosen or, when it does not exist, the first. */
+export const chosenHouse = (houses, id) => houses.find((house) => house.id === id) ?? houses[0] ?? null;
+
 /** The house a purchase is for. The first house gets those that do not say it. */
 export const houseOf = (entry, houses) => entry.houseId ?? houses[0]?.id ?? null;

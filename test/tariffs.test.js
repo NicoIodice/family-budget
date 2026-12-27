@@ -76,10 +76,10 @@ test('estimates of a joint bill add electricity and gas, and need both', () => {
   assert.equal(list[2].estimate, null);
 });
 
-test('a house uses its own tariffs, or the general ones when it has none', () => {
-  const [general, own] = [{ id: 'g', houseId: null }, { id: 'o', houseId: 'a' }];
-  assert.deepEqual(tariffsOf({ water: [general, own], gas: [general] }, 'a'), { water: [own], gas: [general] });
-  assert.deepEqual(tariffsOf({ water: [general, own] }, 'b'), { water: [general] });
+test('a house only uses its own tariffs', () => {
+  const [waiting, own] = [{ id: 'w' }, { id: 'o', houseId: 'a' }];
+  assert.deepEqual(tariffsOf({ water: [waiting, own], gas: [waiting] }, 'a'), { water: [own], gas: [] });
+  assert.deepEqual(tariffsOf({ water: [waiting, own] }, null), { water: [waiting] });
 });
 
 test('price changes', () => {

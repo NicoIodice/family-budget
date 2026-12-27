@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import {
-  average, billMonth, compareAverages, defaultYear, expenseTotals, forMember, itemTotals, missingData, monthlyTotals,
+  average, billMonth, compareAverages, expenseTotals, forMember, itemTotals, missingData, monthlyTotals, yearsToChoose,
   budgetMonth, managedMonth, monthsSoFar, monthsToCheck, parseAmount, searchItems,
   sum, summarise, withConsumption, yearEnd,
 } from '../public/js/budget.js';
@@ -39,11 +39,10 @@ test('a member only gets the lines assigned to them', () => {
   assert.deepEqual(own.expenses, []);
 });
 
-test('the default year is the current one or the closest with data', () => {
-  assert.equal(defaultYear([2029, 2030, 2031], 2030), 2030);
-  assert.equal(defaultYear([2028, 2029, 2031], 2030), 2029);
-  assert.equal(defaultYear([2031, 2032], 2030), 2031);
-  assert.equal(defaultYear([], 2030), null);
+test('the years to choose have data, are the current one, or are being shown', () => {
+  const now = new Date('2030-05-01T12:00:00');
+  assert.deepEqual(yearsToChoose({ years: [2028, 2029], expenseYears: [2029, 2031], year: 2027 }, now), [2031, 2030, 2029, 2028, 2027]);
+  assert.deepEqual(yearsToChoose({ years: [], expenseYears: [], year: 2030 }, now), [2030]);
 });
 
 test('chart axis covers the data and includes zero', () => {

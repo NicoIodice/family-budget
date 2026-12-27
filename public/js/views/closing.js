@@ -38,7 +38,7 @@ export async function yearEndNotice(context) {
   // The notice must never stop the page from opening.
   const missing = await findMissing(end.year, now, state).catch(() => null);
   if (!end.canClose && !missing?.total) return null;
-  const details = h('a', { href: '#/closing' }, t('seeMissing'));
+  const details = h('a', { href: '#/closing', onclick: () => { state.year = end.year; } }, t('seeMissing'));
   return h('section', { class: 'notice', 'aria-label': t('tabs.closing') },
     h('p', {},
       h('strong', {}, t(end.canClose ? 'yearOver' : 'yearEnding', { year: end.year, next: end.year + 1 })), ' ',
@@ -46,13 +46,35 @@ export async function yearEndNotice(context) {
     end.canClose ? closeButton(end.year, 'closeYear', context) : button('hide', hideNotice));
 }
 
-export async function closingView(context) {
-  const { state, now, openExpenses } = context;
-  const end = yearEnd(state, now);
-  const page = (...content) => h('div', { class: 'narrow' }, h('h1', {}, t('tabs.closing')), content);
-  if (!end) return page(h('section', { class: 'card empty' }, h('p', {}, t('nothingToClose'))));
+/** Opening a closed year again is confirmed first. */
+function reopenButton({ state, reopenYear }) {
+  const actions = h('div', { class: 'actions' });
+  const start = () => actions.replaceChildren(button('reopenYear', () => {
+    const cancel = button('cancel', start);
+    actions.replaceChildren(h('span', {}, t('confirmReopen', { year: state.year })), button('reopenNow', () => reopenYear(state.year), 'primary'), cancel);
+    cancel.focus();
+  }));
+  start();
+  return actions;
+}
 
-  const { year, canClose } = end;
+/** Says that the year shown is closed, and lets it be opened again. */
+export const closedNotice = (context) => h('section', { class: 'notice closed', 'aria-label': t('yearClosed') },
+  h('p', {}, h('strong', {}, t('yearIsClosed', { year: context.state.year })), ' ', t('yearIsClosedHint')),
+  reopenButton(context));
+
+export async function closingView(context) {
+  const { state, now, openExpenses, closing } = context;
+  const { year } = state;
+  const page = (...content) => h('div', { class: 'narrow' }, h('h1', {}, t('tabs.closing')), content);
+  if (closing) {
+    return page(h('section', { class: 'card', id: 'close' }, h('h2', {}, t('yearIsClosed', { year })), h('p', { class: 'muted' }, t('yearIsClosedHint')), reopenButton(context)));
+  }
+  if (year > now.getFullYear() || ![...state.years, ...state.expenseYears].includes(year)) {
+    return page(h('section', { class: 'card empty' }, h('p', {}, t('nothingToClose', { year }))));
+  }
+
+  const canClose = year < now.getFullYear();
   const missing = await findMissing(year, now, state);
   const list = (title, rows, name) => rows.length > 0 && [
     h('h3', {}, t(title)),

@@ -7,7 +7,7 @@ const CARDS = ['overview', 'monthly', 'tariffs', 'car', 'previous', 'profile'];
 const READY = ['overview', 'monthly', 'tariffs', 'car', 'profile'];
 
 export async function homeView({ state, now }) {
-  const summary = state.year && summarise(await api.year(state.year));
+  const summary = state.years.includes(state.year) && summarise(await api.year(state.year));
   return h('div', {},
     h('section', { class: 'hero' },
       h('p', { class: 'muted' }, formatDate(now)),

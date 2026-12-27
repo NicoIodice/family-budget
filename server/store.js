@@ -2,7 +2,9 @@ import { randomUUID } from 'node:crypto';
 import { METERS, sum } from '../public/js/budget.js';
 import { BILL_KINDS, emptyBills, slotKey } from '../public/js/household.js';
 import { SUPPLIES } from '../public/js/tariffs.js';
+import { closingOf } from './closing.js';
 import { createQueue, edit as editDocument, find, yearlyList, yearsWith } from './documents.js';
+import { createHistory } from './history.js';
 import { createHousehold } from './household.js';
 import {
   DEFAULT_CONFIG, ValidationError, checkExpenseYear, validateBill, validateEntry, validateItems, validateMaintenance,
@@ -28,16 +30,23 @@ function upgradeFood(saved) {
  *   years/<year>/readings-<kind>         the readings whose bill counts for the year
  *   years/<year>/car-refuels             the refuels that count for the year
  *   years/<year>/car-maintenance         the maintenance and charges that count for the year
+ *   years/<year>/closing                 what was calculated when the year was closed (see closing.js)
  */
-export function createStore(storage) {
+export function createStore(adapter) {
+  const history = createHistory(adapter);
+  const { storage } = history;
   const exclusive = createQueue();
   const edit = (key, prepare, change) => editDocument(storage, key, prepare, change);
   const yearOfMonth = (field) => (item) => Number(item[field].slice(0, 4));
+  /** A closed year only shows what it had. To change it, it is opened again. */
+  async function checkOpen(year) {
+    if ((await storage.read('config'))?.closedYears?.includes(year)) throw new ValidationError('yearClosed', 409);
+  }
   const carLists = {
-    refuels: yearlyList(storage, 'car-refuels', yearOfMonth('month')),
-    maintenance: yearlyList(storage, 'car-maintenance', yearOfMonth('month')),
+    refuels: yearlyList(storage, 'car-refuels', yearOfMonth('month'), checkOpen),
+    maintenance: yearlyList(storage, 'car-maintenance', yearOfMonth('month'), checkOpen),
   };
-  const readings = Object.fromEntries(Object.keys(METERS).map((kind) => [kind, yearlyList(storage, `readings-${kind}`, yearOfMonth('billMonth'))]));
+  const readings = Object.fromEntries(Object.keys(METERS).map((kind) => [kind, yearlyList(storage, `readings-${kind}`, yearOfMonth('billMonth'), checkOpen)]));
   const carEntries = async () => (await Promise.all(Object.values(carLists).map((list) => list.all()))).flat();
 
   /** The bills of one kind that a house has, in any year. */
@@ -48,7 +57,18 @@ export function createStore(storage) {
   }
   const hasReadings = async (kind, houseId) => Object.hasOwn(readings, kind) && (await readings[kind].all()).some((reading) => reading.houseId === houseId);
 
+  const supplies = Object.keys(SUPPLIES);
+  const tariffsIn = async (supply) => (await storage.read(`tariffs/${supply}`))?.tariffs ?? [];
+  const ofHouse = (houseId) => (tariff) => (tariff.houseId ?? null) === houseId;
+
   const household = createHousehold(storage, exclusive, {
+    hasTariffs: async (id) => (await Promise.all(supplies.map(tariffsIn))).flat().some(ofHouse(id)),
+    async moveTariffs(from, to) {
+      for (const supply of supplies) {
+        if (!(await tariffsIn(supply)).some(ofHouse(from))) continue;
+        await updateTariffs(supply, ({ tariffs }) => tariffs.filter(ofHouse(from)).forEach((tariff) => { tariff.houseId = to; }));
+      }
+    },
     carEntries: async (id) => (await carEntries()).filter((entry) => entry.carId === id),
     contractHasData: async ({ kind, houseId }) => await hasBills(kind, houseId) || hasReadings(kind, houseId),
     async houseHasData(id) {
@@ -59,7 +79,9 @@ export function createStore(storage) {
 
   async function checkHouse(houseId, { required = true } = {}) {
     if (!required && (houseId ?? null) === null) return null;
-    if (!(await household.getHousehold()).houses.some((house) => house.id === houseId)) throw new ValidationError('houseNotFound', 404);
+    const { houses } = await household.getHousehold();
+    if (!houses.length) throw new ValidationError('needHouse', 409);
+    if (!houses.some((house) => house.id === houseId)) throw new ValidationError('houseNotFound', 404);
     return houseId;
   }
 
@@ -76,11 +98,11 @@ export function createStore(storage) {
 
   const updateConfig = (change) => edit('config', withDefaults, change);
 
-  const updateFood = async (year, change) => edit(
-    `years/${checkExpenseYear(year)}/food`,
-    (saved) => upgradeFood(saved) ?? { schemaVersion: 2, year, entries: [] },
-    change,
-  );
+  const updateFood = async (year, change) => {
+    checkExpenseYear(year);
+    await checkOpen(year);
+    return edit(`years/${year}/food`, (saved) => upgradeFood(saved) ?? { schemaVersion: 2, year, entries: [] }, change);
+  };
   const readFood = async (year) => upgradeFood(await storage.read(`years/${year}/food`));
 
   /** The years with purchases, bills or costs of a car. */
@@ -122,23 +144,56 @@ export function createStore(storage) {
 
     listYears: () => yearsWith(storage, /^overview$/),
     getYear: (year) => storage.read(`years/${year}/overview`),
-    saveYear: async (data) => storage.write(`years/${data.year}/overview`, validateYear(data)),
+    async saveYear(data) {
+      await checkOpen(data.year);
+      return storage.write(`years/${data.year}/overview`, validateYear(data));
+    },
+
+    /** Changes made inside action(keep) can be undone together, with the id that keep() returns. */
+    recordChange: history.run,
+    undo: (id) => exclusive(() => history.undo(id)),
 
     /**
-     * Marks a year as finished and opens the next one, whose overview starts with the same lines and values. A next
-     * year that already exists is kept as it is, and the closed year can still be edited.
+     * Closes a year: its calculated values are saved and it can no longer be changed. The overview of the next year
+     * starts with the same lines and values; one that already exists is kept as it is.
      */
-    async closeYear(year) {
+    closeYear: (year) => exclusive(async () => {
+      if ((await getConfig()).closedYears.includes(year)) return { closedYears: (await getConfig()).closedYears };
       const [overview, expenseYears] = [await storage.read(`years/${year}/overview`), await listExpenseYears()];
       if (!overview && !expenseYears.includes(year)) throw new ValidationError('yearNotFound', 404);
       if (overview) {
         await storage.update(`years/${year + 1}/overview`, (saved) => saved ?? validateYear({ ...overview, year: year + 1 }));
       }
-      return updateConfig((config) => {
-        config.closedYears = [...new Set([...config.closedYears, year])].sort();
-        return { closedYears: config.closedYears };
+      const [config, saved, tariffs, refuels, meters] = await Promise.all([
+        getConfig(), household.getHousehold(), Promise.all(supplies.map(tariffsIn)), carLists.refuels.all(),
+        Promise.all(Object.entries(readings).map(async ([kind, list]) => [kind, await list.all()])),
+      ]);
+      await storage.write(`years/${year}/closing`, closingOf(year, {
+        config, household: saved, refuels,
+        tariffs: Object.fromEntries(supplies.map((supply, index) => [supply, tariffs[index]])),
+        readings: meters.flatMap(([kind, list]) => Object.entries(Object.groupBy(list, (reading) => reading.houseId))
+          .map(([houseId, items]) => ({ key: slotKey(kind, houseId), kind, houseId, items }))),
+      }));
+      history.forget(); // nothing done before can change a closed year
+      return updateConfig((data) => {
+        data.closedYears = [...data.closedYears, year].sort();
+        return { closedYears: data.closedYears };
       });
-    },
+    }),
+
+    /** Opens a closed year again. What is calculated follows the current tariffs, until it is closed once more. */
+    reopenYear: (year) => exclusive(async () => {
+      if (!(await getConfig()).closedYears.includes(year)) throw new ValidationError('yearNotFound', 404);
+      const result = await updateConfig((data) => {
+        data.closedYears = data.closedYears.filter((closed) => closed !== year);
+        return { closedYears: data.closedYears };
+      });
+      await storage.remove(`years/${year}/closing`);
+      history.forget();
+      return result;
+    }),
+
+    getClosing: (year) => storage.read(`years/${year}/closing`),
 
     listExpenseYears,
 
@@ -215,6 +270,7 @@ export function createStore(storage) {
     async updateBill(year, kind, houseId, month, input) {
       if (!BILL_KINDS.includes(kind)) throw new ValidationError('notFound', 404);
       checkExpenseYear(year);
+      await checkOpen(year);
       await checkHouse(houseId);
       return edit(`years/${year}/bills-${kind}`, (saved) => saved ?? { schemaVersion: 1, year, houses: {} }, (data) => {
         const { months } = data.houses[houseId] ??= emptyBills();
@@ -239,15 +295,14 @@ export function createStore(storage) {
 
     /** Every tariff of every supply. */
     async getTariffs() {
-      return Object.fromEntries(await Promise.all(Object.keys(SUPPLIES).map(async (supply) =>
-        [supply, (await storage.read(`tariffs/${supply}`))?.tariffs ?? []])));
+      return Object.fromEntries(await Promise.all(supplies.map(async (supply) => [supply, await tariffsIn(supply)])));
     },
 
-    /** A tariff can be only for one house. Without one it is for every house that has none of its own. */
+    /** A tariff belongs to a house. */
     async addTariff(supply, input) {
-      const houseId = await checkHouse(input?.houseId, { required: false });
+      const houseId = await checkHouse(input?.houseId);
       return updateTariffs(supply, (data) => {
-        const others = data.tariffs.filter((item) => (item.houseId ?? null) === houseId);
+        const others = data.tariffs.filter(ofHouse(houseId));
         const tariff = { id: randomUUID(), houseId, ...validateTariff(supply, input, others) };
         data.tariffs.push(tariff);
         return tariff;
@@ -256,7 +311,7 @@ export function createStore(storage) {
 
     updateTariff: (supply, id, input) => updateTariffs(supply, (data) => {
       const tariff = find(data.tariffs, id);
-      const others = data.tariffs.filter((item) => item !== tariff && (item.houseId ?? null) === (tariff.houseId ?? null));
+      const others = data.tariffs.filter((item) => item !== tariff && ofHouse(tariff.houseId ?? null)(item));
       return Object.assign(tariff, validateTariff(supply, input, others));
     }),
 

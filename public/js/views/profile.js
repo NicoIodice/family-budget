@@ -156,6 +156,7 @@ function housesCard(context, catalog) {
       let chosen = Boolean(house); // until it is chosen, it follows from who owns the house
       return [
         field(t('houseName'), h('input', { name: 'name', required: true, maxlength: 60, autocomplete: 'off', value: house?.name, placeholder: t('houseExample') })),
+        field(optional('description'), h('input', { name: 'description', maxlength: 200, autocomplete: 'off', value: house?.description })),
         field(t('ownership'), h('select', { name: 'ownership', onchange: ({ target }) => { if (!chosen) pays.checked = target.value === 'owned'; } },
           options(['owned', 'rented'], house?.ownership, (item) => t(`ownerships.${item}`)))),
         field(optional('startDate'), dateInput({ type: 'date', name: 'from', value: house?.from })),
@@ -167,7 +168,7 @@ function housesCard(context, catalog) {
     },
     save: (house, { elements }) => change(() => {
       const input = {
-        name: elements.name.value, ownership: elements.ownership.value, paysCondominium: elements.paysCondominium.checked,
+        name: elements.name.value, description: elements.description.value, ownership: elements.ownership.value, paysCondominium: elements.paysCondominium.checked,
         residents: checked(form, 'residents'), from: elements.from.value || null, to: elements.to.value || null,
       };
       markSent(form);
@@ -180,6 +181,7 @@ function housesCard(context, catalog) {
     h('p', { class: 'muted' }, t('housesHint')),
     houses.map((house) => h('article', { class: 'item', 'data-house': house.id },
       h('div', { class: 'item-head' }, h('h3', { class: 'grow' }, house.name), textButton('edit', () => { show(house); form.scrollIntoView?.({ block: 'center' }); })),
+      house.description && h('p', {}, house.description),
       h('p', { class: 'muted' }, [t(`ownerships.${house.ownership}`), t(house.paysCondominium ? 'withCondominium' : 'withoutCondominium'), period(house)].filter(Boolean).join(' · ')),
       h('p', {}, h('span', { class: 'muted' }, `${t('residents')}: `), members.filter(({ id }) => house.residents.includes(id)).map((member) => member.name).join(', ')),
       h('h4', {}, t('contracts')),

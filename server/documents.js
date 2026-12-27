@@ -51,8 +51,11 @@ export function itemList(storage, key) {
   };
 }
 
-/** A list split by year, such as years/2030/car-refuels. yearOf(item) says where each item is kept. */
-export function yearlyList(storage, name, yearOf) {
+/**
+ * A list split by year, such as years/2030/car-refuels. yearOf(item) says where each item is kept, and checkYear(year)
+ * refuses changes to a year.
+ */
+export function yearlyList(storage, name, yearOf, checkYear) {
   const keyOf = (year) => `years/${year}/${name}`;
   const change = (year, action) => edit(storage, keyOf(year), (saved) => saved ?? { schemaVersion: 1, year, entries: [] }, (data) => action(data.entries));
   const years = () => yearsWith(storage, new RegExp(`^${name}$`));
@@ -73,17 +76,24 @@ export function yearlyList(storage, name, yearOf) {
     },
     async add(values) {
       const item = { id: randomUUID(), ...values };
+      await checkYear(yearOf(item));
       await insert(item);
       return item;
     },
     async update(id, values) {
       const [year, item] = [await yearOfItem(id), { id, ...values }];
+      await checkYear(year);
+      await checkYear(yearOf(item));
       if (yearOf(item) === year) return change(year, (entries) => Object.assign(find(entries, id), values));
       // Written in the new year before it leaves the old one, so that an interruption never loses it.
       await insert(item);
       await drop(year, id);
       return item;
     },
-    remove: async (id) => drop(await yearOfItem(id), id),
+    async remove(id) {
+      const year = await yearOfItem(id);
+      await checkYear(year);
+      await drop(year, id);
+    },
   };
 }

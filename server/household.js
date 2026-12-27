@@ -1,11 +1,12 @@
 // Who lives where, and what belongs to whom: members, houses, the contracts of each house, and vehicles.
 // A house or a vehicle needs a member, and a contract needs a house.
 import { createCatalog } from './catalog.js';
-import { refuelFuels } from '../public/js/car.js';
+import { fuelsInYear } from '../public/js/car.js';
 import { edit, itemList } from './documents.js';
 import { ValidationError, validateCar, validateContract, validateHouse, validateMember } from './schema.js';
 
-/** usage tells what already depends on a house or a vehicle: { carEntries(id), houseHasData(id), contractHasData(contract) }. */
+/** usage tells what already depends on a house or a vehicle: { carEntries(id), houseHasData(id), contractHasData(contract) }.
+ * hasTariffs(houseId) and moveTariffs(from, to) keep the tariffs, which belong to a house. */
 export function createHousehold(storage, exclusive, usage) {
   const lists = Object.fromEntries(['members', 'houses', 'contracts', 'cars'].map((name) => [name, itemList(storage, `household/${name}`)]));
   const catalog = createCatalog(storage);
@@ -20,8 +21,8 @@ export function createHousehold(storage, exclusive, usage) {
     contracts: async (input, id) => validateContract(input, await lists.houses.all(), await without('contracts', id)),
     cars: async (input, id) => {
       const car = validateCar(input, await lists.members.all(), await without('cars', id));
-      const fuels = new Set((await usage.carEntries(id)).map((entry) => entry.fuel).filter(Boolean));
-      if ([...fuels].some((fuel) => !refuelFuels(car).includes(fuel))) throw new ValidationError('fuelInUse', 409);
+      const refuels = (await usage.carEntries(id)).filter((entry) => entry.fuel);
+      if (refuels.some(({ fuel, date }) => !fuelsInYear(car, Number(date.slice(0, 4))).includes(fuel))) throw new ValidationError('fuelInUse', 409);
       return car;
     },
   };
@@ -38,6 +39,7 @@ export function createHousehold(storage, exclusive, usage) {
   const inUse = {
     async houses(id) {
       if ((await lists.contracts.all()).some((contract) => contract.houseId === id) || await usage.houseHasData(id)) throw new ValidationError('houseInUse', 409);
+      if ((await lists.houses.all()).length > 1 && await usage.hasTariffs(id)) throw new ValidationError('houseHasTariffs', 409);
     },
     async contracts(id) {
       const contracts = await lists.contracts.all();
@@ -63,6 +65,8 @@ export function createHousehold(storage, exclusive, usage) {
       const values = await checked(list)(input);
       const item = await lists[list].add(values);
       await learn[list]?.(values);
+      // Tariffs saved before there was a house are for the first one.
+      if (list === 'houses' && (await lists.houses.all()).length === 1) await usage.moveTariffs(null, item.id);
       return item;
     }),
 
@@ -79,7 +83,8 @@ export function createHousehold(storage, exclusive, usage) {
       checked(list);
       await exists(list, id, 'entryNotFound');
       await inUse[list](id);
-      return lists[list].remove(id);
+      await lists[list].remove(id);
+      if (list === 'houses') await usage.moveTariffs(id, null); // they wait for the next house
     }),
 
     addMember: (input) => exclusive(async () => lists.members.add(validateMember(input, await lists.members.all()))),

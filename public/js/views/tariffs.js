@@ -1,6 +1,7 @@
 import { api } from '../api.js';
 import { compareAmounts } from '../budget.js';
 import { h } from '../dom.js';
+import { chosenHouse } from '../household.js';
 import { formatPercent, formatRate, formatShortDate, t } from '../i18n.js';
 import { PERCENT_FIELDS, SUPPLIES, priceChange, withPeriods } from '../tariffs.js';
 import { dateInput } from '../popups.js';
@@ -17,11 +18,10 @@ function changeBadge(name, now, before) {
   return h('span', { class: `status ${status}` }, formatPercent(change));
 }
 
-/** The tariffs of a supply: those of one house, or those for every house. */
+/** The tariffs of a supply in one house. Without a house, those that wait for the first one can only be read. */
 function supplyCard(supply, all, houseId, { change }) {
-  const of = (house) => all.filter((tariff) => (tariff.houseId ?? null) === house);
-  const saved = of(houseId);
-  const latest = withPeriods(saved.length ? saved : of(null)).at(-1);
+  const saved = all.filter((tariff) => (tariff.houseId ?? null) === houseId);
+  const latest = withPeriods(saved.length ? saved : all).at(-1);
   const { fields, optional } = SUPPLIES[supply];
   const label = (name) => t(`tariffFields.${supply}.${name}`);
   const tariffs = withPeriods(saved).reverse();
@@ -30,7 +30,7 @@ function supplyCard(supply, all, houseId, { change }) {
     id: `tariff-${supply}`,
     addLabel: 'addTariff',
     collapsed: true,
-    // A new tariff starts with the latest prices, so only what changed has to be typed.
+    // A new tariff starts with the latest prices, or those of another house, so only what changed has to be typed.
     build: (tariff) => [
       field(t('validFrom'), dateInput({ type: 'date', name: 'from', required: true, value: tariff?.from })),
       ...fields.map((name) => field(label(name), h('input', {
@@ -49,16 +49,17 @@ function supplyCard(supply, all, houseId, { change }) {
 
   return h('section', { class: 'card', id: `tariffs-${supply}` },
     h('h2', {}, t(`supplies.${supply}`)),
-    form,
+    houseId && form,
     tariffs.length === 0
-      ? h('p', { class: 'muted' }, t(houseId && latest ? 'usesGeneralTariffs' : 'noTariffs'))
+      ? h('p', { class: 'muted' }, t('noTariffs'))
       : h('div', { class: 'table-scroll', tabindex: '0', role: 'region', 'aria-label': t(`supplies.${supply}`) },
         h('table', { class: 'tariffs' },
           h('thead', {}, h('tr', {},
             h('th', { scope: 'col' }, t('price')),
-            tariffs.map((tariff) => h('th', { scope: 'col' },
-              h('button', { type: 'button', class: 'link', 'data-tip': t('edit'), onclick: () => show(tariff) },
-                `${formatShortDate(tariff.from)} – ${tariff.to ? formatShortDate(tariff.to) : t('stillValid')}`))))),
+            tariffs.map((tariff) => {
+              const dates = `${formatShortDate(tariff.from)} – ${tariff.to ? formatShortDate(tariff.to) : t('stillValid')}`;
+              return h('th', { scope: 'col' }, houseId ? h('button', { type: 'button', class: 'link', 'data-tip': t('edit'), onclick: () => show(tariff) }, dates) : dates);
+            }))),
           h('tbody', {}, fields.map((name) => h('tr', {},
             h('th', { scope: 'row' }, label(name)),
             tariffs.map(({ values }, index) => h('td', {},
@@ -66,14 +67,17 @@ function supplyCard(supply, all, houseId, { change }) {
 }
 
 export async function tariffsView(context) {
-  const { state, showExpenses } = context;
+  const { state, show } = context;
   const { houses } = state.household;
   const tariffs = await api.tariffs();
-  const house = houses.length > 1 ? houses.find((item) => item.id === state.tariffHouse)?.id ?? null : null;
+  const house = chosenHouse(houses, state.tariffHouse ?? state.houseId);
+  const waiting = Object.values(tariffs).some((list) => list.length > 0);
   return h('div', {},
     h('div', { class: 'page-head' }, h('h1', {}, t('tabs.tariffs')),
-      houses.length > 1 && field(t('house'), h('select', { id: 'tariff-house', onchange: ({ target }) => showExpenses({ tariffHouse: target.value || null }) },
-        h('option', { value: '' }, t('everyHouse')), houses.map((item) => h('option', { value: item.id, selected: item.id === house }, item.name))))),
-    h('p', { class: 'muted' }, t('tariffsHint')),
-    Object.keys(SUPPLIES).map((supply) => supplyCard(supply, tariffs[supply], house, context)));
+      house && field(t('house'), h('select', { id: 'tariff-house', onchange: ({ target }) => show({ tariffHouse: target.value }) },
+        houses.map((item) => h('option', { value: item.id, selected: item === house }, item.name))))),
+    house ? h('p', { class: 'muted' }, t('tariffsHint'))
+      : h('section', { class: 'card', id: 'tariffs-need-house' }, h('h2', {}, t('firstHouse')),
+        h('p', { class: 'muted' }, t(waiting ? 'tariffsWaiting' : 'tariffsNeedHouse'), ' ', h('a', { href: '#/profile' }, t('openProfile')))),
+    (house || waiting) && Object.keys(SUPPLIES).map((supply) => supplyCard(supply, tariffs[supply], house?.id ?? null, context)));
 }

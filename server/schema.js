@@ -1,5 +1,5 @@
 import { METERS, UNITS } from '../public/js/budget.js';
-import { COST_TYPES, FUELS, PARTS, carProblem, parsePlate, refuelFuels } from '../public/js/car.js';
+import { COST_TYPES, FUELS, PARTS, carProblem, fuelsInYear, parsePlate } from '../public/js/car.js';
 import { CONTRACT_KINDS, kindsClash } from '../public/js/household.js';
 import { PERCENT_FIELDS, SUPPLIES } from '../public/js/tariffs.js';
 
@@ -171,7 +171,8 @@ export function validateHouse(input, members, others) {
   if (!['owned', 'rented'].includes(ownership) || typeof paysCondominium !== 'boolean') throw new ValidationError('invalidHouse');
   if (!Array.isArray(residents) || !residents.length) throw new ValidationError('residentMissing');
   if (residents.some((id) => !members.some((member) => member.id === id))) throw new ValidationError('memberNotFound', 404);
-  return { name, ownership, paysCondominium, residents: [...new Set(residents)], ...validatePeriod(input) };
+  const description = validateText(input.description, 200, 'invalidText');
+  return { name, description, ownership, paysCondominium, residents: [...new Set(residents)], ...validatePeriod(input) };
 }
 
 function validatePeriod(input) {
@@ -234,7 +235,7 @@ function validateCarEntry(input, cars) {
 
 export function validateRefuel(input, cars) {
   const { car, entry } = validateCarEntry(input, cars);
-  if (!refuelFuels(car).includes(input.fuel)) throw new ValidationError('invalidFuel');
+  if (!fuelsInYear(car, Number(entry.date.slice(0, 4))).includes(input.fuel)) throw new ValidationError('invalidFuel');
   const price = input.price ?? null;
   if (price !== null && !(Number.isFinite(price) && price > 0 && price <= 100)) throw new ValidationError('invalidPrice');
   return { ...entry, fuel: input.fuel, km: validateKm(input.km), price };

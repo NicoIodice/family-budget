@@ -9,9 +9,13 @@ const about = (entry) => [entry.date && formatShortDate(entry.date), entry.descr
 const quantity = (item) => (item.quantity === null ? '–' : `${formatCount(item.quantity)} ${t(`itemUnits.${item.unit}`)}`);
 const unitPrice = (item) => item.price ?? (item.quantity ? item.amount / item.quantity : null);
 
-/** Opens the receipt of a purchase. editPurchase is called with the purchase to change its amount or date. */
-export function openReceipt(year, purchase, { change }, editPurchase) {
+/**
+ * Opens the receipt of a purchase. editPurchase is called with the purchase to change its amount or date. In a closed
+ * year it can only be read.
+ */
+export function openReceipt(year, purchase, { change, state }, editPurchase) {
   let entry = purchase;
+  const closed = state.config.closedYears.includes(year);
   const dialog = h('dialog', { class: 'receipt', 'aria-labelledby': 'receipt-title' });
   const close = () => dialog.close();
 
@@ -52,7 +56,7 @@ export function openReceipt(year, purchase, { change }, editPurchase) {
       h('div', { class: 'page-head' },
         h('h2', { id: 'receipt-title' }, t('receipt')),
         h('div', { class: 'actions' },
-          button('editPurchase', () => { close(); editPurchase(entry); }),
+          !closed && button('editPurchase', () => { close(); editPurchase(entry); }),
           button('close', close))),
       h('p', { class: 'muted' }, [about(entry), formatMoney(entry.amount)].filter(Boolean).join(' · ')),
       items.length > 0 && asList(h('div', { class: 'table-scroll', tabindex: '0', role: 'region', 'aria-label': t('receipt') },
@@ -60,13 +64,13 @@ export function openReceipt(year, purchase, { change }, editPurchase) {
           h('thead', {}, h('tr', {}, ['product', 'quantity', 'unitPrice', 'amount'].map((key) => h('th', { scope: 'col' }, t(key))))),
           h('tbody', {},
             items.map((item) => h('tr', {},
-              h('th', { scope: 'row' }, h('button', { type: 'button', class: 'link', 'data-tip': t('edit'), onclick: () => show(item) }, item.name)),
+              h('th', { scope: 'row' }, closed ? item.name : h('button', { type: 'button', class: 'link', 'data-tip': t('edit'), onclick: () => show(item) }, item.name)),
               h('td', {}, quantity(item)), h('td', {}, formatNumber(unitPrice(item))),
               h('td', { class: item.amount < 0 && 'negative' }, formatNumber(item.amount)))),
             h('tr', { class: 'result' }, h('th', { scope: 'row' }, t('allExpenses')), h('td', { colspan: 2 }), h('td', {}, formatNumber(total))))))),
       items.length > 0 && difference !== 0 && h('p', { class: 'status warning' }, t('receiptDifference', { amount: formatMoney(difference) })),
       h('p', { class: 'problem negative', role: 'alert' }),
-      form));
+      !closed && form));
   }
 
   draw();
@@ -126,7 +130,7 @@ export function searchCard(context, editPurchase) {
     choice('day', t('day'), Array.from({ length: 31 }, (_, index) => [index + 1, index + 1])),
     h('div', { class: 'actions' },
       h('button', { class: 'primary' }, t('search')),
-      button('clear', () => { search = null; context.showExpenses({}); })));
+      button('clear', () => { search = null; context.show({}); })));
   if (search) run().catch(() => {});
 
   return h('section', { class: 'card', id: 'search' },

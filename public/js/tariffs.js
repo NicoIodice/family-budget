@@ -33,11 +33,9 @@ export const withPeriods = (tariffs) => tariffs
   .toSorted((a, b) => a.from.localeCompare(b.from))
   .map((tariff, index, sorted) => ({ ...tariff, to: sorted[index + 1] ? addDays(sorted[index + 1].from, -1) : null }));
 
-/** The tariffs a house uses: its own, or those for every house when it has none. */
-export const tariffsOf = (tariffs, houseId) => Object.fromEntries(Object.entries(tariffs).map(([supply, list]) => {
-  const own = list.filter((tariff) => tariff.houseId === houseId);
-  return [supply, own.length ? own : list.filter((tariff) => !tariff.houseId)];
-}));
+/** The tariffs of a house. With null, those saved before there was a house. */
+export const tariffsOf = (tariffs, houseId) => Object.fromEntries(Object.entries(tariffs)
+  .map(([supply, list]) => [supply, list.filter((tariff) => (tariff.houseId ?? null) === houseId)]));
 
 /** Splits the days from "from" to "to" (both included) by tariff. Null when a day has no tariff. */
 function splitDays(tariffs, from, to) {

@@ -8,7 +8,7 @@ import { prepareCatalog } from '../server/catalog.js';
 import { migrate } from '../server/migrate.js';
 import { openStore } from '../server/open-store.js';
 import { createStore } from '../server/store.js';
-import { createMemoryStorage, dummyCar, dummyHouse, dummyYear } from './helpers/dummy.js';
+import { createMemoryStorage, dummyCar, dummyHouse, dummyTariff, dummyYear } from './helpers/dummy.js';
 
 const newStore = () => createStore(createMemoryStorage());
 const refuses = async (cases) => {
@@ -39,6 +39,25 @@ test('a house and a car need a member, and a contract needs a house', async () =
   ]);
   await store.removeHouseholdItem('houses', saved.id);
   await store.removeMember(ana.id);
+});
+
+test('tariffs belong to a house, and the first house gets those saved before it', async () => {
+  const storage = createMemoryStorage();
+  await storage.write('tariffs/water', { schemaVersion: 1, supply: 'water', tariffs: [{ id: 't', ...dummyTariff('water', '2030-01-01') }] });
+  const store = createStore(storage);
+  const owners = async () => (await store.getTariffs()).water.map((tariff) => tariff.houseId ?? null);
+  await store.addMember({ name: 'Ana' });
+  const residents = (await store.getMembers()).map(({ id }) => id);
+  const add = (name) => store.addHouseholdItem('houses', { name, description: ' Perto do rio ', ownership: 'rented', paysCondominium: false, residents });
+  const first = await add('A');
+  assert.equal(first.description, 'Perto do rio');
+  assert.deepEqual(await owners(), [first.id]);
+  await store.removeHouseholdItem('houses', first.id); // the only house: they wait for the next one
+  assert.deepEqual(await owners(), [null]);
+  const [next, other] = [await add('B'), await add('C')];
+  assert.deepEqual(await owners(), [next.id]);
+  await refuses([[() => store.removeHouseholdItem('houses', next.id), 'houseHasTariffs']]);
+  await store.removeHouseholdItem('houses', other.id);
 });
 
 test('two contracts of the same service cannot be valid on the same day', async () => {

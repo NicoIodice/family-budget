@@ -1,11 +1,11 @@
-import { api } from './api.js';
-import { defaultYear, yearEnd } from './budget.js';
+import { api, takeUndo } from './api.js';
+import { yearEnd, yearsToChoose } from './budget.js';
 import { movableCards } from './cards.js';
 import { h, svg } from './dom.js';
 import { errorText, setLanguage, t } from './i18n.js';
 import { installPopups } from './popups.js';
 import { carView } from './views/car.js';
-import { closingView, yearEndNotice } from './views/closing.js';
+import { closedNotice, closingView, yearEndNotice } from './views/closing.js';
 import { expensesView } from './views/expenses.js';
 import { homeView } from './views/home.js';
 import { overviewView } from './views/overview.js';
@@ -25,9 +25,11 @@ export const PAGES = {
   closing: closingView,
 };
 const NOT_IN_MENU = ['profile', 'closing'];
+const YEAR_PAGES = ['home', 'overview', 'monthly', 'car', 'closing']; // the year in the header only matters in these
+const UNDO_TIME = 15_000;
 
-// Without a houseId, the expenses show every house together.
-const state = { config: null, household: null, years: [], year: null, expenseYears: [], expenseYear: null, compareYear: null, expensesAs: 'tables', houseId: null, tariffHouse: null, carId: null, today: null, noticeHidden: false };
+// The year is the one in the header. Without a houseId, the expenses show every house together.
+const state = { config: null, household: null, years: [], expenseYears: [], year: null, compareYear: null, expensesAs: 'tables', houseId: null, tariffHouse: null, carId: null, today: null, noticeHidden: false };
 let section = null; // the part of the next page to scroll to
 let renderCount = 0;
 let shownPage = null;
@@ -52,6 +54,28 @@ function applyPreferences() {
   }
 }
 
+let messageTimer = null;
+
+/** A message at the bottom of the page, with a button. */
+function showMessage(text, label, name, onclick) {
+  clearTimeout(messageTimer);
+  document.getElementById('message').replaceChildren(h('div', { class: 'toast' }, text,
+    h('button', { type: 'button', 'aria-label': name, onclick }, label)));
+}
+const hideMessage = () => {
+  clearTimeout(messageTimer);
+  document.getElementById('message').replaceChildren();
+};
+
+/** After a change, offers to undo it for a while. An open popup covers the offer, so it waits for it to be closed. */
+function offerUndo(id) {
+  showMessage(t('saved'), t('undo'), t('undo'), () => change(() => api.undo(id)));
+  const hideLater = () => {
+    messageTimer = setTimeout(() => (document.querySelector('dialog[open]') ? hideLater() : hideMessage()), UNDO_TIME);
+  };
+  hideLater();
+}
+
 function showError(error) {
   // An open popup covers the page, so it shows its own message.
   const problem = document.querySelector('dialog .problem');
@@ -59,17 +83,18 @@ function showError(error) {
     problem.textContent = errorText(error);
     return;
   }
-  document.getElementById('message').replaceChildren(h('div', { class: 'toast' }, errorText(error),
-    h('button', { type: 'button', 'aria-label': 'OK', onclick: () => document.getElementById('message').replaceChildren() }, '✕')));
+  showMessage(errorText(error), '✕', 'OK', hideMessage);
 }
 
 /** Runs a change, reloads the state and draws the page again. Returns false if it failed. */
 async function change(action) {
   try {
     await action();
+    const undo = takeUndo();
     Object.assign(state, await api.state());
     await render();
-    document.getElementById('message').replaceChildren();
+    if (undo) offerUndo(undo);
+    else hideMessage();
     return true;
   } catch (error) {
     showError(error);
@@ -88,6 +113,9 @@ function header(page) {
   return [
     h('a', { class: 'brand', href: '#/home' }, h('img', { src: '/icon.svg', alt: '', width: 30, height: 30 }), h('span', {}, t('appName'))),
     h('nav', { 'aria-label': t('navigation') }, Object.keys(PAGES).filter((name) => !NOT_IN_MENU.includes(name)).map(link)),
+    YEAR_PAGES.includes(page) && h('label', { class: 'year' }, h('span', {}, t('year')),
+      h('select', { id: 'year', onchange: ({ target }) => selectYear(Number(target.value)) }, yearsToChoose(state, currentDate()).map((year) =>
+        h('option', { value: year, selected: year === state.year }, state.config.closedYears.includes(year) ? t('closedOption', { year }) : year)))),
     h('div', { class: 'tools' },
       h('div', { class: 'segmented', role: 'group', 'aria-label': t('language') },
         [['pt-PT', 'PT'], ['en', 'EN']].map(([value, text]) => h('button', {
@@ -106,7 +134,7 @@ function header(page) {
       h('a', { class: 'icon-button', href: '#/profile', 'aria-label': t('tabs.profile'), 'data-tip': t('tabs.profile'), 'aria-current': page === 'profile' ? 'page' : null },
         svg('svg', { viewBox: '0 0 20 20', width: 20, height: 20, 'aria-hidden': 'true', fill: 'none', stroke: 'currentColor', 'stroke-width': 1.6, 'stroke-linecap': 'round' },
           svg('circle', { cx: 10, cy: 6.5, r: 3.5 }), svg('path', { d: 'M3.5 17a6.5 6.5 0 0 1 13 0' })))),
-  ];
+  ].filter(Boolean);
 }
 
 /** The parts of the page that scroll sideways, each with a name that stays the same when the page is drawn again. */
@@ -139,15 +167,18 @@ function drawView(content) {
   if (after.matches('input') && typed !== undefined) after.value = typed;
 }
 
-/** Changes what the expenses page shows. Without compareYear it compares with the year before. */
-function showExpenses(options) {
+/** Changes what the pages show. */
+function show(options) {
   Object.assign(state, options);
   return render().catch(showError);
 }
 
+/** Every page follows the year in the header, and reads its data. Expenses are compared with the year before. */
+const selectYear = (year) => show({ year, compareYear: null });
+
 /** Opens one table of the expenses of a year. */
 function openExpenses(year, table) {
-  Object.assign(state, { expenseYear: year, compareYear: null, expensesAs: 'tables', houseId: null });
+  Object.assign(state, { year, compareYear: null, expensesAs: 'tables', houseId: null });
   section = table;
   location.hash = '#/monthly';
 }
@@ -155,9 +186,8 @@ function openExpenses(year, table) {
 /** Closes a year and shows the expenses of the next one, ready to be filled in. */
 async function closeYear(year) {
   if (!await change(() => api.closeYear(year))) return;
-  if (state.years.includes(year + 1)) state.year = year + 1;
   if (currentPage() !== 'monthly') openExpenses(year + 1, null);
-  else await showExpenses({ expenseYear: year + 1, compareYear: null }).then(scrollToSection);
+  else await selectYear(year + 1).then(scrollToSection);
 }
 
 /** Keeps the order of the cards. The page is not drawn again, so what is typed in a form stays there. */
@@ -177,26 +207,28 @@ export async function render() {
   const thisRender = renderCount;
   const page = currentPage();
   applyPreferences();
+  // A closed year shows what was saved when it was closed.
+  const closing = YEAR_PAGES.includes(page) && state.config.closedYears.includes(state.year) ? await api.closing(state.year) : null;
   const context = {
     page,
+    closing,
     state,
     now: currentDate(),
     change,
-    selectYear(year) {
-      state.year = year;
-      return render().catch(showError);
-    },
-    selectExpenseYear: (year) => showExpenses({ expenseYear: year, compareYear: null }),
-    showExpenses,
+    selectYear,
+    show,
     openExpenses,
     closeYear,
-    hideNotice: () => showExpenses({ noticeHidden: true }),
+    reopenYear: (year) => change(() => api.reopenYear(year)),
+    hideNotice: () => show({ noticeHidden: true }),
   };
   const [content, notice] = await Promise.all([PAGES[page](context), yearEndNotice(context)]);
   if (thisRender !== renderCount) return false; // the user already moved on
   document.title = `${t(`tabs.${page}`)} · ${t('appName')}`;
+  const choosingYear = document.activeElement?.id === 'year';
   document.getElementById('header').replaceChildren(...header(page));
-  document.getElementById('notice').replaceChildren(...(notice ? [notice] : []));
+  if (choosingYear) document.getElementById('year')?.focus();
+  document.getElementById('notice').replaceChildren(...[notice, closing && page !== 'closing' && closedNotice(context)].filter(Boolean));
   const current = document.querySelector('nav [aria-current]');
   if (current) current.parentElement.scrollLeft = current.offsetLeft - (current.parentElement.clientWidth - current.offsetWidth) / 2;
   if (page !== 'closing') {
@@ -221,9 +253,7 @@ export async function start() {
     Object.assign(state, await api.state());
     // Until it is closed, last year is still the one in use.
     const end = yearEnd(state, currentDate());
-    const year = end?.canClose ? end.year : currentDate().getFullYear();
-    state.year = defaultYear(state.years, year);
-    state.expenseYear = year;
+    state.year = end?.canClose ? end.year : currentDate().getFullYear();
     window.addEventListener('hashchange', () => render().then((shown) => shown && scrollToSection()).catch(showError));
     await render();
   } catch (error) {

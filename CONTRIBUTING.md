@@ -1,0 +1,49 @@
+# Guidelines
+
+These rules apply to every change, whether made by a person or by an AI assistant.
+
+## Workflow
+
+1. Create a branch from an up-to-date `main`: `git switch main`, `git pull`, `git switch -c feature/<name>` (or `fix/<name>`).
+2. Make one feature or fix per branch.
+3. Add or update tests in the same branch.
+4. Run `npm run verify`. It must pass before the work is considered done.
+5. Push the branch and open a pull request. Merge only when CI is green.
+
+Never commit or push to `main`. The hooks in `.githooks` (activated by `npm install`) block both, and run the checks.
+
+## Personal data
+
+The repository is not a place for personal data.
+
+- Real figures, names and workbooks stay out of code, tests, documentation, commits and pull requests.
+- Data lives in `DATA_DIR`, workbooks in `excel/`, and local settings in `.env`. None of them are in git.
+- Tests use `test/helpers/dummy.js` and temporary folders, never `DATA_DIR`.
+
+## Tests
+
+| What changed | Where to test it |
+| --- | --- |
+| Calculations | `test/budget.test.js` |
+| API, storage, validation | `test/api.test.js` |
+| Excel import | `test/import.test.js` |
+| Pages and interaction | `test/ui.test.js` |
+| Texts | `test/i18n.test.js` (checks that both languages match) |
+
+A bug fix starts with a test that fails. Layout and colours are not covered by tests: look at them with `npm run demo`, in light and dark mode.
+
+## Code
+
+- Plain HTML, CSS and JavaScript modules, with no build step. The application has no runtime dependencies; discuss before adding one.
+- `public/js/budget.js` holds all calculations, without DOM or server code.
+- Create elements with `h()` from `public/js/dom.js`. Never use `innerHTML`.
+- Every visible text goes in `public/js/i18n.js`, in PT-PT and EN.
+- Colours come from the variables at the top of `public/css/app.css`.
+- Empty (`null`) and zero are different: an empty month is left out of averages.
+- When the format of saved files changes, increase `schemaVersion` and convert existing files.
+
+## Adding a page
+
+1. Create the view in `public/js/views/`.
+2. Register it in `PAGES` in `public/js/main.js`, replacing `placeholderView`, and add it to `READY` in `public/js/views/home.js`.
+3. Add its texts and tests.

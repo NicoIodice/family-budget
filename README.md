@@ -9,7 +9,7 @@ Requires Node.js 22 or later.
 1. `npm install`
 2. Copy `.env.example` to `.env` and set `DATA_DIR`.
 3. Optional: put the workbooks in `excel/`, named `<anything>_<year>.xlsx`, and run `npm run import`.
-4. `npm start`, then open http://localhost:3000
+4. `npm start`, then open http://localhost:3000. On Windows you can double-click `start-server.bat` instead, which also opens the browser.
 
 ## Commands
 

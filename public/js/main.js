@@ -1,0 +1,121 @@
+import { api } from './api.js';
+import { defaultYear } from './budget.js';
+import { h } from './dom.js';
+import { errorText, setLanguage, t } from './i18n.js';
+import { homeView } from './views/home.js';
+import { overviewView } from './views/overview.js';
+import { placeholderView } from './views/placeholder.js';
+import { settingsView } from './views/settings.js';
+
+// To add a page: create its view and register it here.
+export const PAGES = {
+  home: homeView,
+  overview: overviewView,
+  charts: placeholderView,
+  monthly: placeholderView,
+  car: placeholderView,
+  previous: placeholderView,
+  settings: settingsView,
+};
+
+const state = { config: null, years: [], year: null };
+let renderCount = 0;
+
+const currentPage = () => {
+  const page = location.hash.replace(/^#\/?/, '');
+  return Object.hasOwn(PAGES, page) ? page : 'home';
+};
+
+function applyPreferences() {
+  const { language, theme, accent } = state.config.preferences;
+  setLanguage(language);
+  Object.assign(document.documentElement.dataset, { theme, accent });
+  document.documentElement.lang = language;
+  try {
+    localStorage.setItem('design', JSON.stringify({ theme, accent }));
+  } catch {
+    // Storage can be blocked; it only avoids a flash on the next visit.
+  }
+}
+
+function showError(error) {
+  document.getElementById('message').replaceChildren(h('div', { class: 'toast' }, errorText(error),
+    h('button', { type: 'button', 'aria-label': 'OK', onclick: () => document.getElementById('message').replaceChildren() }, '✕')));
+}
+
+/** Runs a change, reloads the state and draws the page again. Returns false if it failed. */
+async function change(action) {
+  try {
+    await action();
+    state.config = (await api.state()).config;
+    await render();
+    document.getElementById('message').replaceChildren();
+    return true;
+  } catch (error) {
+    showError(error);
+    return false;
+  }
+}
+
+function isDark() {
+  const { theme } = state.config.preferences;
+  return theme === 'dark' || (theme === 'system' && Boolean(window.matchMedia?.('(prefers-color-scheme: dark)').matches));
+}
+
+function header(page) {
+  const { language } = state.config.preferences;
+  const link = (name) => h('a', { href: `#/${name}`, 'aria-current': name === page ? 'page' : null }, t(`tabs.${name}`));
+  return [
+    h('a', { class: 'brand', href: '#/home' }, h('img', { src: '/icon.svg', alt: '', width: 30, height: 30 }), h('span', {}, t('appName'))),
+    h('nav', { 'aria-label': t('navigation') }, Object.keys(PAGES).filter((name) => name !== 'settings').map(link)),
+    h('div', { class: 'tools' },
+      h('div', { class: 'segmented', role: 'group', 'aria-label': t('language') },
+        [['pt-PT', 'PT'], ['en', 'EN']].map(([value, text]) => h('button', {
+          type: 'button',
+          lang: value,
+          'aria-pressed': String(value === language),
+          onclick: () => change(() => api.savePreferences({ language: value })),
+        }, text))),
+      h('button', {
+        type: 'button',
+        class: 'icon-button',
+        'aria-label': t('toggleTheme'),
+        title: t('toggleTheme'),
+        onclick: () => change(() => api.savePreferences({ theme: isDark() ? 'light' : 'dark' })),
+      }, '◐'),
+      h('a', { class: 'icon-button', href: '#/settings', 'aria-label': t('tabs.settings'), title: t('tabs.settings'), 'aria-current': page === 'settings' ? 'page' : null }, '⚙')),
+  ];
+}
+
+export async function render() {
+  renderCount += 1;
+  const thisRender = renderCount;
+  const page = currentPage();
+  applyPreferences();
+  const context = {
+    page,
+    state,
+    now: new Date(),
+    change,
+    selectYear(year) {
+      state.year = year;
+      return render().catch(showError);
+    },
+  };
+  const content = await PAGES[page](context);
+  if (thisRender !== renderCount) return; // the user already moved on
+  document.title = `${t(`tabs.${page}`)} · ${t('appName')}`;
+  document.getElementById('header').replaceChildren(...header(page));
+  document.getElementById('view').replaceChildren(content);
+}
+
+export async function start() {
+  try {
+    Object.assign(state, await api.state());
+    state.year = defaultYear(state.years, new Date().getFullYear());
+    window.addEventListener('hashchange', () => render().then(() => window.scrollTo(0, 0)).catch(showError));
+    await render();
+  } catch (error) {
+    showError(error);
+  }
+}

@@ -1,0 +1,9 @@
+#!/bin/sh
+# main only changes through pull requests. Its first push is allowed, to create it.
+while read -r _ _ remote_ref remote_sha; do
+  if [ "$remote_ref" = "refs/heads/main" ] && [ -n "$(echo "$remote_sha" | tr -d 0)" ]; then
+    echo "Do not push to main. Push your branch and open a pull request." >&2
+    exit 1
+  fi
+done
+npm run --silent verify

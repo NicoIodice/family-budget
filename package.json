@@ -1,0 +1,24 @@
+{
+  "name": "family-budget",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Family budget web application",
+  "type": "module",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "start": "node server/index.js",
+    "dev": "node --watch server/index.js",
+    "demo": "node scripts/demo.js",
+    "import": "node scripts/import-excel.js",
+    "check": "node scripts/check.js",
+    "test": "node --test \"test/*.test.js\"",
+    "verify": "npm run check && npm test",
+    "prepare": "node scripts/install-hooks.js"
+  },
+  "devDependencies": {
+    "fflate": "^0.8.4",
+    "jsdom": "^29.1.1"
+  }
+}

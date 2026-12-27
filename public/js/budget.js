@@ -68,15 +68,6 @@ export function managedMonth(year, now) {
   return months > 0 && monthsSoFar(year + 1, now) === 0 ? months - 1 : null;
 }
 
-/** The expense tables and how each is filled: with any number of entries, or with one bill per month. */
-export const EXPENSE_TABLES = {
-  food: 'entries',
-  endesa: 'bills',
-  water: 'bills',
-  vodafone: 'bills',
-  condominium: 'bills',
-};
-
 /** Value per month of one expense table; a month without values stays empty. */
 export function expenseTotals({ entries, months }) {
   if (months) return months.map((month) => month.amount);
@@ -153,12 +144,16 @@ export function parseAmount(text) {
 }
 
 /**
- * Meters that are read by the family. "delay" is the usual number of months between a reading and the month
- * its bill counts for; each reading keeps its own month, so exceptions are possible. Since November 2026 Endesa
- * asks for readings in the first days of the month and bills them in the same month.
+ * The kinds of bill with a meter that is read by the family. "delay" is the usual number of months between a reading
+ * and the month its bill counts for; each reading keeps its own month, so exceptions are possible. Energy readings
+ * counted for the next month until November 2026, when the company started to bill them in the same month.
  */
+const ENERGY = { delay: 1, newDelay: { from: '2026-11-01', delay: 0 } };
+const ELECTRICITY = ['offPeak', 'peak', 'mid'];
 export const METERS = {
-  endesa: { delay: 1, newDelay: { from: '2026-11-01', delay: 0 }, fields: ['offPeak', 'peak', 'mid', 'gas'], optional: ['gas'], uses: { electricity: ['offPeak', 'peak', 'mid'], gas: ['gas'] } },
+  energy: { ...ENERGY, fields: [...ELECTRICITY, 'gas'], optional: ['gas'], uses: { electricity: ELECTRICITY, gas: ['gas'] } },
+  electricity: { ...ENERGY, fields: ELECTRICITY, optional: [], uses: { electricity: ELECTRICITY } },
+  gas: { ...ENERGY, fields: ['gas'], optional: [], uses: { gas: ['gas'] } },
   water: { delay: 2, fields: ['water'], optional: [], uses: { water: ['water'] } },
 };
 
@@ -189,24 +184,25 @@ export function monthsToCheck(year, now) {
 }
 
 /**
- * What is missing in the first months of a year, per table: amounts, readings (only after the first one ever
- * taken) and bills still to be paid. A zero is a value, so it is not missing.
+ * What is missing in the first months of a year, for food and for each bill (see billSlots() in household.js):
+ * amounts, readings (only after the first one ever taken) and bills still to be paid. A bill is only missing in the
+ * months with a contract. A zero is a value, so it is not missing.
  */
-export function missingData(data, monthCount) {
+export function missingData(data, slots, monthCount) {
   const months = MONTHS.map((_, month) => month).slice(0, monthCount);
   const collect = (tables, isMissing) => tables
-    .map((table) => ({ table, months: months.filter((month) => isMissing(table, month)) }))
+    .map((table) => ({ table: table.key, months: months.filter((month) => isMissing(table, month)) }))
     .filter((row) => row.months.length > 0);
-  const totals = Object.fromEntries(Object.keys(EXPENSE_TABLES).map((table) => [table, expenseTotals(data[table])]));
+  const food = { key: 'food', active: Array(12).fill(true) };
+  const totals = Object.fromEntries([food, ...slots].map(({ key }) => [key, expenseTotals(key === 'food' ? data.food : data.bills[key] ?? { months: Array(12).fill({ amount: null }) })]));
   const keyOf = (month) => `${data.year}-${String(month + 1).padStart(2, '0')}`;
   return {
-    amounts: collect(Object.keys(EXPENSE_TABLES), (table, month) => totals[table][month] === null),
-    readings: collect(Object.keys(METERS), (meter, month) => {
-      const taken = data.readings[meter].map((reading) => reading.billMonth);
-      return taken.some((other) => other < keyOf(month)) && !taken.includes(keyOf(month));
+    amounts: collect([food, ...slots], ({ key, active }, month) => active[month] && totals[key][month] === null),
+    readings: collect(slots.filter(({ kind }) => Object.hasOwn(METERS, kind)), ({ key, active }, month) => {
+      const taken = (data.readings[key] ?? []).map((reading) => reading.billMonth);
+      return active[month] && taken.some((other) => other < keyOf(month)) && !taken.includes(keyOf(month));
     }),
-    unpaid: collect(Object.keys(EXPENSE_TABLES).filter((table) => EXPENSE_TABLES[table] === 'bills'),
-      (table, month) => data[table].months[month].amount > 0 && !data[table].months[month].paid),
+    unpaid: collect(slots, ({ key }, month) => totals[key][month] > 0 && !data.bills[key].months[month].paid),
   };
 }
 

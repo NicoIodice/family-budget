@@ -1,10 +1,10 @@
 import { METERS, UNITS } from '../public/js/budget.js';
-import { COST_TYPES, FUELS, PARTS } from '../public/js/car.js';
+import { COST_TYPES, FUELS, PARTS, carProblem, parsePlate, refuelFuels } from '../public/js/car.js';
+import { CONTRACT_KINDS, kindsClash } from '../public/js/household.js';
 import { PERCENT_FIELDS, SUPPLIES } from '../public/js/tariffs.js';
 
 export const DEFAULT_CONFIG = Object.freeze({
-  schemaVersion: 1,
-  members: [],
+  schemaVersion: 2,
   owners: {},
   closedYears: [],
   preferences: { language: 'pt-PT', theme: 'system', accent: 'teal', cards: {} },
@@ -161,18 +161,65 @@ function validateKm(value) {
   return value;
 }
 
-/** A car. "limits" holds the km after which each part should be changed, when they are not the usual ones. */
-export function validateCar(input) {
+/** A house, with who lives there. "from" and "to" say when; condominium is paid between them. */
+export function validateHouse(input, members, others) {
+  if (!isObject(input)) throw new ValidationError('invalidHouse');
+  if (!members.length) throw new ValidationError('needMember', 409);
+  const name = validateText(input.name, 60, 'invalidHouse', { required: true });
+  if (others.some((other) => other.name.toLowerCase() === name.toLowerCase())) throw new ValidationError('duplicateHouse', 409);
+  const { ownership, paysCondominium, residents } = input;
+  if (!['owned', 'rented'].includes(ownership) || typeof paysCondominium !== 'boolean') throw new ValidationError('invalidHouse');
+  if (!Array.isArray(residents) || !residents.length) throw new ValidationError('residentMissing');
+  if (residents.some((id) => !members.some((member) => member.id === id))) throw new ValidationError('memberNotFound', 404);
+  return { name, ownership, paysCondominium, residents: [...new Set(residents)], ...validatePeriod(input) };
+}
+
+function validatePeriod(input) {
+  const [from, to] = [validateDate(input.from), validateDate(input.to)];
+  if (from && to && to < from) throw new ValidationError('invalidPeriod');
+  return { from, to };
+}
+
+/** The company that provides a service to a house. Two contracts of the same service cannot be valid on the same day. */
+export function validateContract(input, houses, others) {
+  if (!isObject(input)) throw new ValidationError('invalidRequest');
+  if (!houses.length) throw new ValidationError('needHouse', 409);
+  if (!houses.some((house) => house.id === input.houseId)) throw new ValidationError('houseNotFound', 404);
+  if (!CONTRACT_KINDS.includes(input.kind)) throw new ValidationError('invalidContract');
+  const provider = validateText(input.provider, 100, 'invalidContract', { required: true });
+  const period = validatePeriod(input);
+  if (!period.from) throw new ValidationError('invalidDate');
+  const overlaps = (other) => (other.to === null || other.to >= period.from) && (period.to === null || other.from <= period.to);
+  if (others.some((other) => other.houseId === input.houseId && kindsClash(other.kind, input.kind) && overlaps(other))) {
+    throw new ValidationError('duplicateContract', 409);
+  }
+  return { houseId: input.houseId, kind: input.kind, provider, ...period };
+}
+
+/** A car and its owner. "limits" holds the km after which each part should be changed, when they are not the usual ones. */
+export function validateCar(input, members, others) {
   if (!isObject(input)) throw new ValidationError('invalidCar');
-  const { year, fuels, limits = {} } = input;
-  if (!Number.isInteger(year) || year < 1900 || year > 2100) throw new ValidationError('invalidCar');
-  if (!Array.isArray(fuels) || !fuels.length || fuels.some((fuel) => !FUELS.includes(fuel))) throw new ValidationError('carFuelMissing');
+  if (!members.length) throw new ValidationError('needMember', 409);
+  if (!members.some((member) => member.id === input.ownerId)) throw new ValidationError('carOwnerMissing');
+  const [make, model, version] = [
+    validateText(input.make, 40, 'invalidCar', { required: true }), validateText(input.model, 60, 'invalidCar', { required: true }), validateText(input.version, 40, 'invalidText'),
+  ];
+  const { year, limits = {} } = input;
+  if (!Array.isArray(input.fuels) || !input.fuels.length || input.fuels.some((fuel) => !FUELS.includes(fuel))) throw new ValidationError('carFuelMissing');
+  const fuels = FUELS.filter((fuel) => input.fuels.includes(fuel));
+  const plate = validateText(input.plate, 12, 'invalidPlate');
+  const car = {
+    ownerId: input.ownerId, make, model, version, name: [make, model, version].filter(Boolean).join(' '), year, fuels,
+    plugIn: input.plugIn === true && fuels.includes('electric') && fuels.length > 1,
+    lpgSince: fuels.includes('lpg') ? input.lpgSince ?? null : null,
+    plate: plate ? parsePlate(plate)?.text ?? 'invalid' : '',
+  };
+  const problem = carProblem(car, new Date().getFullYear());
+  if (problem) throw new ValidationError(problem);
+  if (car.plate && others.some((other) => other.plate === car.plate)) throw new ValidationError('duplicatePlate', 409);
   if (!isObject(limits) || Object.entries(limits).some(([part, limit]) =>
     !Object.hasOwn(PARTS, part) || !Number.isInteger(limit) || limit <= 0 || limit > 1_000_000)) throw new ValidationError('invalidKm');
-  return {
-    name: validateText(input.name, 60, 'invalidCar', { required: true }), year,
-    fuels: FUELS.filter((fuel) => fuels.includes(fuel)), notes: validateText(input.notes, 500, 'invalidText'), limits,
-  };
+  return { ...car, notes: validateText(input.notes, 500, 'invalidText'), limits };
 }
 
 /** What refuels and maintenance have in common. The month is the budget month, which can differ from the date. */
@@ -187,7 +234,7 @@ function validateCarEntry(input, cars) {
 
 export function validateRefuel(input, cars) {
   const { car, entry } = validateCarEntry(input, cars);
-  if (!car.fuels.includes(input.fuel)) throw new ValidationError('invalidFuel');
+  if (!refuelFuels(car).includes(input.fuel)) throw new ValidationError('invalidFuel');
   const price = input.price ?? null;
   if (price !== null && !(Number.isFinite(price) && price > 0 && price <= 100)) throw new ValidationError('invalidPrice');
   return { ...entry, fuel: input.fuel, km: validateKm(input.km), price };

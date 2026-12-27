@@ -1,7 +1,7 @@
 import { api } from './api.js';
 import { defaultYear, yearEnd } from './budget.js';
 import { movableCards } from './cards.js';
-import { h } from './dom.js';
+import { h, svg } from './dom.js';
 import { errorText, setLanguage, t } from './i18n.js';
 import { installPopups } from './popups.js';
 import { carView } from './views/car.js';
@@ -10,7 +10,7 @@ import { expensesView } from './views/expenses.js';
 import { homeView } from './views/home.js';
 import { overviewView } from './views/overview.js';
 import { placeholderView } from './views/placeholder.js';
-import { settingsView } from './views/settings.js';
+import { profileView } from './views/profile.js';
 import { tariffsView } from './views/tariffs.js';
 
 // To add a page: create its view and register it here.
@@ -21,12 +21,13 @@ export const PAGES = {
   tariffs: tariffsView,
   car: carView,
   previous: placeholderView,
-  settings: settingsView,
+  profile: profileView,
   closing: closingView,
 };
-const NOT_IN_MENU = ['settings', 'closing'];
+const NOT_IN_MENU = ['profile', 'closing'];
 
-const state = { config: null, years: [], year: null, expenseYears: [], expenseYear: null, compareYear: null, expensesAs: 'tables', carId: null, today: null, noticeHidden: false };
+// Without a houseId, the expenses show every house together.
+const state = { config: null, household: null, years: [], year: null, expenseYears: [], expenseYear: null, compareYear: null, expensesAs: 'tables', houseId: null, tariffHouse: null, carId: null, today: null, noticeHidden: false };
 let section = null; // the part of the next page to scroll to
 let renderCount = 0;
 let shownPage = null;
@@ -102,7 +103,9 @@ function header(page) {
         'data-tip': t('toggleTheme'),
         onclick: () => change(() => api.savePreferences({ theme: isDark() ? 'light' : 'dark' })),
       }, '◐'),
-      h('a', { class: 'icon-button', href: '#/settings', 'aria-label': t('tabs.settings'), 'data-tip': t('tabs.settings'), 'aria-current': page === 'settings' ? 'page' : null }, '⚙')),
+      h('a', { class: 'icon-button', href: '#/profile', 'aria-label': t('tabs.profile'), 'data-tip': t('tabs.profile'), 'aria-current': page === 'profile' ? 'page' : null },
+        svg('svg', { viewBox: '0 0 20 20', width: 20, height: 20, 'aria-hidden': 'true', fill: 'none', stroke: 'currentColor', 'stroke-width': 1.6, 'stroke-linecap': 'round' },
+          svg('circle', { cx: 10, cy: 6.5, r: 3.5 }), svg('path', { d: 'M3.5 17a6.5 6.5 0 0 1 13 0' })))),
   ];
 }
 
@@ -144,7 +147,7 @@ function showExpenses(options) {
 
 /** Opens one table of the expenses of a year. */
 function openExpenses(year, table) {
-  Object.assign(state, { expenseYear: year, compareYear: null, expensesAs: 'tables' });
+  Object.assign(state, { expenseYear: year, compareYear: null, expensesAs: 'tables', houseId: null });
   section = table;
   location.hash = '#/monthly';
 }
@@ -159,8 +162,10 @@ async function closeYear(year) {
 
 /** Keeps the order of the cards. The page is not drawn again, so what is typed in a form stays there. */
 async function saveOrder(layout, ids) {
+  // Cards that are not shown now, such as those of another house, keep their place in the list.
+  const others = (state.config.preferences.cards[layout] ?? []).filter((id) => ids.length > 0 && !ids.includes(id));
   try {
-    state.config.preferences = await api.savePreferences({ cards: { [layout]: ids } });
+    state.config.preferences = await api.savePreferences({ cards: { [layout]: [...ids, ...others].slice(0, 60) } });
   } catch (error) {
     showError(error);
   }

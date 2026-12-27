@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { calculateBill, priceChange, withEstimates, withPeriods } from '../public/js/tariffs.js';
+import { calculateBill, priceChange, tariffsOf, withEstimates, withPeriods } from '../public/js/tariffs.js';
 import { dummyTariff } from './helpers/dummy.js';
 
 const amounts = (bill, item) => bill.lines.filter((line) => line.item === item).map((line) => line.amount);
@@ -65,15 +65,21 @@ test('a bill that cannot be calculated is null', () => {
   assert.ok(calculateBill('water', tariffs, { ...period, used: 0 }).total > 0);
 });
 
-test('Endesa estimates add electricity and gas, and need both', () => {
+test('estimates of a joint bill add electricity and gas, and need both', () => {
   const tariffs = { electricity: [dummyTariff('electricity', '2030-01-01')], gas: [dummyTariff('gas', '2030-01-01')] };
   const reading = (id, date, billMonth, mid, gas) => ({ id, date, billMonth, values: { offPeak: 0, peak: 0, mid, gas } });
-  const list = withEstimates('endesa', [
+  const list = withEstimates('energy', [
     reading('a', '2030-04-01', '2030-04', 100, 10), reading('b', '2030-05-01', '2030-05', 350, 30), reading('c', '2030-06-01', '2030-06', 400, null),
   ], tariffs);
   assert.equal(list[0].estimate, null);
   assert.equal(list[1].estimate.total, 109.05);
   assert.equal(list[2].estimate, null);
+});
+
+test('a house uses its own tariffs, or the general ones when it has none', () => {
+  const [general, own] = [{ id: 'g', houseId: null }, { id: 'o', houseId: 'a' }];
+  assert.deepEqual(tariffsOf({ water: [general, own], gas: [general] }, 'a'), { water: [own], gas: [general] });
+  assert.deepEqual(tariffsOf({ water: [general, own] }, 'b'), { water: [general] });
 });
 
 test('price changes', () => {

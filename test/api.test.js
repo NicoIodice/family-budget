@@ -3,7 +3,7 @@ import { readFile, readdir, writeFile } from 'node:fs/promises';
 import http from 'node:http';
 import path from 'node:path';
 import { test } from 'node:test';
-import { dummyTariff, dummyYear, startApp } from './helpers/dummy.js';
+import { dummyCar, dummyHouse, dummyTariff, dummyYear, startApp } from './helpers/dummy.js';
 
 const send = (url, method, body, headers = { 'Content-Type': 'application/json' }) =>
   fetch(url, { method, headers, body: JSON.stringify(body) });
@@ -68,13 +68,13 @@ test('parallel changes are all kept, without leftover files', async (t) => {
   const { url, store, dataDir } = await startApp(t);
   await Promise.all(Array.from({ length: 10 }, (_, index) => send(`${url}/api/members`, 'POST', { name: `P${index}` })));
   assert.equal((await store.getConfig()).members.length, 10);
-  assert.deepEqual(await readdir(dataDir), ['config.json']);
+  assert.deepEqual(await readdir(dataDir, { recursive: true }), ['household', path.join('household', 'members.json')]);
 });
 
 test('a damaged config file is never overwritten', async (t) => {
   const { url, dataDir } = await startApp(t, { members: ['Ana'] });
   t.mock.method(console, 'error', () => {});
-  const file = path.join(dataDir, 'config.json');
+  const file = path.join(dataDir, 'household', 'members.json');
   await writeFile(file, '{ damaged');
   assert.equal((await send(`${url}/api/members`, 'POST', { name: 'Eva' })).status, 500);
   assert.equal(await readFile(file, 'utf8'), '{ damaged');
@@ -98,21 +98,21 @@ test('requests from other sites and files outside public are refused', async (t)
   assert.equal((await send(`${url}/api/members`, 'POST', { name: 'Eva' }, { 'Content-Type': 'text/plain' })).status, 415);
 });
 
-test('each expense table is saved in its own file', async (t) => {
-  const { url, dataDir } = await startApp(t);
+test('what belongs to a year is in its folder, with one file per kind of data', async (t) => {
+  const { url, store, dataDir } = await startApp(t);
+  const { id: houseId } = await dummyHouse(store);
   const added = await send(`${url}/api/expenses/2030/food`, 'POST', { month: 0, amount: 12.345, date: '2029-12-30', description: ' Loja ' });
   assert.equal(added.status, 201);
   const { id, ...entry } = await added.json();
-  assert.deepEqual(entry, { month: 0, amount: 12.35, date: '2029-12-30', description: 'Loja', items: [] });
-  await send(`${url}/api/expenses/2030/water/12`, 'PUT', { amount: 40 });
-  await send(`${url}/api/readings/water`, 'POST', { date: '2030-11-20', billMonth: '2031-01', values: { water: 7 } });
-  assert.deepEqual((await readdir(path.join(dataDir, 'expenses', '2030'))).sort(), ['food.json', 'water.json']);
-  assert.deepEqual(await readdir(path.join(dataDir, 'readings')), ['water.json']);
+  assert.deepEqual(entry, { month: 0, amount: 12.35, date: '2029-12-30', description: 'Loja', houseId: null, items: [] });
+  await send(`${url}/api/expenses/2030/bills/water/${houseId}/12`, 'PUT', { amount: 40 });
+  await send(`${url}/api/readings/water`, 'POST', { houseId, date: '2030-11-20', billMonth: '2031-01', values: { water: 7 } });
+  assert.deepEqual((await readdir(path.join(dataDir, 'years', '2030'))).sort(), ['bills-water.json', 'food.json']);
+  assert.deepEqual(await readdir(path.join(dataDir, 'years', '2031')), ['readings-water.json']);
 
   const data = await (await fetch(`${url}/api/expenses/2030`)).json();
-  assert.deepEqual(data.water.months[11], { amount: 40, paid: false });
-  assert.equal(data.vodafone.months.length, 12);
-  assert.equal(data.readings.water.length, 1);
+  assert.deepEqual(data.bills[`water-${houseId}`].months[11], { amount: 40, paid: false });
+  assert.equal(data.readings[`water-${houseId}`].length, 1);
   assert.deepEqual((await (await fetch(`${url}/api/state`)).json()).expenseYears, [2030]);
 
   assert.equal((await send(`${url}/api/expenses/2030/food/${id}`, 'PUT', { month: 1, amount: 5 })).status, 200);
@@ -121,8 +121,9 @@ test('each expense table is saved in its own file', async (t) => {
 });
 
 test('a bill starts as not paid and needs an amount to be paid', async (t) => {
-  const { url } = await startApp(t);
-  const bill = async (body) => (await send(`${url}/api/expenses/2030/endesa/1`, 'PUT', body)).json();
+  const { url, store } = await startApp(t);
+  const { id } = await dummyHouse(store);
+  const bill = async (body) => (await send(`${url}/api/expenses/2030/bills/energy/${id}/1`, 'PUT', body)).json();
   assert.deepEqual(await bill({ paid: true }), { error: 'amountMissing' });
   assert.deepEqual(await bill({ amount: 80 }), { amount: 80, paid: false });
   assert.deepEqual(await bill({ paid: true }), { amount: 80, paid: true });
@@ -132,7 +133,8 @@ test('a bill starts as not paid and needs an amount to be paid', async (t) => {
 
 test('invalid expenses and readings are refused', async (t) => {
   const { url, store } = await startApp(t);
-  const reading = { date: '2030-01-20', billMonth: '2030-03', values: { water: 5 } };
+  const { id: houseId } = await dummyHouse(store);
+  const reading = { houseId, date: '2030-01-20', billMonth: '2030-03', values: { water: 5 } };
   const { id } = await store.addReading('water', reading);
   const cases = [
     ['expenses/2030/food', 'POST', { month: 12, amount: 1 }, 400, 'invalidMonth'],
@@ -141,8 +143,11 @@ test('invalid expenses and readings are refused', async (t) => {
     ['expenses/2030/food', 'POST', { month: 1, amount: 1, description: 'x'.repeat(81) }, 400, 'invalidDescription'],
     ['expenses/2030/food/unknown', 'PUT', { month: 1, amount: 1 }, 404, 'entryNotFound'],
     ['expenses/1000/food', 'POST', { month: 1, amount: 1 }, 404, 'yearNotFound'],
-    ['expenses/2030/other/1', 'PUT', { amount: 1 }, 404, 'notFound'],
-    ['expenses/2030/water/13', 'PUT', { amount: 1 }, 404, 'notFound'],
+    [`expenses/2030/bills/other/${houseId}/1`, 'PUT', { amount: 1 }, 404, 'notFound'],
+    [`expenses/2030/bills/water/${houseId}/13`, 'PUT', { amount: 1 }, 404, 'notFound'],
+    ['expenses/2030/bills/water/other/1', 'PUT', { amount: 1 }, 404, 'houseNotFound'],
+    ['expenses/2030/food', 'POST', { month: 1, amount: 1, houseId: 'other' }, 404, 'houseNotFound'],
+    ['readings/water', 'POST', { ...reading, houseId: 'other' }, 404, 'houseNotFound'],
     ['readings/water', 'POST', reading, 409, 'duplicateReading'],
     ['readings/water', 'POST', { ...reading, billMonth: '2030-13' }, 400, 'invalidMonth'],
     ['readings/water', 'POST', { ...reading, billMonth: '2030-04', values: {} }, 400, 'invalidReading'],
@@ -166,7 +171,7 @@ test('tariffs are saved in one file per supply, and invalid ones are refused', a
   const changed = { from: '2030-02-01', values: { ...tariff.values, energy: 0.123456 } };
   assert.equal((await send(`${url}/api/tariffs/gas/${id}`, 'PUT', changed)).status, 200);
   const tariffs = await (await fetch(`${url}/api/tariffs`)).json();
-  assert.deepEqual(tariffs, { water: [], electricity: [], gas: [{ id, ...changed }] });
+  assert.deepEqual(tariffs, { water: [], electricity: [], gas: [{ id, houseId: null, ...changed }] });
 
   const cases = [
     ['gas', changed, 409, 'duplicateTariff'],
@@ -225,7 +230,7 @@ test('closing a year opens the next one with the same lines and values', async (
   assert.equal((await close(2030)).status, 200);
   assert.deepEqual(await store.getYear(2031), dummyYear(2031, 5));
   assert.deepEqual((await store.getConfig()).closedYears, [2030]);
-  assert.equal((await send(`${url}/api/expenses/2030/water/12`, 'PUT', { amount: 5 })).status, 200);
+  assert.equal((await send(`${url}/api/expenses/2030/bills/water/${(await dummyHouse(store)).id}/12`, 'PUT', { amount: 5 })).status, 200);
 });
 
 test('a year with expenses only can be closed too', async (t) => {
@@ -235,19 +240,14 @@ test('a year with expenses only can be closed too', async (t) => {
   assert.deepEqual(await store.listYears(), []);
 });
 
-test('cars, refuels and maintenance are checked, saved and removed', async (t) => {
-  const { url, dataDir } = await startApp(t);
+test('refuels and maintenance are checked, saved and removed', async (t) => {
+  const { url, store, dataDir } = await startApp(t);
   const call = async (method, path, body) => {
     const response = await send(`${url}/api/car/${path}`, method, body);
     return [response.status, await response.json()];
   };
   const refuse = async (method, path, body, status, error) => assert.deepEqual(await call(method, path, body), [status, { error }]);
-  const input = { name: ' Carro A ', year: 2010, fuels: ['petrol', 'lpg'], notes: '' };
-  const [, car] = await call('POST', 'cars', input);
-  assert.deepEqual([car.name, car.fuels, car.limits], ['Carro A', ['lpg', 'petrol'], {}]);
-  await refuse('POST', 'cars', { ...input, name: ' ' }, 400, 'invalidCar');
-  await refuse('POST', 'cars', { ...input, fuels: [] }, 400, 'carFuelMissing');
-  await refuse('POST', 'cars', { ...input, limits: { oil: 0 } }, 400, 'invalidKm');
+  const car = await dummyCar(store);
 
   const refuel = { carId: car.id, fuel: 'lpg', date: '2030-12-27', month: '2031-01', km: 1000, price: 0.924, amount: 34.84 };
   const [status, saved] = await call('POST', 'refuels', refuel);
@@ -265,10 +265,13 @@ test('cars, refuels and maintenance are checked, saved and removed', async (t) =
   assert.equal((await call('PUT', `maintenance/${service.id}`, { ...cost, amount: 120 }))[1].amount, 120);
 
   assert.deepEqual((await (await fetch(`${url}/api/state`)).json()).expenseYears, [2030, 2031]);
-  await refuse('PUT', `cars/${car.id}`, { ...input, fuels: ['petrol'] }, 409, 'fuelInUse');
-  await refuse('DELETE', `cars/${car.id}`, undefined, 409, 'carInUse');
+  await assert.rejects(store.updateHouseholdItem('cars', car.id, { ...car, fuels: ['petrol'] }), /fuelInUse/);
+  await assert.rejects(store.removeHouseholdItem('cars', car.id), /carInUse/);
+  // An entry that changes to another year moves to the folder of that year.
+  assert.equal((await call('PUT', `refuels/${saved.id}`, { ...refuel, month: '2030-12' }))[1].month, '2030-12');
+  assert.deepEqual((await store.getCar()).refuels.map((entry) => [entry.id, entry.month]), [[saved.id, '2030-12']]);
   await refuse('POST', 'other', {}, 404, 'notFound');
   await refuse('DELETE', 'refuels/other', undefined, 404, 'entryNotFound');
   assert.equal((await call('DELETE', `refuels/${saved.id}`))[0], 200);
-  assert.deepEqual((await readdir(path.join(dataDir, 'car'))).sort(), ['cars.json', 'maintenance.json', 'refuels.json']);
+  assert.deepEqual((await readdir(path.join(dataDir, 'years', '2030'))).sort(), ['car-maintenance.json', 'car-refuels.json']);
 });

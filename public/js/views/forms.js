@@ -5,6 +5,8 @@ import { t } from '../i18n.js';
 export const button = (key, onclick, className) => h('button', { type: 'button', class: className, onclick }, t(key));
 export const field = (label, control) => h('label', { class: 'field' }, label, control);
 
+export const options = (list, selected, name) => list.map((value) => h('option', { value, selected: value === selected }, name(value)));
+
 /** A list of entries: on a phone each row becomes a block, where every value has the name of its column. */
 export function asList(region) {
   const table = region.querySelector('table');
@@ -40,7 +42,7 @@ export function itemForm({ id, build, save, remove, addLabel, collapsed = false 
       h('button', { class: 'primary' }, t(item ? 'save' : addLabel)),
       (item || collapsed) && button('cancel', () => show()),
       item && button('remove', () => remove(item), 'danger')));
-    if (item || collapsed) form.querySelector('input').focus();
+    if (item || collapsed) form.querySelector('input, select').focus();
   };
   show();
   return { form, show };

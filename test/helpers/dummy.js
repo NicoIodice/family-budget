@@ -27,16 +27,37 @@ export function dummyYear(year, extra = 0) {
   };
 }
 
-/** Invented expenses of one year: purchases, bills and readings. */
+/** The first house of the store, which is created with its contracts when there is none. */
+export async function dummyHouse(store) {
+  const { houses } = await store.getHousehold();
+  if (houses.length) return houses[0];
+  if (!(await store.getMembers()).length) await store.addMember({ name: 'Ana' });
+  const residents = (await store.getMembers()).map((member) => member.id);
+  const house = await store.addHouseholdItem('houses', { name: 'Casa A', ownership: 'owned', paysCondominium: true, residents });
+  for (const [kind, provider] of [['energy', 'Energia Exemplo'], ['water', 'Águas Exemplo'], ['telecom', 'Rede Exemplo']]) {
+    await store.addHouseholdItem('contracts', { houseId: house.id, kind, provider, from: '2000-01-01' });
+  }
+  return house;
+}
+
+/** A car of the first member, who is created when there is none. */
+export async function dummyCar(store, change = {}) {
+  if (!(await store.getMembers()).length) await store.addMember({ name: 'Ana' });
+  const [{ id }] = await store.getMembers();
+  return store.addHouseholdItem('cars', { ownerId: id, make: 'Marca', model: 'A', year: 2010, fuels: ['petrol', 'lpg'], ...change });
+}
+
+/** Invented purchases and bills of one year, in the first house. */
 export async function addDummyExpenses(store, year, { factor = 1, months = 12 } = {}) {
+  const house = await dummyHouse(store);
   for (let month = 0; month < months; month += 1) {
     for (let index = 0; index <= month % 4; index += 1) {
       await store.addFood(year, { month, amount: (40 + 7 * index + month) * factor, description: `Loja ${index + 1}` });
     }
     const last = month === months - 1;
-    for (const [table, amount] of [['endesa', 90 - month], ['water', 30 + (month % 3)], ['vodafone', 35], ['condominium', 50]]) {
-      await store.updateBill(year, table, month, { amount: amount * factor });
-      if (!last) await store.updateBill(year, table, month, { paid: true });
+    for (const [kind, amount] of [['energy', 90 - month], ['water', 30 + (month % 3)], ['telecom', 35], ['condominium', 50]]) {
+      await store.updateBill(year, kind, house.id, month, { amount: amount * factor });
+      if (!last) await store.updateBill(year, kind, house.id, month, { paid: true });
     }
   }
 }
@@ -71,6 +92,7 @@ export function createMemoryStorage() {
       queue = run.catch(() => {});
       return run;
     },
+    remove: async (key) => { documents.delete(key); },
     keys: async (prefix) => [...documents.keys()].filter((key) => key.startsWith(prefix)).sort(),
   };
 }

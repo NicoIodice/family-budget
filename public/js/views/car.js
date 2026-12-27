@@ -1,18 +1,17 @@
 import { api } from '../api.js';
 import { MONTHS, budgetMonth, managedMonth, monthsSoFar, parseAmount, sum } from '../budget.js';
 import {
-  COST_TYPES, FUELS, costTotals, currentKm, entriesByMonth, fuelSummary, inYear, partAlerts, partsOf, parsePrice, totalsByMonth, withDistances,
+  COST_TYPES, FUEL_UNITS, costTotals, currentKm, entriesByMonth, fuelSummary, inYear, partAlerts, partsOf, parsePrice, powertrain, refuelFuels, totalsByMonth, withDistances,
 } from '../car.js';
 import { h } from '../dom.js';
 import { formatCount, formatMoney, formatMonth, formatNumber, formatPrice, formatShortDate, monthName, t } from '../i18n.js';
 import { dateInput } from '../popups.js';
-import { asList, button, field, itemForm, markSent } from './forms.js';
+import { asList, field, itemForm, markSent, options } from './forms.js';
 
 const optional = (key) => `${t(key)} (${t('optional')})`;
 const fuelName = (fuel) => t(`fuels.${fuel}`);
 const typeName = (type) => t(`costTypes.${type}`);
 const km = (value) => (value === null ? '–' : `${formatCount(value)} km`);
-const options = (list, selected, name) => list.map((value) => h('option', { value, selected: value === selected }, name(value)));
 const table = (title, ...content) => h('div', { class: 'table-scroll', tabindex: '0', role: 'region', 'aria-label': title }, h('table', {}, content));
 const head = (...keys) => h('thead', {}, h('tr', {}, keys.map((key) => h('th', { scope: 'col', class: key === 'title' && 'text' }, t(key)))));
 
@@ -26,35 +25,26 @@ export const amountCell = (value, entries) => (entries.length
   ? h('span', { class: 'has-tip', tabindex: '0', 'data-tip': entryLines(entries) }, formatNumber(value))
   : formatNumber(value));
 
-function carCard(car, data, { change, showExpenses }) {
-  const { form, show } = itemForm({
-    id: 'car',
-    addLabel: 'addCar',
-    collapsed: Boolean(car),
-    build: (item) => [
-      field(t('carName'), h('input', { name: 'name', required: true, maxlength: 60, autocomplete: 'off', value: item?.name })),
-      field(t('carYear'), h('input', { type: 'number', name: 'year', required: true, min: 1900, max: 2100, value: item?.year })),
-      h('fieldset', { class: 'checks' }, h('legend', {}, t('carFuels')), FUELS.map((fuel) => h('label', {},
-        h('input', { type: 'checkbox', name: 'fuels', value: fuel, checked: item?.fuels.includes(fuel) }), fuelName(fuel)))),
-      field(optional('notes'), h('input', { name: 'notes', maxlength: 500, value: item?.notes })),
-    ],
-    save: (item, { elements }) => change(async () => {
-      const fuels = [...form.querySelectorAll('[name="fuels"]:checked')].map((input) => input.value);
-      const input = { name: elements.name.value, year: Number(elements.year.value), fuels, notes: elements.notes.value, limits: item?.limits ?? {} };
-      const saved = item ? await api.updateCar('cars', item.id, input) : await api.addCar('cars', input);
-      markSent(form);
-      await showExpenses({ carId: saved.id });
-    }),
-    remove: (item) => change(() => api.removeCar('cars', item.id)),
-  });
+/** What a car is, in one line: 2010 · Bi-fuel (LPG + Petrol) · AA-00-AA */
+export function carDetails(car) {
+  const type = powertrain(car);
+  const fuels = car.fuels.map(fuelName).join(' + ');
+  const lpg = car.lpgSince ? t('lpgFrom', { year: car.lpgSince }) : null;
+  return [car.year, car.fuels.length > 1 ? `${t(`powertrains.${type}`)} (${fuels})` : fuels, lpg, car.plate, car.notes].filter(Boolean).join(' · ');
+}
+
+function carCard(car, data, { config }) {
+  if (!car) {
+    return h('section', { class: 'card', id: 'car' }, h('h2', {}, t('firstCar')),
+      h('p', { class: 'muted' }, t('firstCarHint'), ' ', h('a', { href: '#/profile' }, t('openProfile'))));
+  }
+  const owner = config.members.find((member) => member.id === car.ownerId);
   return h('section', { class: 'card', id: 'car' },
-    car
-      ? [
-        h('div', { class: 'page-head' }, h('h2', { class: 'grow' }, car.name), button('edit', () => show(car))),
-        h('p', { class: 'muted' }, [car.year, car.fuels.map(fuelName).join(' + '), car.notes].filter(Boolean).join(' · ')),
-        h('p', {}, h('span', { class: 'muted' }, `${t('currentKm')}: `), h('strong', {}, km(currentKm(car.id, data))))]
-      : [h('h2', {}, t('firstCar')), h('p', { class: 'muted' }, t('firstCarHint'))],
-    form);
+    h('h2', {}, car.name),
+    h('p', { class: 'muted' }, carDetails(car)),
+    h('p', {}, h('span', { class: 'muted' }, `${t('owner')}: `), owner?.name ?? t('noOwner')),
+    h('p', {}, h('span', { class: 'muted' }, `${t('currentKm')}: `), h('strong', {}, km(currentKm(car.id, data)))),
+    h('p', {}, h('a', { href: '#/profile' }, t('editInProfile'))));
 }
 
 /** What was spent each month, by type. */
@@ -77,7 +67,7 @@ function monthlyCard(car, data, year, now) {
       h('tbody', {},
         Object.keys(COST_TYPES).map((type) => total(typeName(type), data.maintenance.filter((entry) => entry.type === type))),
         row(t('maintenanceTotal'), data.maintenance, costTotals(data.maintenance, year, monthsSoFar(year, now)), 'result'),
-        car.fuels.map((fuel) => total(fuelName(fuel), data.refuels.filter((entry) => entry.fuel === fuel))),
+        refuelFuels(car).map((fuel) => total(fuelName(fuel), data.refuels.filter((entry) => entry.fuel === fuel))),
         total(t('fuelTotal'), data.refuels, 'result'),
         total(t('allExpenses'), [...data.refuels, ...data.maintenance], 'result'))));
 }
@@ -105,14 +95,18 @@ function laterNote(entries, year, selectExpenseYear) {
 function refuelsCard(car, cars, data, year, { change, selectExpenseYear }) {
   const refuels = withDistances(data.refuels);
   const shown = inYear(refuels, year).reverse();
+  const fuels = refuelFuels(car);
+  const units = [...new Set(fuels.map((fuel) => FUEL_UNITS[fuel]))];
+  const perUnit = t('pricePer', { unit: units.join(' / ') });
+  const quantity = (entry) => (entry.litres !== null && units.length > 1 ? `${formatCount(entry.litres)} ${FUEL_UNITS[entry.fuel]}` : formatCount(entry.litres));
   const { form, show } = itemForm({
     id: 'refuel',
     addLabel: 'addRefuel',
     build: (entry) => [
       ...dateFields(entry, budgetMonth),
-      field(t('fuel'), h('select', { name: 'fuel' }, options(car.fuels, entry?.fuel, fuelName))),
+      field(t('fuel'), h('select', { name: 'fuel' }, options(fuels, entry?.fuel, fuelName))),
       field('KM', h('input', { type: 'number', name: 'km', required: true, min: 0, step: 1, value: entry?.km })),
-      field(optional('pricePerLitre'), h('input', { name: 'price', autocomplete: 'off', value: entry?.price ? formatPrice(entry.price) : null })),
+      field(`${perUnit} (${t('optional')})`, h('input', { name: 'price', autocomplete: 'off', value: entry?.price ? formatPrice(entry.price) : null })),
       field(t('cost'), h('input', { name: 'amount', required: true, autocomplete: 'off', value: entry ? formatNumber(entry.amount) : null })),
       carField(cars, entry?.carId ?? car.id),
     ],
@@ -131,15 +125,16 @@ function refuelsCard(car, cars, data, year, { change, selectExpenseYear }) {
     h('p', { class: 'muted' }, t('refuelsHint')),
     form,
     shown.length > 0 && asList(table(t('refuels'),
-      head('date', 'month', 'fuel', 'odometer', 'distance', 'litres', 'pricePerLitre', 'cost', 'car'),
+      h('thead', {}, h('tr', {}, [t('date'), t('month'), t('fuel'), t('odometer'), t('distance'), units.length > 1 ? t('quantity') : t(`fuelUnits.${units[0]}`), perUnit, t('cost'), t('car')]
+        .map((text) => h('th', { scope: 'col' }, text)))),
       h('tbody', {}, shown.map((entry) => h('tr', {},
         h('th', { scope: 'row' }, h('button', { type: 'button', class: 'link', 'data-tip': t('edit'), onclick: () => show(entry) }, formatShortDate(entry.date))),
         h('td', {}, monthName(Number(entry.month.slice(5)) - 1)), h('td', {}, fuelName(entry.fuel)), h('td', {}, formatCount(entry.km)),
         h('td', { class: entry.distance < 0 && 'negative' }, formatCount(entry.distance)),
-        h('td', {}, formatCount(entry.litres)), h('td', {}, formatPrice(entry.price)), h('td', {}, formatNumber(entry.amount)), h('td', {}, car.name)))))),
+        h('td', {}, quantity(entry)), h('td', {}, formatPrice(entry.price)), h('td', {}, formatNumber(entry.amount)), h('td', {}, car.name)))))),
     shown.length > 0
       ? h('ul', { class: 'upcoming' }, fuelSummary(shown).map(({ fuel, count, litres, amount, price }) => h('li', {}, h('strong', {}, `${fuelName(fuel)}: `),
-        t('fuelSummary', { count, litres: formatCount(litres), price: formatPrice(price), amount: formatMoney(amount) }))))
+        t('fuelSummary', { count, unit: FUEL_UNITS[fuel], litres: formatCount(litres), price: formatPrice(price), amount: formatMoney(amount) }))))
       : h('p', { class: 'muted found' }, t('noRefuels', { year })),
     laterNote(refuels, year, selectExpenseYear));
 }
@@ -195,7 +190,7 @@ function alertsCard(car, data, { change }) {
     onchange: ({ target }) => change(() => {
       const limits = { ...car.limits, [part]: Number(target.value.replace(/\s/g, '')) };
       target.defaultValue = target.value;
-      return api.updateCar('cars', car.id, { ...car, limits });
+      return api.updateInHousehold('cars', car.id, { ...car, limits });
     }),
   });
   return h('section', { class: 'card', id: 'alerts' },
@@ -227,7 +222,7 @@ export async function carView(context) {
         cars.map((item) => h('option', { value: item.id, selected: item === car }, item.name)))),
       car && field(t('year'), h('select', { id: 'car-year', onchange: ({ target }) => selectExpenseYear(Number(target.value)) },
         years.map((item) => h('option', { value: item, selected: item === year }, item))))),
-    carCard(car, data, context),
+    carCard(car, data, state),
     car && [
       monthlyCard(car, data, year, now),
       refuelsCard(car, cars, data, year, context),

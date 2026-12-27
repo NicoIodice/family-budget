@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { before, test } from 'node:test';
 import { JSDOM } from 'jsdom';
-import { addDummyExpenses, dummyTariff, dummyYear, startApp } from './helpers/dummy.js';
+import { addDummyExpenses, dummyCar, dummyHouse, dummyTariff, dummyYear, startApp } from './helpers/dummy.js';
 
 const YEAR = new Date().getFullYear();
 const realFetch = globalThis.fetch;
@@ -81,7 +81,7 @@ test('the interface works from the landing page to the settings', async (t) => {
   });
 
   await t.test('members can be added, edited and removed', async () => {
-    await go('settings');
+    await go('profile');
     $('#add-member input').value = '<b>Eva</b>';
     fire($('#add-member'), 'submit');
     await until(() => texts('#members .grow').includes('<b>Eva</b>'));
@@ -117,7 +117,7 @@ test('the interface works from the landing page to the settings', async (t) => {
 
   await t.test('language and design are saved', async () => {
     $('header [lang="en"]').click();
-    await until(() => $('h1').textContent === 'Settings');
+    await until(() => $('h1').textContent === 'Profile');
     assert.equal(document.documentElement.lang, 'en');
     $('[name="theme"][value="dark"]').click();
     await until(() => document.documentElement.dataset.theme === 'dark');
@@ -141,12 +141,14 @@ test('the expenses page', async (t) => {
   await main.start();
   await go('monthly');
   const cells = (row) => [...row.children].map((cell) => cell.textContent);
+  const { id: houseId } = await dummyHouse(store);
+  const [energy, water] = [`energy-${houseId}`, `water-${houseId}`];
   const foodTotal = () => cells($('#food .result'));
   const food = () => store.getExpenses(YEAR).then((data) => data.food.entries);
 
   await t.test('shows every table of the current year, empty', () => {
     assert.equal($('#expense-year').value, String(YEAR));
-    assert.deepEqual(texts('#view .card h2'), ['Resumo', 'Comida', 'Pesquisar nos talões', 'Carro', 'Endesa (Luz + Gás)', 'Água', 'Vodafone', 'Condomínio']);
+    assert.deepEqual(texts('#view .card h2'), ['Casa', 'Resumo', 'Comida', 'Pesquisar nos talões', 'Luz e gás · Energia Exemplo', 'Água · Águas Exemplo', 'Net, TV e telefone · Rede Exemplo', 'Condomínio']);
     assert.equal(document.querySelectorAll('#food tbody tr').length, 1);
     assert.equal(foodTotal().at(-1), 'Sem dados');
   });
@@ -176,42 +178,42 @@ test('the expenses page', async (t) => {
   });
 
   await t.test('a wrong amount is refused with a message', async () => {
-    $('#endesa-0').value = '90-50';
-    fire($('#endesa-0'), 'change');
+    $(`#${energy}-0`).value = '90-50';
+    fire($(`#${energy}-0`), 'change');
     await until(() => $('.toast'));
     assert.match($('.toast').textContent, /12,50/);
-    assert.equal((await store.getExpenses(YEAR)).endesa.months[0].amount, null);
+    assert.equal((await store.getExpenses(YEAR)).bills[energy]?.months[0].amount ?? null, null);
   });
 
   await t.test('a bill starts as not paid, and the cursor stays where the user moved it', async () => {
-    assert.equal($('#endesa-paid-0'), null);
-    $('#endesa-0').value = '80';
-    fire($('#endesa-0'), 'change');
-    $('#endesa-1').focus();
-    $('#endesa-1').value = '7';
-    await until(() => $('#endesa-paid-0'));
-    assert.equal($('#endesa-paid-0').textContent, 'Por pagar');
-    assert.equal(document.activeElement.id, 'endesa-1');
-    assert.equal($('#endesa-1').value, '7');
-    $('#endesa-paid-0').click();
-    await until(() => $('#endesa-paid-0').textContent === 'Pago');
+    assert.equal($(`#${energy}-paid-0`), null);
+    $(`#${energy}-0`).value = '80';
+    fire($(`#${energy}-0`), 'change');
+    $(`#${energy}-1`).focus();
+    $(`#${energy}-1`).value = '7';
+    await until(() => $(`#${energy}-paid-0`));
+    assert.equal($(`#${energy}-paid-0`).textContent, 'Por pagar');
+    assert.equal(document.activeElement.id, `${energy}-1`);
+    assert.equal($(`#${energy}-1`).value, '7');
+    $(`#${energy}-paid-0`).click();
+    await until(() => $(`#${energy}-paid-0`).textContent === 'Pago');
   });
 
   await t.test('a reading taken now that counts for next year is mentioned below the table', async () => {
-    await store.addReading('water', { date: `${YEAR}-10-22`, billMonth: `${YEAR}-12`, values: { water: 107 } });
-    const input = (name) => $(`#water-form [name="${name}"]`);
+    await store.addReading('water', { houseId, date: `${YEAR}-10-22`, billMonth: `${YEAR}-12`, values: { water: 107 } });
+    const input = (name) => $(`#${water}-form [name="${name}"]`);
     input('date').value = `${YEAR}-11-20`;
     fire(input('date'), 'change');
     assert.equal(input('billMonth').value, `${YEAR + 1}-01`);
     input('water').value = '120';
-    fire($('#water-form'), 'submit');
-    await until(() => $('#water .upcoming'));
-    assert.match($('#water .upcoming').textContent, new RegExp(`já conta para janeiro de ${YEAR + 1}.*13`));
+    fire($(`#${water}-form`), 'submit');
+    await until(() => $(`#${water} .upcoming`));
+    assert.match($(`#${water} .upcoming`).textContent, new RegExp(`já conta para janeiro de ${YEAR + 1}.*13`));
 
-    $('#water .upcoming button').click();
+    $(`#${water} .upcoming button`).click();
     await until(() => $('#expense-year').value === String(YEAR + 1));
-    assert.equal(cells([...document.querySelectorAll('#water tbody tr')][1])[1], '120');
-    assert.equal($('#water .upcoming'), null);
+    assert.equal(cells([...document.querySelectorAll(`#${water} tbody tr`)][1])[1], '120');
+    assert.equal($(`#${water} .upcoming`), null);
   });
 });
 
@@ -220,8 +222,10 @@ test('tariffs and the estimated bills', async (t) => {
   baseUrl = url;
   await main.start();
   await go('tariffs');
+  const { id: houseId } = await dummyHouse(store);
+  const water = `water-${houseId}`;
   const input = (name) => $(`#tariff-water-form [name="${name}"]`);
-  const reading = (month, water) => store.addReading('water', { date: `${YEAR}-0${month}-20`, billMonth: `${YEAR}-0${month + 2}`, values: { water } });
+  const reading = (month, water) => store.addReading('water', { houseId, date: `${YEAR}-0${month}-20`, billMonth: `${YEAR}-0${month + 2}`, values: { water } });
 
   await t.test('a tariff is added, and the next one starts with its prices', async () => {
     assert.match($('#tariffs-water').textContent, /Ainda não há tarifas/);
@@ -256,26 +260,26 @@ test('tariffs and the estimated bills', async (t) => {
   await t.test('the bill is estimated, explained, and compared with the amount billed', async () => {
     await reading(1, 100);
     await reading(2, 110);
-    await store.updateBill(YEAR, 'water', 3, { amount: 40 });
+    await store.updateBill(YEAR, 'water', houseId, 3, { amount: 40 });
     await go('monthly');
-    const row = (name) => [...document.querySelectorAll('#water tbody tr')].find((item) => item.firstChild.textContent === name);
+    const row = (name) => [...document.querySelectorAll(`#${water} tbody tr`)].find((item) => item.firstChild.textContent === name);
     const estimate = row('Valor estimado').children[4].firstChild;
-    const { total } = (await import('../public/js/tariffs.js')).withEstimates('water', (await store.getExpenses(YEAR)).readings.water, await store.getTariffs())[1].estimate;
+    const { total } = (await import('../public/js/tariffs.js')).withEstimates('water', (await store.getExpenses(YEAR)).readings[water], await store.getTariffs())[1].estimate;
     assert.equal(estimate.textContent, total.toFixed(2).replace('.', ','));
     assert.equal(row('Cobrado menos estimado').children[4].firstChild.className, 'status bad');
-    assert.equal($('#water-details').children.length, 0);
+    assert.equal($(`#${water}-details`).children.length, 0);
     estimate.click();
-    assert.match($('#water-details').textContent, /1\.º escalão/);
-    $('#water-details button').click();
-    assert.equal($('#water-details').children.length, 0);
+    assert.match($(`#${water}-details`).textContent, /1\.º escalão/);
+    $(`#${water}-details button`).click();
+    assert.equal($(`#${water}-details`).children.length, 0);
   });
 
   await t.test('a reading that cannot be estimated says why', async () => {
-    assert.equal($('#water .missing'), null);
+    assert.equal($(`#${water} .missing`), null);
     await reading(3, 90);
     await go('home');
     await go('monthly');
-    assert.match($('#water .missing').textContent, /leituras sem valor estimado/);
+    assert.match($(`#${water} .missing`).textContent, /leituras sem valor estimado/);
   });
 });
 
@@ -287,29 +291,30 @@ test('the expenses as charts, and another year to compare', async (t) => {
   await addDummyExpenses(store, YEAR, { months: 3 });
   await main.start();
   await go('monthly');
+  const { id: houseId } = await dummyHouse(store);
   const labels = (id) => texts(`#chart-${id} text.tick`).join(' ');
 
   await t.test('the year before is compared unless another is chosen', async () => {
     assert.equal($('#compare-year').value, String(YEAR - 1));
     assert.deepEqual([...$('#compare-year').options].map((option) => option.value), [String(YEAR - 1), String(YEAR - 2)]);
-    assert.equal($('#vodafone .status').textContent, '✓ 0%');
+    assert.equal($(`#telecom-${houseId} .status`).textContent, '✓ 0%');
     $('#compare-year').value = String(YEAR - 2);
     fire($('#compare-year'), 'change');
-    await until(() => $('#vodafone .status').textContent === '✓ -50%');
-    assert.ok(texts('#vodafone thead th').includes(`Média ${YEAR - 2}`));
+    await until(() => $(`#telecom-${houseId} .status`).textContent === '✓ -50%');
+    assert.ok(texts(`#telecom-${houseId} thead th`).includes(`Média ${YEAR - 2}`));
   });
 
   await t.test('each expense has bars for both years and their averages', async () => {
     $('#show-charts').click();
-    await until(() => $('#chart-vodafone'));
+    await until(() => $('#chart-telecom'));
     assert.equal($('#food-form'), null);
     assert.deepEqual([...document.querySelectorAll('.charts .card')].map((card) => card.id),
-      ['chart-summary', 'chart-food', 'chart-fuel', 'chart-carCosts', 'chart-endesa', 'chart-water', 'chart-vodafone', 'chart-condominium']);
-    assert.equal(document.querySelectorAll('#chart-vodafone .bar.current').length, 3);
-    assert.equal(document.querySelectorAll('#chart-vodafone .bar.compared').length, 12);
-    assert.match(labels('vodafone'), new RegExp(`Média ${YEAR} 35,00\\s€ Média ${YEAR - 2} 70,00\\s€`));
-    fire($('#chart-vodafone .hit'), 'pointerenter');
-    assert.match($('#chart-vodafone .tooltip').textContent, /^janeiro.*35,00.*70,00/);
+      ['chart-summary', 'chart-food', 'chart-energy', 'chart-water', 'chart-telecom', 'chart-condominium']);
+    assert.equal(document.querySelectorAll('#chart-telecom .bar.current').length, 3);
+    assert.equal(document.querySelectorAll('#chart-telecom .bar.compared').length, 12);
+    assert.match(labels('telecom'), new RegExp(`Média ${YEAR} 35,00\\s€ Média ${YEAR - 2} 70,00\\s€`));
+    fire($('#chart-telecom .hit'), 'pointerenter');
+    assert.match($('#chart-telecom .tooltip').textContent, /^janeiro.*35,00.*70,00/);
   });
 
   await t.test('changing the year goes back to comparing with the year before it, and keeps the charts', async () => {
@@ -407,11 +412,13 @@ test('full receipts and the search for an ingredient', async (t) => {
 });
 
 test('the end of a year', async (t) => {
+  let water;
   const open = async (today) => {
     const { url, store } = await startApp(t, { years: [dummyYear(YEAR)], today });
     baseUrl = url;
     await addDummyExpenses(store, YEAR, { months: 12 });
-    await store.updateBill(YEAR, 'water', 4, { amount: null });
+    water = `water-${(await dummyHouse(store)).id}`;
+    await store.updateBill(YEAR, 'water', water.slice(6), 4, { amount: null });
     window.location.hash = '#/home';
     await main.start();
     return store;
@@ -453,10 +460,10 @@ test('the end of a year', async (t) => {
   await t.test('the missing data is listed, with links to each table', async () => {
     await goToClosing();
     assert.deepEqual(texts('#missing h3'), ['Meses sem valor', 'Contas por pagar']);
-    assert.match($('.missing-list li').textContent, /Água mai/);
+    assert.match($('.missing-list li').textContent, /Água · Águas Exemplo mai/);
     assert.equal(document.querySelectorAll('nav a[href="#/closing"]').length, 0);
     $('.missing-list button').click();
-    await until(() => window.scrolledTo === 'water');
+    await until(() => window.scrolledTo === water);
   });
 
   await t.test('closing opens the next year, empty and with every month editable', async () => {
@@ -464,8 +471,8 @@ test('the end of a year', async (t) => {
     $('#close-year').click();
     await until(() => $('#expense-year')?.value === String(YEAR + 1));
     assert.equal($('.notice'), null);
-    assert.equal(document.querySelectorAll('#water input.cell').length, 12);
-    assert.equal($('#water-11').value, '');
+    assert.equal(document.querySelectorAll(`#${water} input.cell`).length, 12);
+    assert.equal($(`#${water}-11`).value, '');
     assert.equal($('#food-form [name="month"]').value, '0');
     assert.ok([...$('#expense-year').options].some((option) => option.value === String(YEAR)));
     await go('overview');
@@ -484,6 +491,8 @@ test('the end of a year', async (t) => {
 test('cards can be moved', async (t) => {
   const { url, store } = await startApp(t, { years: [dummyYear(YEAR)] });
   baseUrl = url;
+  const { id: houseId } = await dummyHouse(store);
+  const [energy, water, telecom, condominium] = ['energy', 'water', 'telecom', 'condominium'].map((kind) => `${kind}-${houseId}`);
   const cards = () => [...document.querySelectorAll('#view .card')].map((card) => card.id);
   const saved = async () => (await store.getConfig()).preferences.cards;
   const press = (id, key) => $(`#${id} .move`).dispatchEvent(new window.KeyboardEvent('keydown', { key, bubbles: true, cancelable: true }));
@@ -506,26 +515,26 @@ test('cards can be moved', async (t) => {
 
   await t.test('with the arrow keys, keeping what is typed in a form', async () => {
     await go('monthly');
-    assert.deepEqual(cards(), ['summary', 'food', 'search', 'car', 'endesa', 'water', 'vodafone', 'condominium']);
+    assert.deepEqual(cards(), ['people', 'summary', 'food', 'search', energy, water, telecom, condominium]);
     $('#food-amount').value = '12,50';
-    press('water', 'ArrowUp');
-    press('water', 'ArrowUp');
-    assert.deepEqual(cards(), ['summary', 'food', 'search', 'water', 'car', 'endesa', 'vodafone', 'condominium']);
-    assert.match($('#water .move').getAttribute('aria-label'), /Água, posição 4 de 8/);
+    press(water, 'ArrowUp');
+    press(water, 'ArrowUp');
+    assert.deepEqual(cards(), ['people', 'summary', 'food', water, 'search', energy, telecom, condominium]);
+    assert.match($(`#${water} .move`).getAttribute('aria-label'), /Água · Águas Exemplo, posição 4 de 8/);
     assert.equal($('#food-amount').value, '12,50');
     await untilSaved('monthly', cards());
   });
 
   await t.test('with the menu, and the order is there on the next visit, for each page', async () => {
-    choose('condominium', 'Mover para o início');
-    assert.equal(cards()[0], 'condominium');
+    choose(condominium, 'Mover para o início');
+    assert.equal(cards()[0], condominium);
     assert.equal($('.menu'), null);
     await untilSaved('monthly', cards());
     await go('tariffs');
     assert.equal(cards()[0], 'tariffs-water');
     await main.start();
     await go('monthly');
-    assert.equal(cards()[0], 'condominium');
+    assert.equal(cards()[0], condominium);
     $('#show-charts').click();
     await until(() => $('#chart-summary'));
     assert.equal(cards()[0], 'chart-summary');
@@ -534,8 +543,8 @@ test('cards can be moved', async (t) => {
   });
 
   await t.test('and the original order can be restored', async () => {
-    choose('water', 'Repor a ordem original');
-    assert.deepEqual(cards(), ['summary', 'food', 'search', 'car', 'endesa', 'water', 'vodafone', 'condominium']);
+    choose(water, 'Repor a ordem original');
+    assert.deepEqual(cards(), ['people', 'summary', 'food', 'search', energy, water, telecom, condominium]);
     await untilSaved('monthly', undefined);
   });
 
@@ -560,14 +569,13 @@ test('the car page', async (t) => {
   };
   const rows = (id) => [...document.querySelectorAll(`#${id} tbody tr`)].map((row) => [...row.children].map((cell) => cell.textContent));
 
-  await t.test('starts by asking for the car', async () => {
+  await t.test('without a car it links to the profile', async () => {
     assert.equal($('#refuels'), null);
-    input('car', 'name').value = 'Carro A';
-    input('car', 'year').value = '2010';
-    for (const fuel of ['lpg', 'petrol']) $(`#car-form [value="${fuel}"]`).checked = true;
-    fire($('#car-form'), 'submit');
+    assert.equal($('#car a').getAttribute('href'), '#/profile');
+    await dummyCar(store);
+    await main.start();
     await until(() => $('#refuels'));
-    assert.match($('#car').textContent, /2010 · GPL \+ Gasolina/);
+    assert.match($('#car').textContent, /2010 · Bicombustível \(GPL \+ Gasolina\)/);
     assert.equal($('#car-select'), null);
   });
 
@@ -581,7 +589,7 @@ test('the car page', async (t) => {
     await until(() => rows('refuels').length === 2);
     const [petrol, lpg] = rows('refuels');
     assert.deepEqual([petrol[1], petrol[4], petrol[5]], ['set', '–', '–']);
-    assert.deepEqual([lpg[1], lpg[4], lpg[5], lpg[8]], ['jan', '420', '40', 'Carro A']);
+    assert.deepEqual([lpg[1], lpg[4], lpg[5], lpg[8]], ['jan', '420', '40', 'Marca A']);
     // On a phone each value has the name of its column.
     assert.deepEqual([...document.querySelectorAll('#refuels tbody tr:first-child td')].slice(0, 3).map((cell) => cell.dataset.label), ['Mês', 'Combustível', 'KM']);
   });
@@ -623,14 +631,16 @@ test('the car page', async (t) => {
   });
 
   await t.test('with a second car there is a choice, and each car has its own entries', async () => {
-    await store.addCarItem('cars', { name: 'Carro B', year: 2030, fuels: ['diesel'] });
+    await dummyCar(store, { model: 'B', year: 2020, fuels: ['diesel', 'electric'], plugIn: true });
     await go('car');
     await until(() => $('#car-select'));
     const [first, second] = (await store.getCar()).cars;
     $('#car-select').value = second.id;
     fire($('#car-select'), 'change');
-    await until(() => $('#car h2').textContent === 'Carro B');
+    await until(() => $('#car h2').textContent === 'Marca B');
     assert.equal(rows('refuels').length, 0);
+    assert.deepEqual([...input('refuel', 'fuel').options].map((option) => option.value), ['diesel', 'electric']);
+    assert.match($('#refuel-form').textContent, /Custo\/L \/ kWh/);
     assert.equal(input('refuel', 'carId').disabled, false);
     assert.equal(input('refuel', 'carId').value, second.id);
     $('#car-select').value = first.id;
@@ -652,5 +662,145 @@ test('the car page', async (t) => {
     $('#refuel-form').reportValidity();
     assert.equal($('.tip').textContent, 'Preencha este campo.');
     assert.equal(document.activeElement, input('refuel', 'km'));
+  });
+});
+
+test('the profile: members, houses, contracts and cars', async (t) => {
+  const { url, store } = await startApp(t);
+  baseUrl = url;
+  await main.start();
+  await go('profile');
+  const input = (form, name) => $(`#${form}-form [name="${name}"]`);
+  const type = (form, values) => {
+    for (const [name, value] of Object.entries(values)) {
+      input(form, name).value = value;
+      fire(input(form, name), 'input');
+      fire(input(form, name), 'change');
+    }
+  };
+  const tick = (form, name, value, on = true) => {
+    const box = $(`#${form}-form [name="${name}"]${value ? `[value="${value}"]` : ''}`);
+    box.checked = on;
+    fire(box, 'change');
+  };
+  const open = (form) => $(`#${form}-form button`).click();
+  const submit = (form) => fire($(`#${form}-form`), 'submit');
+  let house;
+
+  await t.test('without members there are no houses and no cars to add', async () => {
+    assert.equal($('#house-form'), null);
+    assert.equal($('#vehicle-form'), null);
+    assert.deepEqual(texts('.needs'), ['Primeiro adicione um membro da família.', 'Primeiro adicione um membro da família.']);
+    for (const name of ['Ana', 'Rui']) {
+      $('#add-member input').value = name;
+      fire($('#add-member'), 'submit');
+      await until(() => texts('#members .grow').includes(name));
+    }
+    assert.equal($('.needs'), null);
+  });
+
+  await t.test('a rented house does not pay the condominium unless it is ticked', async () => {
+    open('house');
+    assert.equal(input('house', 'paysCondominium').checked, true);
+    type('house', { name: 'Casa <b>', ownership: 'rented' });
+    assert.equal(input('house', 'paysCondominium').checked, false);
+    submit('house');
+    await until(() => $('#houses .item'));
+    [house] = (await store.getHousehold()).houses;
+    assert.equal(house.residents.length, 2);
+    assert.match($('#houses .item').textContent, /Casa <b>.*Arrendada · sem condomínio.*Ana, Rui/);
+  });
+
+  await t.test('the company comes from a list that is searched while typing', async () => {
+    const form = `contract-${house.id}`;
+    open(form);
+    type(form, { kind: 'water', from: `${YEAR}-01-01` });
+    input(form, 'provider').value = 'aguas coimbra';
+    fire(input(form, 'provider'), 'input');
+    const options = [...document.querySelectorAll('.options [role="option"]')];
+    const found = options.find((option) => option.dataset.value === 'Águas de Coimbra');
+    assert.ok(found && options.length < 6);
+    found.click();
+    assert.equal($('.options'), null);
+    assert.equal(input(form, 'provider').value, 'Águas de Coimbra');
+    submit(form);
+    await until(() => $('[data-contract]'));
+    // What is not in the list can be used, and is there the next time.
+    open(form);
+    type(form, { kind: 'telecom', provider: 'Rede Nova', from: `${YEAR}-01-01` });
+    submit(form);
+    await until(() => document.querySelectorAll('[data-contract]').length === 2);
+    assert.ok((await store.getCatalog()).providers.some(({ name }) => name === 'Rede Nova'));
+    await go('monthly');
+    assert.deepEqual(texts('#view .card h2').slice(-2), ['Água · Águas de Coimbra', 'Net, TV e telefone · Rede Nova']);
+    await go('profile');
+  });
+
+  await t.test('the kind of car follows the fuels, and mistakes are shown at once', async () => {
+    open('vehicle');
+    const kind = () => $('.car-type').textContent;
+    await until(() => /combustíveis/.test(kind()));
+    type('vehicle', { make: 'renault' });
+    assert.equal(input('vehicle', 'make').value, 'Renault');
+    input('vehicle', 'model').click();
+    assert.ok(texts('.options [role="option"]').includes('Clio'));
+    type('vehicle', { model: 'clio', year: '2020' });
+    tick('vehicle', 'fuels', 'petrol');
+    assert.match(kind(), /Gasolina/);
+    tick('vehicle', 'fuels', 'lpg');
+    assert.match(kind(), /Bicombustível/);
+    assert.equal(input('vehicle', 'lpgSince').closest('label').hidden, false);
+    tick('vehicle', 'fuels', 'lpg', false);
+    tick('vehicle', 'fuels', 'diesel');
+    assert.match(kind(), /gasolina e gasóleo ao mesmo tempo/);
+    tick('vehicle', 'fuels', 'diesel', false);
+    assert.equal(input('vehicle', 'plugIn').closest('label').hidden, true);
+    tick('vehicle', 'fuels', 'electric');
+    assert.match(kind(), /Híbrido$/);
+    tick('vehicle', 'plugIn');
+    assert.match(kind(), /Híbrido plug-in/);
+    type('vehicle', { plate: 'aa 00 aa' });
+    submit('vehicle');
+    await until(() => $('[data-car]'));
+    assert.match($('[data-car]').textContent, /Renault Clio2020 · Híbrido plug-in \(Gasolina \+ Eletricidade\) · AA-00-AA.*Ana/);
+  });
+
+  await t.test('who has a house or a car is not removed', async () => {
+    $('#members .danger').click();
+    $('#members .danger').click();
+    await until(() => $('.toast'));
+    assert.match($('.toast').textContent, /vive numa casa ou tem um carro/);
+    assert.equal((await store.getMembers()).length, 2);
+  });
+
+  await t.test('with two houses, the expenses show one of them or all together', async () => {
+    const [ana, rui] = await store.getMembers();
+    const flat = await store.addHouseholdItem('houses', { name: 'Casa B', ownership: 'owned', paysCondominium: true, residents: [rui.id] });
+    await store.updateHouseholdItem('houses', house.id, { ...house, residents: [ana.id] });
+    await store.addHouseholdItem('contracts', { houseId: flat.id, kind: 'water', provider: 'Outra', from: `${YEAR}-01-01` });
+    await store.updateBill(YEAR, 'water', house.id, 0, { amount: 10 });
+    await store.updateBill(YEAR, 'water', flat.id, 0, { amount: 5 });
+    await store.addFood(YEAR, { month: 0, amount: 7 }); // without a house, it is for the first one
+    await store.addFood(YEAR, { month: 0, amount: 2, houseId: flat.id });
+    await main.start();
+    await go('monthly');
+    const january = (name) => [...document.querySelectorAll('#summary tbody tr')].find((row) => row.firstChild.textContent.startsWith(name))?.children[1].textContent;
+    assert.deepEqual([january('Água'), january('Comida')], ['15,00', '9,00']);
+    assert.ok($('#car'));
+    const choose = async (id) => {
+      $('#house').value = id;
+      fire($('#house'), 'change');
+      const names = { [flat.id]: 'Casa B', [house.id]: 'Casa <b>', '': 'Casa <b>,Casa B' };
+      await until(() => texts('.people strong').join() === names[id]);
+    };
+    await choose(flat.id);
+    assert.deepEqual([january('Água'), january('Comida')], ['5,00', '2,00']);
+    assert.match($('.people').textContent, /Casa B.*Rui.*–/);
+    assert.equal($('#car'), null);
+    assert.equal(input('food', 'houseId').value, flat.id);
+    await choose(house.id);
+    assert.match($('.people').textContent, /Ana.*Renault Clio/);
+    assert.deepEqual([january('Água'), january('Comida')], ['10,00', '7,00']);
+    await choose('');
   });
 });

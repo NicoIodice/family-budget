@@ -85,9 +85,9 @@ test('readings count for later months, also across the year', () => {
   assert.equal(billMonth('water', '2030-10-22'), '2030-12');
   assert.equal(billMonth('water', '2030-11-20'), '2031-01');
   assert.equal(billMonth('water', '2030-12-19'), '2031-02');
-  assert.equal(billMonth('endesa', '2026-10-23'), '2026-11');
-  assert.equal(billMonth('endesa', '2026-11-04'), '2026-11'); // billed in the same month since then
-  assert.equal(billMonth('endesa', '2030-12-04'), '2030-12');
+  assert.equal(billMonth('energy', '2026-10-23'), '2026-11');
+  assert.equal(billMonth('energy', '2026-11-04'), '2026-11'); // billed in the same month since then
+  assert.equal(billMonth('energy', '2030-12-04'), '2030-12');
 });
 
 test('consumption is the difference to the previous reading', () => {
@@ -95,11 +95,11 @@ test('consumption is the difference to the previous reading', () => {
     { billMonth: '2031-01', values: { water: 120 } }, { billMonth: '2030-12', values: { water: 107 } },
   ]);
   assert.deepEqual(water.map((reading) => reading.consumption.water), [null, 13]);
-  const endesa = withConsumption('endesa', [
+  const energy = withConsumption('energy', [
     { billMonth: '2030-01', values: { offPeak: 10, peak: 10, mid: 10, gas: null } },
     { billMonth: '2030-02', values: { offPeak: 20, peak: 15, mid: 11, gas: 5 } },
   ]);
-  assert.deepEqual(endesa[1].consumption, { electricity: 16, gas: null });
+  assert.deepEqual(energy[1].consumption, { electricity: 16, gas: null });
 });
 
 test('ingredients are found by word and by date of purchase', () => {
@@ -137,18 +137,20 @@ test('missing data: empty months, readings after the first one, and unpaid bills
   const data = {
     year: 2030,
     food: { entries: [0, 1, 2, 3].map((month) => ({ month, amount: 1 })) },
-    endesa: bills({ amount: 1, paid: true }), water: bills({ amount: 0, paid: false }),
-    vodafone: bills({ amount: 1, paid: true }), condominium: bills({ amount: 1, paid: true }),
-    readings: { water: [{ billMonth: '2030-02' }, { billMonth: '2030-04' }], endesa: [] },
+    bills: { 'energy-a': bills({ amount: 1, paid: true }), 'water-a': bills({ amount: 0, paid: false }), 'telecom-a': bills({ amount: 1, paid: true }) },
+    readings: { 'water-a': [{ billMonth: '2030-02' }, { billMonth: '2030-04' }] },
   };
-  assert.deepEqual(missingData(data, 2), { amounts: [], readings: [], unpaid: [] });
-  data.endesa.months[1].paid = false;
-  data.vodafone.months[2] = { amount: null, paid: false };
+  const slot = (kind, active = Array(12).fill(true)) => ({ key: `${kind}-a`, kind, active });
+  // The condominium has no values, and starts in April.
+  const slots = [slot('energy'), slot('water'), slot('telecom'), slot('condominium', Array.from({ length: 12 }, (_, month) => month >= 3))];
+  assert.deepEqual(missingData(data, slots, 2), { amounts: [], readings: [], unpaid: [] });
+  data.bills['energy-a'].months[1].paid = false;
+  data.bills['telecom-a'].months[2] = { amount: null, paid: false };
   data.food.entries.pop();
-  assert.deepEqual(missingData(data, 4), {
-    amounts: [{ table: 'food', months: [3] }, { table: 'vodafone', months: [2] }],
-    readings: [{ table: 'water', months: [2] }],
-    unpaid: [{ table: 'endesa', months: [1] }],
+  assert.deepEqual(missingData(data, slots, 4), {
+    amounts: [{ table: 'food', months: [3] }, { table: 'telecom-a', months: [2] }, { table: 'condominium-a', months: [3] }],
+    readings: [{ table: 'water-a', months: [2] }],
+    unpaid: [{ table: 'energy-a', months: [1] }],
   });
 });
 

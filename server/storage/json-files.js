@@ -21,11 +21,12 @@ async function replace(temporary, file) {
  * Storage adapter that keeps each document in its own JSON file: "years/2030" is <dataDir>/years/2030.json.
  *
  * This is the only module that knows where data is kept. To use a database, write an adapter with the
- * same four functions and pass it to createStore(). test/storage.test.js checks what they must do.
+ * same five functions and pass it to createStore(). test/storage.test.js checks what they must do.
  *
  *   read(key)            the document, or null when it does not exist
  *   write(key, value)    creates or replaces a document
  *   update(key, change)  saves what change(current) returns; updates never overlap
+ *   remove(key)          deletes a document, if it exists
  *   keys(prefix)         the keys that start with prefix, sorted
  */
 export function createJsonFiles(dataDir) {
@@ -71,6 +72,7 @@ export function createJsonFiles(dataDir) {
   return {
     read,
     write: (key, value) => inOrder(() => save(key, value)),
+    remove: (key) => inOrder(() => rm(fileOf(key), { force: true })),
     update: (key, change) => inOrder(async () => save(key, change(await read(key)))),
 
     async keys(prefix) {

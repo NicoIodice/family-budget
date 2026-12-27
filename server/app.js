@@ -57,15 +57,16 @@ async function handleApi(store, today, request, response, pathname) {
   const expenses = /^GET \/api\/expenses\/(\d{4})$/.exec(route);
   const food = /^(POST|PUT|DELETE) \/api\/expenses\/(\d{4})\/food(?:\/([\w-]+))?$/.exec(route);
   const receipt = /^PUT \/api\/expenses\/(\d{4})\/food\/([\w-]+)\/items$/.exec(route);
-  const bill = /^PUT \/api\/expenses\/(\d{4})\/([a-z]+)\/(1[0-2]|[1-9])$/.exec(route);
+  const bill = /^PUT \/api\/expenses\/(\d{4})\/bills\/([a-z]+)\/([\w-]+)\/(1[0-2]|[1-9])$/.exec(route);
   const reading = /^(POST|PUT|DELETE) \/api\/readings\/([a-z]+)(?:\/([\w-]+))?$/.exec(route);
   const tariff = /^(POST|PUT|DELETE) \/api\/tariffs\/([a-z]+)(?:\/([\w-]+))?$/.exec(route);
   const car = /^(POST|PUT|DELETE) \/api\/car\/([a-z]+)(?:\/([\w-]+))?$/.exec(route);
+  const item = /^(POST|PUT|DELETE) \/api\/household\/([a-z]+)(?:\/([\w-]+))?$/.exec(route);
   const member = /^(PUT|DELETE) \/api\/members\/([\w-]+)$/.exec(route);
 
   if (route === 'GET /api/state') {
-    const [config, years, expenseYears] = await Promise.all([store.getConfig(), store.listYears(), store.listExpenseYears()]);
-    return send(response, 200, { config, years, expenseYears, today });
+    const [config, household, years, expenseYears] = await Promise.all([store.getConfig(), store.getHousehold(), store.listYears(), store.listExpenseYears()]);
+    return send(response, 200, { config, household, years, expenseYears, today });
   }
   if (year) {
     const data = await store.getYear(Number(year[1]));
@@ -109,15 +110,27 @@ async function handleApi(store, today, request, response, pathname) {
       return send(response, 200, {});
     }
   }
+  if (route === 'GET /api/catalog') {
+    return send(response, 200, await store.getCatalog());
+  }
+  if (item) {
+    const [, method, list, id] = item;
+    if (method === 'POST' && !id) return send(response, 201, await store.addHouseholdItem(list, await readBody(request)));
+    if (method === 'PUT' && id) return send(response, 200, await store.updateHouseholdItem(list, id, await readBody(request)));
+    if (method === 'DELETE' && id) {
+      await store.removeHouseholdItem(list, id);
+      return send(response, 200, {});
+    }
+  }
   if (route === 'GET /api/car') {
     return send(response, 200, await store.getCar());
   }
   if (car) {
     const [, method, list, id] = car;
-    if (method === 'POST' && !id) return send(response, 201, await store.addCarItem(list, await readBody(request)));
-    if (method === 'PUT' && id) return send(response, 200, await store.updateCarItem(list, id, await readBody(request)));
+    if (method === 'POST' && !id) return send(response, 201, await store.addCarEntry(list, await readBody(request)));
+    if (method === 'PUT' && id) return send(response, 200, await store.updateCarEntry(list, id, await readBody(request)));
     if (method === 'DELETE' && id) {
-      await store.removeCarItem(list, id);
+      await store.removeCarEntry(list, id);
       return send(response, 200, {});
     }
   }
@@ -134,8 +147,8 @@ async function handleApi(store, today, request, response, pathname) {
     }
   }
   if (bill) {
-    const [, billYear, table, month] = bill;
-    return send(response, 200, await store.updateBill(Number(billYear), table, Number(month) - 1, await readBody(request)));
+    const [, billYear, kind, houseId, month] = bill;
+    return send(response, 200, await store.updateBill(Number(billYear), kind, houseId, Number(month) - 1, await readBody(request)));
   }
   if (route === 'POST /api/members') {
     return send(response, 201, await store.addMember(await readBody(request)));

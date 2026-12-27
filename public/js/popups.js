@@ -97,6 +97,103 @@ export function openMenu(anchor, items) {
   root.querySelector('button:not(:disabled)')?.focus();
 }
 
+const plain = (text) => text.normalize('NFD').replace(/\p{M}/gu, '').trim().toLowerCase();
+const MOST_OPTIONS = 80; // in a longer list it is easier to type
+let combos = 0;
+
+/**
+ * A text input with a list that gets shorter while typing. getOptions() returns [{ value, detail }]. What is not in
+ * the list can be used too. onchoose(value) runs when the value changes.
+ */
+export function comboInput({ onchoose, ...attributes }, getOptions) {
+  combos += 1;
+  const id = `combo-${combos}`;
+  const input = h('input', { autocomplete: 'off', role: 'combobox', 'aria-expanded': 'false', 'aria-autocomplete': 'list', 'aria-controls': id, ...attributes });
+  let list = null;
+  let active = -1;
+  let filtered = false;
+
+  const close = () => {
+    list?.remove();
+    list = null;
+    active = -1;
+    input.setAttribute('aria-expanded', 'false');
+    input.removeAttribute('aria-activedescendant');
+    document.removeEventListener('scroll', follow, true);
+  };
+  const follow = ({ target }) => { if (target !== list) place(list, wrapper, 'below'); };
+  const use = (value) => {
+    input.value = getOptions().find((option) => plain(option.value) === plain(value))?.value ?? value.trim();
+    close();
+    onchoose?.(input.value);
+  };
+  const highlight = (index) => {
+    const items = [...list.querySelectorAll('[role="option"]')];
+    if (!items.length) return;
+    active = (index + items.length) % items.length;
+    items.forEach((item, position) => item.setAttribute('aria-selected', String(position === active)));
+    input.setAttribute('aria-activedescendant', items[active].id);
+    items[active].scrollIntoView?.({ block: 'nearest' });
+  };
+  const draw = () => {
+    const words = filtered ? plain(input.value).split(/\s+/).filter(Boolean) : [];
+    const all = getOptions();
+    const found = all.filter(({ value, detail = '' }) => words.every((word) => plain(`${value} ${detail}`).includes(word)));
+    const item = (value, content, index) => h('div', { role: 'option', id: `${id}-${index}`, 'aria-selected': 'false', 'data-value': value, onclick: () => { use(value); input.focus(); } }, content);
+    const own = filtered && input.value.trim() && !all.some(({ value }) => plain(value) === plain(input.value));
+    const shown = found.slice(0, MOST_OPTIONS);
+    list.replaceChildren(...[
+      shown.map(({ value, detail }, index) => item(value, [value, detail && h('span', { class: 'muted' }, ` · ${detail}`)].filter(Boolean), index)),
+      found.length > shown.length && h('p', { class: 'muted' }, t('moreOptions', { count: found.length - shown.length })),
+      own && item(input.value.trim(), t('useTyped', { text: input.value.trim() }), shown.length),
+    ].flat().filter(Boolean));
+    active = -1;
+    list.hidden = list.children.length === 0;
+    place(list, wrapper, 'below');
+  };
+  const open = () => {
+    if (list || input.disabled) return;
+    hideTip();
+    list = h('div', { class: 'menu options', role: 'listbox', id, popover: 'manual', 'aria-label': t('chooseOption'), onmousedown: (event) => event.preventDefault(), onclick: (event) => event.preventDefault() });
+    list.style.minWidth = `${wrapper.getBoundingClientRect().width}px`;
+    wrapper.append(list);
+    list.showPopover?.();
+    input.setAttribute('aria-expanded', 'true');
+    document.addEventListener('scroll', follow, true);
+    draw();
+  };
+
+  input.addEventListener('click', () => { filtered = false; open(); });
+  input.addEventListener('input', () => { filtered = true; if (list) draw(); else open(); });
+  input.addEventListener('change', () => use(input.value));
+  input.addEventListener('blur', close);
+  input.addEventListener('keydown', (event) => {
+    const step = { ArrowUp: -1, ArrowDown: 1 }[event.key];
+    if (step) {
+      event.preventDefault();
+      if (!list) { filtered = false; open(); }
+      if (list) highlight(active < 0 && step < 0 ? -1 : active + step);
+    } else if (event.key === 'Enter' && list && active >= 0) {
+      event.preventDefault();
+      use(list.querySelectorAll('[role="option"]')[active].dataset.value);
+    } else if (event.key === 'Escape' && list) {
+      event.stopPropagation();
+      close();
+    }
+  });
+  const wrapper = h('span', { class: 'picker' }, input,
+    h('button', {
+      type: 'button', tabindex: '-1', 'aria-label': t('chooseOption'), onmousedown: (event) => event.preventDefault(),
+      onclick: () => {
+        if (list) return close();
+        filtered = false;
+        input.focus();
+        open();
+      },
+    }, '▾'));
+  return wrapper;
+}
+
 const pad = (number) => String(number).padStart(2, '0');
 
 function calendar(input, close) {

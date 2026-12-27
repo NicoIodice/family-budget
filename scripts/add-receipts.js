@@ -1,13 +1,12 @@
 // Usage: npm run receipts -- <file.json>    (the format is described in README.md)
 import { readFile } from 'node:fs/promises';
 import { loadSettings } from '../server/config.js';
-import { createJsonFiles } from '../server/storage/json-files.js';
-import { createStore } from '../server/store.js';
+import { openStore } from '../server/open-store.js';
 
 const [file] = process.argv.slice(2);
 if (!file) throw new Error('Usage: npm run receipts -- <file.json>');
 const receipts = JSON.parse(await readFile(file, 'utf8'));
-const store = createStore(createJsonFiles(loadSettings().dataDir));
+const store = await openStore(loadSettings().dataDir);
 
 const count = { added: 0, completed: 0, skipped: 0, refused: 0 };
 for (const [index, receipt] of receipts.entries()) {

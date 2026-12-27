@@ -21,6 +21,9 @@ for (const [name, create] of Object.entries(ADAPTERS)) {
     await storage.write('years/2031', { year: 2031 });
     await storage.write('years/2030', { year: 2030 });
     await storage.write('config', {});
+    await storage.write('years/2029', {});
+    await storage.remove('years/2029');
+    await storage.remove('years/2029');
     assert.deepEqual(await storage.keys('years/'), ['years/2030', 'years/2031']);
     assert.deepEqual(await storage.read('years/2030'), { year: 2030 });
 
@@ -36,7 +39,7 @@ for (const [name, create] of Object.entries(ADAPTERS)) {
     const { id } = await store.addFood(2030, { month: 0, amount: 5 });
     await store.updateFood(2030, id, { month: 1, amount: 6 });
     await store.addMember({ name: 'Ana' });
-    assert.deepEqual((await store.getExpenses(2030)).food.entries, [{ id, month: 1, amount: 6, date: null, description: '', items: [] }]);
+    assert.deepEqual((await store.getExpenses(2030)).food.entries, [{ id, month: 1, amount: 6, date: null, description: '', houseId: null, items: [] }]);
     assert.deepEqual(await store.listExpenseYears(), [2030]);
     assert.equal((await store.getConfig()).members.length, 1);
   });
@@ -55,11 +58,11 @@ test('JSON files: saving waits when another program, such as Dropbox, has the fi
 test('food saved before receipts had lines is converted', async () => {
   const storage = createMemoryStorage();
   const old = { id: 'a', month: 0, amount: 5, date: null, description: '' };
-  await storage.write('expenses/2030/food', { schemaVersion: 1, year: 2030, table: 'food', entries: [old] });
+  await storage.write('years/2030/food', { schemaVersion: 1, year: 2030, table: 'food', entries: [old] });
   const store = createStore(storage);
   assert.deepEqual((await store.getExpenses(2030)).food.entries, [{ ...old, items: [] }]);
   await store.addFood(2030, { month: 1, amount: 1 });
-  const saved = await storage.read('expenses/2030/food');
+  const saved = await storage.read('years/2030/food');
   assert.deepEqual([saved.schemaVersion, saved.entries[0]], [2, { ...old, items: [] }]);
 });
 

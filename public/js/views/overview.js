@@ -40,7 +40,7 @@ function memberCard(member, data, state, currentMonth) {
   return h('section', { class: 'card', id: `member-${member.id}`, 'data-member': member.id },
     h('h2', {}, member.name),
     h('p', { class: 'muted' }, t(hasLines ? 'memberHint' : 'noLines', { name: member.name, year: state.year }),
-      ' ', h('a', { href: '#/settings' }, t('assignLink'))),
+      ' ', h('a', { href: '#/profile' }, t('assignLink'))),
     hasLines && budgetTable(member.name, own, currentMonth));
 }
 

@@ -25,6 +25,7 @@ The repository is not a place for personal data.
 | What changed | Where to test it |
 | --- | --- |
 | Calculations | `test/budget.test.js`, `test/tariffs.test.js`, `test/car.test.js` |
+| Members, houses, contracts, cars, conversion of old data | `test/household.test.js` |
 | API, validation | `test/api.test.js` |
 | Storage adapters | `test/storage.test.js` |
 | Excel import | `test/import.test.js` |
@@ -36,11 +37,13 @@ A bug fix starts with a test that fails. Layout and colours are not covered by t
 ## Code
 
 - Plain HTML, CSS and JavaScript modules, with no build step. The application has no runtime dependencies; discuss before adding one.
-- `public/js/budget.js`, `public/js/tariffs.js` (estimated bills) and `public/js/car.js` hold all calculations, without DOM or server code.
+- `public/js/budget.js`, `public/js/tariffs.js` (estimated bills), `public/js/car.js` and `public/js/household.js` (which bills a house has) hold all calculations, without DOM or server code.
 - Only `server/storage/` knows where data is kept. Everything else goes through `server/store.js`.
 - Create elements with `h()` from `public/js/dom.js`. Never use `innerHTML`.
 - Every visible text goes in `public/js/i18n.js`, in PT-PT and EN.
-- Hints use `data-tip` instead of `title`, and dates use `dateInput()` from `public/js/popups.js`, so that every popup has the style of the application.
+- What belongs to a year goes in the folder of that year, in a small file of its own (`server/store.js` lists them). A list that does not depend on the year stays outside.
+- Bills belong to a house and a kind of service, never to a company, so that years can be compared after a change of company.
+- Hints use `data-tip` instead of `title`, long lists use `comboInput()` and dates use `dateInput()` from `public/js/popups.js`, so that every popup has the style of the application.
 - Every page works on a phone, from 320 pixels wide. Lists of entries use `asList()` from `public/js/views/forms.js`.
 - Cards need an `id`: `public/js/cards.js` uses it to keep the order chosen by the user.
 - Colours come from the variables at the top of `public/css/app.css`.

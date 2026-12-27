@@ -2,7 +2,9 @@
 import { api } from '../api.js';
 import { missingData, monthsToCheck, yearEnd } from '../budget.js';
 import { h } from '../dom.js';
+import { billSlots } from '../household.js';
 import { monthName, t } from '../i18n.js';
+import { slotName } from './expenses.js';
 import { button } from './forms.js';
 
 const count = (rows) => rows.reduce((total, { months }) => total + months.length, 0);
@@ -17,10 +19,12 @@ function monthList(months) {
   return groups.map((group) => [...new Set([group[0], group.at(-1)])].map((month) => monthName(month)).join(' – ')).join(', ');
 }
 
-async function findMissing(year, now) {
-  const missing = missingData(await api.expenses(year), monthsToCheck(year, now));
+async function findMissing(year, now, { household }) {
+  const data = await api.expenses(year);
+  const slots = billSlots(year, household, data);
+  const missing = missingData(data, slots, monthsToCheck(year, now));
   const [empty, unpaid] = [count(missing.amounts) + count(missing.readings), count(missing.unpaid)];
-  return { ...missing, total: empty + unpaid, text: t('missingCount', { empty, unpaid }) };
+  return { ...missing, slots, total: empty + unpaid, text: t('missingCount', { empty, unpaid }) };
 }
 
 const closeButton = (year, key, { closeYear }) =>
@@ -32,7 +36,7 @@ export async function yearEndNotice(context) {
   const end = yearEnd(state, now);
   if (!end || page === 'closing' || (!end.canClose && state.noticeHidden)) return null;
   // The notice must never stop the page from opening.
-  const missing = await findMissing(end.year, now).catch(() => null);
+  const missing = await findMissing(end.year, now, state).catch(() => null);
   if (!end.canClose && !missing?.total) return null;
   const details = h('a', { href: '#/closing' }, t('seeMissing'));
   return h('section', { class: 'notice', 'aria-label': t('tabs.closing') },
@@ -49,14 +53,15 @@ export async function closingView(context) {
   if (!end) return page(h('section', { class: 'card empty' }, h('p', {}, t('nothingToClose'))));
 
   const { year, canClose } = end;
-  const missing = await findMissing(year, now);
+  const missing = await findMissing(year, now, state);
   const list = (title, rows, name) => rows.length > 0 && [
     h('h3', {}, t(title)),
     h('ul', { class: 'missing-list' }, rows.map(({ table, months }) => h('li', {},
       h('button', { type: 'button', class: 'link', onclick: () => openExpenses(year, table) }, name(table)),
       ` ${monthList(months)}`))),
   ];
-  const tableName = (table) => t(`expenseTables.${table}`);
+  const tableName = (table) => (table === 'food' ? t('expenseTables.food')
+    : slotName(missing.slots.find((slot) => slot.key === table), state.household.houses.length > 1));
   return page(
     h('section', { class: 'card', id: 'missing' },
       h('h2', {}, t('missingTitle', { year })),

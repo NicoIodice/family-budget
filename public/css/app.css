@@ -56,6 +56,10 @@ main:focus { outline: none; }
 .menu button { display: block; width: 100%; padding: 0 12px; border-color: transparent; border-radius: 6px; text-align: left; }
 .menu button:hover:enabled { background: var(--raised); }
 .menu button:disabled { color: var(--muted); opacity: 0.6; cursor: default; }
+.options { max-width: calc(100vw - 12px); max-height: 300px; overflow-y: auto; overscroll-behavior: contain; }
+.options [role='option'] { padding: 6px 12px; border-radius: 6px; cursor: pointer; overflow-wrap: anywhere; }
+.options [role='option']:hover, .options [aria-selected='true'] { background: var(--raised); }
+.options p { padding: 6px 12px; font-size: 0.85rem; }
 .has-tip { cursor: help; text-decoration: underline dotted var(--muted); text-underline-offset: 3px; }
 .calendar { width: 292px; padding: 12px; }
 .calendar button { min-height: 34px; padding: 0; border-color: transparent; }
@@ -188,6 +192,7 @@ input.cell { min-height: 28px; padding: 0 4px; border-color: var(--line); border
 .entry-form { display: flex; flex-wrap: wrap; align-items: end; gap: 10px 12px; margin-top: 14px; }
 .entry-form input { width: 170px; color: var(--text); }
 .entry-form input[type='number'] { width: 130px; }
+.entry-form input[role='combobox'] { width: 230px; }
 .entry-form.editing { padding: 12px; border-radius: 10px; background: var(--soft); }
 .actions { display: flex; gap: 8px; }
 .upcoming, .missing { list-style: none; margin-top: 12px; font-size: 0.86rem; }
@@ -251,7 +256,19 @@ select:disabled::picker-icon { display: none; }
 .key .current { background: var(--accent); }
 .key .compared { background: var(--compared); }
 
-/* Settings */
+/* Household */
+.people { display: grid; gap: 8px; margin-top: 10px; list-style: none; }
+.people li { display: flex; flex-wrap: wrap; gap: 2px 24px; }
+.item { margin-top: 16px; padding: 16px; border: 1px solid var(--line); border-radius: 12px; }
+.item-head { display: flex; align-items: center; gap: 8px; }
+.item h3 { margin: 0; font-size: 1.05rem; }
+.item h4 { margin: 14px 0 0; font-size: 0.95rem; }
+.needs { margin-top: 14px; padding: 10px 14px; border-radius: 10px; background: var(--raised); }
+.entry-form > .form-hint, .entry-form > .car-type, .entry-form > .checks { flex-basis: 100%; }
+.car-type { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; }
+.car-type .status { white-space: normal; }
+
+/* Profile */
 .rows { list-style: none; margin: 12px 0; }
 .rows li, .rows label { display: flex; align-items: center; gap: 8px; }
 .rows li { padding: 8px 0; border-bottom: 1px solid var(--line); }
@@ -319,7 +336,8 @@ input[type='radio'] { accent-color: var(--accent); margin: 0; }
   h1 { font-size: 1.5rem; }
   .page-head { gap: 10px 14px; }
   .page-head h1 { flex-basis: 100%; }
-  .page-head > .field { flex: 1; }
+  .page-head > .field { flex: 1 1 90px; min-width: 0; }
+  .page-head > .field:has(#house) { flex-basis: 100%; }
   .page-head .field select { width: 100%; }
   .stats { gap: 12px 32px; margin-top: 18px; }
   .stats dd { font-size: 1.35rem; }
@@ -327,9 +345,9 @@ input[type='radio'] { accent-color: var(--accent); margin: 0; }
   .rows li, .rows label { flex-wrap: wrap; }
 
   .entry-form { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .entry-form input, .entry-form input[type='number'], .entry-form select, .picker { width: 100%; min-width: 0; }
-  .entry-form > .field:has(.picker), .entry-form > .field:has([name='description'], [name='title'], [name='notes'], [name='text'], [name='name'], [name='carId']),
-  .entry-form > .actions, .entry-form > fieldset, .entry-form > button { grid-column: 1 / -1; }
+  .entry-form input, .entry-form input[type='number'], .entry-form input[role='combobox'], .entry-form select, .picker { width: 100%; min-width: 0; }
+  .entry-form > .field:has(.picker), .entry-form > .field:has([name='description'], [name='title'], [name='notes'], [name='text'], [name='name'], [name='carId'], [name='version'], [name='kind'], [name='ownerId']),
+  .entry-form > .actions, .entry-form > p, .entry-form > fieldset, .entry-form > button { grid-column: 1 / -1; }
   .entry-form .actions { flex-wrap: wrap; }
   .entry-form .actions > button { flex: 1; }
 

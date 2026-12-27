@@ -1,8 +1,31 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { costTotals, currentKm, fuelSummary, parsePrice, partAlerts, partsOf, totalsByMonth, withDistances } from '../public/js/car.js';
+import { carProblem, costTotals, currentKm, fuelSummary, parsePlate, parsePrice, partAlerts, partsOf, powertrain, refuelFuels, totalsByMonth, withDistances } from '../public/js/car.js';
 
 const refuel = (fuel, date, km, more) => ({ carId: 'a', fuel, date, month: date.slice(0, 7), km, price: 1, amount: 10, ...more });
+
+test('the fuels say what kind of car it is', () => {
+  const kind = (...fuels) => powertrain({ fuels });
+  assert.deepEqual([kind(), kind('petrol'), kind('electric'), kind('lpg', 'petrol'), kind('petrol', 'electric'), kind('lpg', 'petrol', 'electric')],
+    [null, 'petrol', 'electric', 'bifuel', 'hybrid', 'hybrid']);
+  assert.equal(powertrain({ fuels: ['diesel', 'electric'], plugIn: true }), 'plugin');
+  // Only a car with a plug can be charged.
+  assert.deepEqual(refuelFuels({ fuels: ['petrol', 'electric'] }), ['petrol']);
+  assert.deepEqual(refuelFuels({ fuels: ['petrol', 'electric'], plugIn: true }), ['petrol', 'electric']);
+  const electric = { fuels: ['electric'] };
+  assert.ok(!partsOf(electric).includes('oil') && partsOf(electric).includes('brakes'));
+});
+
+test('what makes no sense in a car is refused', () => {
+  const problem = (change) => carProblem({ year: 2010, fuels: ['petrol'], lpgSince: null, plate: '', ...change }, 2030);
+  assert.equal(problem({}), null);
+  assert.equal(problem({ year: 2031 }), null);
+  for (const [change, code] of [[{ year: 2032 }, 'invalidCarYear'], [{ year: 1900 }, 'invalidCarYear'], [{ fuels: ['petrol', 'diesel'] }, 'petrolAndDiesel'],
+    [{ fuels: ['lpg'] }, 'gasNeedsFuel'], [{ fuels: ['electric'], year: 1980 }, 'electricTooOld'], [{ lpgSince: 2009 }, 'invalidLpgYear'],
+    [{ plate: 'ABC' }, 'invalidPlate'], [{ plate: 'AA-00-00' }, 'plateTooOld']]) assert.equal(problem(change), code);
+  assert.equal(problem({ plate: 'AA-00-AA' }), null); // an older car can have a newer plate
+  assert.deepEqual(['aa 00 aa', '00aa00', '00-00-AA', 'AA-00-00', 'A1-00-00'].map((text) => parsePlate(text)?.text), ['AA-00-AA', '00-AA-00', '00-00-AA', 'AA-00-00', undefined]);
+});
 
 test('the distance counts from the last refuel of the same fuel and car, also across years', () => {
   const refuels = withDistances([

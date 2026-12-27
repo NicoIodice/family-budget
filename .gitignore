@@ -1,0 +1,19 @@
+# Personal data - this must never reach git
+/excel/
+/data/
+*.xlsx
+*.xlsm
+*.xls
+~$*
+.env
+.env.*
+!.env.example
+
+# Tooling
+node_modules/
+coverage/
+*.log
+.DS_Store
+Thumbs.db
+.claude/worktrees/
+.claude/settings.local.json

@@ -41,6 +41,12 @@ function applyPreferences() {
 }
 
 function showError(error) {
+  // An open popup covers the page, so it shows its own message.
+  const problem = document.querySelector('dialog .problem');
+  if (problem) {
+    problem.textContent = errorText(error);
+    return;
+  }
   document.getElementById('message').replaceChildren(h('div', { class: 'toast' }, errorText(error),
     h('button', { type: 'button', 'aria-label': 'OK', onclick: () => document.getElementById('message').replaceChildren() }, '✕')));
 }

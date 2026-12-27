@@ -36,7 +36,7 @@ for (const [name, create] of Object.entries(ADAPTERS)) {
     const { id } = await store.addFood(2030, { month: 0, amount: 5 });
     await store.updateFood(2030, id, { month: 1, amount: 6 });
     await store.addMember({ name: 'Ana' });
-    assert.deepEqual((await store.getExpenses(2030)).food.entries, [{ id, month: 1, amount: 6, date: null, description: '' }]);
+    assert.deepEqual((await store.getExpenses(2030)).food.entries, [{ id, month: 1, amount: 6, date: null, description: '', items: [] }]);
     assert.deepEqual(await store.listExpenseYears(), [2030]);
     assert.equal((await store.getConfig()).members.length, 1);
   });
@@ -50,4 +50,32 @@ test('JSON files: saving waits when another program, such as Dropbox, has the fi
   setTimeout(() => other.close(), 150);
   await storage.write('config', { n: 2 });
   assert.deepEqual(await storage.read('config'), { n: 2 });
+});
+
+test('food saved before receipts had lines is converted', async () => {
+  const storage = createMemoryStorage();
+  const old = { id: 'a', month: 0, amount: 5, date: null, description: '' };
+  await storage.write('expenses/2030/food', { schemaVersion: 1, year: 2030, table: 'food', entries: [old] });
+  const store = createStore(storage);
+  assert.deepEqual((await store.getExpenses(2030)).food.entries, [{ ...old, items: [] }]);
+  await store.addFood(2030, { month: 1, amount: 1 });
+  const saved = await storage.read('expenses/2030/food');
+  assert.deepEqual([saved.schemaVersion, saved.entries[0]], [2, { ...old, items: [] }]);
+});
+
+test('receipts read from email are added once, and complete purchases typed before', async () => {
+  const store = createStore(createMemoryStorage());
+  const receipt = { source: 'mail:1', date: '2030-03-05', amount: 4, description: 'Loja', items: [{ name: 'Arroz', amount: 5 }] };
+  const typed = await store.addFood(2030, { month: 2, amount: 4 });
+  assert.deepEqual(await store.addReceipt(receipt), { result: 'completed', difference: -1 });
+  assert.equal((await store.addReceipt(receipt)).result, 'skipped');
+  assert.equal((await store.addReceipt({ ...receipt, source: 'mail:2' })).result, 'added');
+  assert.equal((await store.addReceipt({ ...receipt, source: 'mail:3', year: 2031, month: 1 })).result, 'added');
+  assert.equal((await store.addReceipt({ ...receipt, year: 2032 })).result, 'skipped');
+  const { entries } = (await store.getExpenses(2030)).food;
+  assert.deepEqual([entries.length, entries[0].id, entries[0].date, entries[0].items.length], [2, typed.id, '2030-03-05', 1]);
+  assert.equal((await store.getExpenses(2031)).food.entries[0].month, 0);
+  for (const [change, code] of [[{ source: '' }, 'invalidSource'], [{ date: '2030-02-31' }, 'invalidDate'], [{ date: null }, 'invalidDate'], [{ items: [] }, 'invalidItems']]) {
+    await assert.rejects(store.addReceipt({ ...receipt, source: 'mail:9', ...change }), new RegExp(code));
+  }
 });

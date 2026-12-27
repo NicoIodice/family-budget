@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import {
-  average, billMonth, compareAverages, defaultYear, expenseTotals, forMember, monthlyTotals, parseAmount, sum, summarise,
-  withConsumption,
+  average, billMonth, compareAverages, defaultYear, expenseTotals, forMember, itemTotals, monthlyTotals, parseAmount, searchItems,
+  sum, summarise, withConsumption,
 } from '../public/js/budget.js';
 import { axisTicks } from '../public/js/chart.js';
 import { dummyYear } from './helpers/dummy.js';
@@ -99,4 +99,21 @@ test('consumption is the difference to the previous reading', () => {
     { billMonth: '2030-02', values: { offPeak: 20, peak: 15, mid: 11, gas: 5 } },
   ]);
   assert.deepEqual(endesa[1].consumption, { electricity: 16, gas: null });
+});
+
+test('ingredients are found by word and by date of purchase', () => {
+  const item = (name, amount, quantity = null, unit = 'un') => ({ name, amount, quantity, unit, price: null });
+  const receipts = [
+    { id: 'a', year: 2030, month: 0, date: '2029-12-30', items: [item('Maçã Golden', 2, 1.5, 'kg'), item('Pão', 1, 4)] },
+    { id: 'b', year: 2030, month: 2, date: '2030-03-05', items: [item('MACA vermelha', 3, 2, 'kg'), item('Sumo de maçã', 1.5, 1), item('Doce de maçã', 2)] },
+    { id: 'c', year: 2030, month: 4, date: null, items: [item('Maçã', 4, 1, 'kg')] },
+  ];
+  const names = (search) => searchItems(receipts, search).map((found) => found.item.name);
+  assert.deepEqual(names({ text: 'maca' }), ['Maçã', 'MACA vermelha', 'Sumo de maçã', 'Doce de maçã', 'Maçã Golden']);
+  assert.deepEqual(names({ text: ' golden  MAÇÃ ' }), ['Maçã Golden']);
+  assert.deepEqual(names({ text: 'maçã', year: 2029 }), ['Maçã Golden']);
+  assert.deepEqual(names({ text: 'maçã', year: 2030, month: 5 }), ['Maçã']);
+  assert.deepEqual(names({ month: 3, day: 5 }).length, 3);
+  assert.deepEqual(names({ text: 'maçã', day: 6 }), []);
+  assert.deepEqual(itemTotals(searchItems(receipts, { text: 'maçã' })), { amount: 12.5, quantities: { kg: 4.5, un: 1 }, purchases: 3 });
 });

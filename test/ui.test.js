@@ -30,6 +30,9 @@ function go(page) {
 before(async () => {
   const dom = new JSDOM(await readFile(new URL('../public/index.html', import.meta.url), 'utf8'), { url: 'http://localhost/' });
   dom.window.scrollTo = () => {};
+  // The simulated browser has no popups.
+  dom.window.HTMLDialogElement.prototype.showModal = function showModal() { this.open = true; };
+  dom.window.HTMLDialogElement.prototype.close = function close() { this.open = false; fire(this, 'close'); };
   Object.assign(globalThis, {
     window: dom.window, document: dom.window.document, location: dom.window.location, localStorage: dom.window.localStorage,
     fetch: (url, options) => realFetch(new URL(url, baseUrl), options),
@@ -143,7 +146,7 @@ test('the expenses page', async (t) => {
 
   await t.test('shows every table of the current year, empty', () => {
     assert.equal($('#expense-year').value, String(YEAR));
-    assert.deepEqual(texts('#view .card h2'), ['Resumo', 'Comida', 'Combustível', 'Endesa (Luz + Gás)', 'Água', 'Vodafone', 'Condomínio']);
+    assert.deepEqual(texts('#view .card h2'), ['Resumo', 'Comida', 'Pesquisar nos talões', 'Combustível', 'Endesa (Luz + Gás)', 'Água', 'Vodafone', 'Condomínio']);
     assert.equal(document.querySelectorAll('#food tbody tr').length, 1);
     assert.equal(foodTotal().at(-1), 'Sem dados');
   });
@@ -317,5 +320,88 @@ test('the expenses as charts, and another year to compare', async (t) => {
     assert.equal($('.bar.compared'), null);
     $('#show-tables').click();
     await until(() => $('#food-form'));
+  });
+});
+
+test('full receipts and the search for an ingredient', async (t) => {
+  const { url, store } = await startApp(t);
+  baseUrl = url;
+  await store.addReceipt({ source: 'x', date: `${YEAR - 1}-05-10`, amount: 3, description: 'Mercearia', items: [{ name: 'Maçã', quantity: 2, unit: 'kg', amount: 3 }] });
+  await store.addFood(YEAR, { month: 0, amount: 10, date: `${YEAR}-01-08` });
+  await main.start();
+  await go('monthly');
+  const line = (name) => $(`dialog [name="${name}"]`);
+  const add = (values) => {
+    for (const [name, value] of Object.entries(values)) line(name).value = value;
+    fire($('#receipt-item-form'), 'submit');
+  };
+  const entry = async () => (await store.getExpenses(YEAR)).food.entries[0];
+  const searchFor = (values) => {
+    for (const [name, value] of Object.entries(values)) $(`#search-${name}`).value = value;
+    fire($('#search-form'), 'submit');
+  };
+
+  await t.test('lines are optional, and can be added to a purchase', async () => {
+    $('#food button.cell').click();
+    [...document.querySelectorAll('#food-form button')].find((item) => item.textContent === 'Adicionar linhas do talão').click();
+    assert.equal($('dialog table'), null);
+    assert.doesNotMatch($('dialog').textContent, /false|null/);
+    add({ name: 'Maçã <b>', quantity: '1.5', unit: 'kg', price: '2,00', amount: '' });
+    await until(() => document.querySelectorAll('dialog tbody tr').length === 2);
+    assert.equal((await entry()).items[0].amount, 3);
+    assert.equal($('dialog b'), null);
+    assert.match($('dialog .status').textContent, /7,00/);
+    add({ name: 'Pão', amount: '7' });
+    await until(() => document.querySelectorAll('dialog tbody tr').length === 3);
+    assert.equal($('dialog .status'), null);
+  });
+
+  await t.test('a mistake is explained inside the popup', async () => {
+    add({ name: 'Leite' });
+    assert.match($('dialog .problem').textContent, /quantidade e o preço/);
+    add({ name: 'Leite', amount: 'x' });
+    assert.match($('dialog .problem').textContent, /12,50/);
+    assert.equal((await entry()).items.length, 2);
+  });
+
+  await t.test('a line can be changed and removed', async () => {
+    [...document.querySelectorAll('dialog tbody .link')].at(-1).click();
+    line('amount').value = '6';
+    fire($('#receipt-item-form'), 'submit');
+    await until(() => $('dialog .status'));
+    [...document.querySelectorAll('dialog tbody .link')].at(-1).click();
+    $('#receipt-item-form .danger').click();
+    await until(() => document.querySelectorAll('dialog tbody tr').length === 2);
+  });
+
+  await t.test('a value with a receipt opens it, and the purchase can be edited from there', async () => {
+    $('dialog .page-head button:last-child').click();
+    assert.equal($('dialog'), null);
+    $('#food .has-receipt').click();
+    assert.match($('dialog').textContent, /Maçã/);
+    $('dialog .page-head button').click();
+    assert.equal($('dialog'), null);
+    assert.ok($('#food-form').classList.contains('editing'));
+  });
+
+  await t.test('an ingredient is found in every year, or only in the chosen one', async () => {
+    searchFor({ text: 'maca' });
+    await until(() => document.querySelectorAll('#search-results tbody tr').length === 2);
+    assert.match($('.found').textContent, /6,00.*2 linhas em 2 compras.*3,5 kg/);
+    searchFor({ text: 'maca', year: String(YEAR - 1), month: '5', day: '10' });
+    await until(() => document.querySelectorAll('#search-results tbody tr').length === 1);
+    searchFor({ text: 'maca', day: '11' });
+    await until(() => /Nada encontrado/.test($('#search-results').textContent));
+  });
+
+  await t.test('a result of another year opens its receipt and its purchase', async () => {
+    searchFor({ text: 'maca', year: String(YEAR - 1), month: '', day: '' });
+    await until(() => $('#search-results .link'));
+    $('#search-results .link').click();
+    assert.match($('dialog').textContent, /Mercearia/);
+    $('dialog .page-head button').click();
+    await until(() => $('#expense-year').value === String(YEAR - 1) && $('#food-form').classList.contains('editing'));
+    assert.equal($('#food-form [name="description"]').value, 'Mercearia');
+    await until(() => $('#search-results .link'));
   });
 });

@@ -1,4 +1,4 @@
-import { METERS } from '../public/js/budget.js';
+import { METERS, UNITS } from '../public/js/budget.js';
 import { PERCENT_FIELDS, SUPPLIES } from '../public/js/tariffs.js';
 
 export const DEFAULT_CONFIG = Object.freeze({
@@ -87,6 +87,21 @@ export function validateEntry(input) {
   const description = typeof input.description === 'string' ? input.description.trim() : '';
   if (description.length > 80) throw new ValidationError('invalidDescription');
   return { month: input.month, amount: validateAmount(input.amount), date: validateDate(input.date), description };
+}
+
+/** The lines of a receipt. Only the name and the amount are needed; discounts are lines with a negative amount. */
+export function validateItems(input) {
+  if (!Array.isArray(input) || input.length > 500) throw new ValidationError('invalidItems');
+  const optional = (value) => value === null || value === undefined;
+  return input.map((item) => {
+    const name = typeof item?.name === 'string' ? item.name.trim() : '';
+    if (!name || name.length > 120) throw new ValidationError('invalidItems');
+    const quantity = item.quantity ?? null;
+    if (quantity !== null && !(Number.isFinite(quantity) && quantity > 0 && quantity <= 100_000)) throw new ValidationError('invalidItems');
+    const unit = item.unit ?? 'un';
+    if (!UNITS.includes(unit)) throw new ValidationError('invalidItems');
+    return { name, quantity, unit, price: optional(item.price) ? null : validateAmount(item.price), amount: validateAmount(item.amount) };
+  });
 }
 
 /** One month of a bill. Fields that are not sent keep their value; without an amount nothing can be paid. */

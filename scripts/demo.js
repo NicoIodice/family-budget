@@ -15,6 +15,13 @@ await store.setOwner('expenses:seguro', rui.id);
 
 await addDummyExpenses(store, year - 1);
 await addDummyExpenses(store, year, { factor: 1.03, months: new Date().getMonth() + 1 });
+// Two receipts with lines, one of them different from the amount paid.
+await store.addReceipt({ source: 'demo:1', date: `${year}-12-05`, amount: 18.4, description: 'Mercado', items: [
+  { name: 'Arroz agulha', quantity: 2, unit: 'un', price: 1.5, amount: 3 }, { name: 'Maçã', quantity: 1.25, unit: 'kg', price: 2, amount: 2.5 },
+  { name: 'Azeite virgem', quantity: 1, unit: 'un', price: 8.9, amount: 8.9 }, { name: 'Queijo', quantity: 0.4, unit: 'kg', price: 12.5, amount: 5 },
+  { name: 'Desconto cartão', amount: -1 }] });
+await store.addReceipt({ source: 'demo:2', date: `${year - 1}-11-20`, amount: 6, description: 'Mercearia', items: [
+  { name: 'Arroz carolino', quantity: 1, unit: 'un', price: 1.8, amount: 1.8 }, { name: 'Maçã', quantity: 2, unit: 'kg', price: 1.9, amount: 3.8 }] });
 for (const supply of ['water', 'electricity', 'gas']) {
   await store.addTariff(supply, dummyTariff(supply, `${year - 2}-01-01`));
   await store.addTariff(supply, dummyTariff(supply, `${year}-01-01`, 1.02));

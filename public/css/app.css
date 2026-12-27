@@ -90,7 +90,7 @@ table { width: 100%; border-collapse: separate; border-spacing: 0; font-size: 0.
 th, td { padding: 7px 9px; border-bottom: 1px solid var(--line); text-align: right; white-space: nowrap; }
 th { font-weight: 500; }
 thead th { color: var(--muted); }
-thead th:not(:first-child):not(.total) { text-transform: capitalize; }
+thead th:not(:first-child):not(.total)::first-letter { text-transform: uppercase; }
 tr > th:first-child { position: sticky; left: 0; background: var(--surface); text-align: left; }
 tbody tr > th:first-child { min-width: 190px; max-width: 250px; white-space: normal; }
 .group th:first-child { max-width: none; padding-top: 20px; color: var(--accent); font-weight: 650; }
@@ -124,6 +124,17 @@ input.cell { min-height: 28px; padding: 0 4px; border-color: var(--line); border
 .tariffs tbody tr > th:first-child { min-width: 280px; max-width: 340px; }
 .status.neutral { background: var(--raised); color: var(--muted); }
 .link { min-height: 0; padding: 0; border: 0; background: none; color: var(--accent); text-decoration: underline; }
+
+.has-receipt { color: var(--accent); text-decoration: underline; }
+.receipt { width: min(820px, calc(100vw - 24px)); max-height: calc(100vh - 48px); padding: 22px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--surface); color: var(--text); overflow: auto; }
+.receipt::backdrop { background: rgb(0 0 0 / 0.5); }
+.receipt h2 { flex: 1; }
+.receipt .page-head { align-items: center; }
+.receipt .status { margin-top: 12px; }
+.receipt .entry-form { padding-top: 14px; border-top: 1px solid var(--line); }
+.receipt .problem:empty { display: none; }
+.entry-form select { color: var(--text); }
+.found { margin-top: 14px; }
 
 /* Chart */
 .chart { position: relative; min-width: 620px; margin-top: 12px; }

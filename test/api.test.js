@@ -100,7 +100,7 @@ test('each expense table is saved in its own file', async (t) => {
   const added = await send(`${url}/api/expenses/2030/food`, 'POST', { month: 0, amount: 12.345, date: '2029-12-30', description: ' Loja ' });
   assert.equal(added.status, 201);
   const { id, ...entry } = await added.json();
-  assert.deepEqual(entry, { month: 0, amount: 12.35, date: '2029-12-30', description: 'Loja' });
+  assert.deepEqual(entry, { month: 0, amount: 12.35, date: '2029-12-30', description: 'Loja', items: [] });
   await send(`${url}/api/expenses/2030/water/12`, 'PUT', { amount: 40 });
   await send(`${url}/api/readings/water`, 'POST', { date: '2030-11-20', billMonth: '2031-01', values: { water: 7 } });
   assert.deepEqual((await readdir(path.join(dataDir, 'expenses', '2030'))).sort(), ['food.json', 'water.json']);
@@ -181,4 +181,27 @@ test('tariffs are saved in one file per supply, and invalid ones are refused', a
   water.values.waterTier3 = null;
   assert.equal((await send(`${url}/api/tariffs/water`, 'POST', water)).status, 201);
   assert.equal((await fetch(`${url}/api/tariffs/gas/${id}`, { method: 'DELETE' })).status, 200);
+});
+
+test('the lines of a receipt are saved with the purchase, and stay when it is edited', async (t) => {
+  const { url } = await startApp(t);
+  const { id } = await (await send(`${url}/api/expenses/2030/food`, 'POST', { month: 0, amount: 5 })).json();
+  assert.deepEqual(await (await fetch(`${url}/api/receipts`)).json(), []);
+  const items = [{ name: ' Arroz ', quantity: 2, unit: 'un', price: 3, amount: 6 }, { name: 'Desconto', amount: -1 }];
+  const route = `${url}/api/expenses/2030/food/${id}/items`;
+  assert.equal((await send(route, 'PUT', { items })).status, 200);
+  await send(`${url}/api/expenses/2030/food/${id}`, 'PUT', { month: 1, amount: 5 });
+  const [receipt] = await (await fetch(`${url}/api/receipts`)).json();
+  assert.deepEqual([receipt.year, receipt.month], [2030, 1]);
+  assert.deepEqual(receipt.items, [
+    { name: 'Arroz', quantity: 2, unit: 'un', price: 3, amount: 6 }, { name: 'Desconto', quantity: null, unit: 'un', price: null, amount: -1 },
+  ]);
+  for (const [body, error] of [
+    [{}, 'invalidItems'], [{ items: [{ amount: 1 }] }, 'invalidItems'], [{ items: [{ name: 'x' }] }, 'invalidAmount'],
+    [{ items: [{ name: 'x', amount: 1, unit: 'm' }] }, 'invalidItems'], [{ items: [{ name: 'x', amount: 1, quantity: 0 }] }, 'invalidItems'],
+  ]) {
+    const response = await send(route, 'PUT', body);
+    assert.deepEqual([response.status, (await response.json()).error], [400, error]);
+  }
+  assert.equal((await send(`${url}/api/expenses/2030/food/other/items`, 'PUT', { items })).status, 404);
 });

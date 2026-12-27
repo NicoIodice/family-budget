@@ -63,6 +63,38 @@ export function expenseTotals({ entries, months }) {
   });
 }
 
+/** Units of the lines of a receipt. */
+export const UNITS = ['un', 'kg', 'l'];
+
+const plain = (text) => text.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
+
+/**
+ * Finds the receipt lines that contain every word, ignoring accents and capitals. year, month (1 to 12) and day
+ * are optional and look at the date of the purchase, or at its budget month when it has no date.
+ */
+export function searchItems(receipts, { text = '', year = null, month = null, day = null }) {
+  const words = plain(text).split(/\s+/).filter(Boolean);
+  const dateOf = (receipt) => receipt.date ?? `${receipt.year}-${String(receipt.month + 1).padStart(2, '0')}`;
+  return receipts
+    .filter((receipt) => {
+      const parts = dateOf(receipt).split('-').map(Number);
+      return [year, month, day].every((wanted, index) => wanted === null || wanted === parts[index]);
+    })
+    .toSorted((a, b) => dateOf(b).localeCompare(dateOf(a)))
+    .flatMap((receipt) => receipt.items
+      .filter((item) => words.every((word) => plain(item.name).includes(word)))
+      .map((item) => ({ receipt, item })));
+}
+
+/** What the lines found add up to. Quantities are added per unit. */
+export function itemTotals(found) {
+  const quantities = {};
+  for (const { item } of found) {
+    if (item.quantity !== null) quantities[item.unit] = (quantities[item.unit] ?? 0) + item.quantity;
+  }
+  return { amount: sum(found.map(({ item }) => item.amount)), quantities, purchases: new Set(found.map(({ receipt }) => receipt.id)).size };
+}
+
 const TOLERANCE = 0.05;
 
 /** The same or less is good, up to 5% more is a warning, and above that is bad. */

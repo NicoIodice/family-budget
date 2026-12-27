@@ -55,6 +55,7 @@ async function handleApi(store, request, response, pathname) {
   const year = /^GET \/api\/years\/(\d{4})$/.exec(route);
   const expenses = /^GET \/api\/expenses\/(\d{4})$/.exec(route);
   const food = /^(POST|PUT|DELETE) \/api\/expenses\/(\d{4})\/food(?:\/([\w-]+))?$/.exec(route);
+  const receipt = /^PUT \/api\/expenses\/(\d{4})\/food\/([\w-]+)\/items$/.exec(route);
   const bill = /^PUT \/api\/expenses\/(\d{4})\/([a-z]+)\/(1[0-2]|[1-9])$/.exec(route);
   const reading = /^(POST|PUT|DELETE) \/api\/readings\/([a-z]+)(?:\/([\w-]+))?$/.exec(route);
   const tariff = /^(POST|PUT|DELETE) \/api\/tariffs\/([a-z]+)(?:\/([\w-]+))?$/.exec(route);
@@ -71,6 +72,12 @@ async function handleApi(store, request, response, pathname) {
   }
   if (expenses) {
     return send(response, 200, await store.getExpenses(Number(expenses[1])));
+  }
+  if (route === 'GET /api/receipts') {
+    return send(response, 200, await store.listReceipts());
+  }
+  if (receipt) {
+    return send(response, 200, await store.saveReceipt(Number(receipt[1]), receipt[2], (await readBody(request))?.items));
   }
   if (food) {
     const [, method, foodYear, id] = food;

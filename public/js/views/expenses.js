@@ -8,7 +8,8 @@ import {
   formatCount, formatMonth, formatMoney, formatNumber, formatPercent, formatRate, formatShortDate, monthName, t,
 } from '../i18n.js';
 import { withEstimates } from '../tariffs.js';
-import { field, itemForm, markSent } from './forms.js';
+import { button, field, itemForm, markSent } from './forms.js';
+import { openReceipt, searchCard } from './receipts.js';
 
 const TABLES = Object.keys(EXPENSE_TABLES);
 const tableName = (table) => t(`expenseTables.${table}`);
@@ -71,8 +72,12 @@ function summaryCard(tools, data, previous, compareYear) {
 
 let lastMonth = null; // the month of the last purchase, to add several in a row
 
-function foodCard(tools, { change }, data, previous, now) {
+let editPurchase = null; // opens a purchase in the form of the page being shown
+
+function foodCard(tools, context, data, previous, now) {
+  const { change } = context;
   const { year } = tools;
+  const receipt = (entry) => openReceipt(year, entry, context, (latest) => editPurchase(latest));
   const defaultMonth = lastMonth ?? now.getMonth();
 
   const { form, show } = itemForm({
@@ -84,6 +89,7 @@ function foodCard(tools, { change }, data, previous, now) {
         h('option', { value: month, selected: month === (entry?.month ?? defaultMonth) }, monthName(month, 'long'))))),
       field(`${t('date')} (${t('optional')})`, h('input', { type: 'date', name: 'date', value: entry?.date })),
       field(`${t('description')} (${t('optional')})`, h('input', { name: 'description', maxlength: 80, value: entry?.description })),
+      ...(entry ? [button(entry.items.length ? 'seeReceipt' : 'addReceipt', () => receipt(entry))] : []),
     ],
     save: (entry, { elements }) => change(() => {
       const amount = parseAmount(elements.amount.value);
@@ -96,12 +102,21 @@ function foodCard(tools, { change }, data, previous, now) {
     remove: (entry) => change(() => api.removeFood(year, entry.id)),
   });
 
+  editPurchase = show;
+
   const byMonth = MONTHS.map((_, month) => data.food.entries.filter((entry) => entry.month === month));
   const rows = Array.from({ length: Math.max(0, ...byMonth.map((entries) => entries.length)) }, (_, index) =>
     tools.row(h('span', { class: 'muted' }, t('purchase', { number: index + 1 })), byMonth.map((entries) => {
       const entry = entries[index];
       const about = entry && [entry.date && formatShortDate(entry.date), entry.description].filter(Boolean).join(' · ');
-      return entry && h('button', { type: 'button', class: 'cell', title: about || null, onclick: () => show(entry) }, formatNumber(entry.amount));
+      if (!entry) return null;
+      const lines = entry.items.length;
+      return h('button', {
+        type: 'button',
+        class: lines ? 'cell has-receipt' : 'cell',
+        title: [about, lines && t('seeReceipt')].filter(Boolean).join(' · ') || null,
+        onclick: () => (lines ? receipt(entry) : show(entry)),
+      }, formatNumber(entry.amount));
     })));
 
   return h('section', { class: 'card', id: 'food' },
@@ -306,6 +321,10 @@ export async function expensesView(context) {
     state.expensesAs === 'charts' ? chartCards(tools, data, previous, compareYear) : [
       summaryCard(tools, data, previous, compareYear),
       foodCard(tools, context, data, previous, now),
+      searchCard(context, async (entryYear, entry) => {
+        if (entryYear !== year) await selectExpenseYear(entryYear);
+        editPurchase(entry);
+      }),
       fuelCard(tools),
       TABLES.filter((table) => EXPENSE_TABLES[table] === 'bills').map((table) => billCard(table, tools, context, data, previous, tariffs)),
     ]);

@@ -1,8 +1,9 @@
 import { randomUUID } from 'node:crypto';
-import { EXPENSE_TABLES, METERS } from '../public/js/budget.js';
+import { EXPENSE_TABLES, METERS, sum } from '../public/js/budget.js';
 import { SUPPLIES } from '../public/js/tariffs.js';
 import {
-  DEFAULT_CONFIG, ValidationError, checkExpenseYear, validateBill, validateEntry, validateMember, validatePreferences,
+  DEFAULT_CONFIG, ValidationError, checkExpenseYear, validateBill, validateEntry, validateItems, validateMember,
+  validatePreferences,
   validateReading, validateTariff, validateYear,
 } from './schema.js';
 
@@ -10,6 +11,13 @@ const BILL_TABLES = Object.keys(EXPENSE_TABLES).filter((table) => EXPENSE_TABLES
 const emptyTable = (table) => (EXPENSE_TABLES[table] === 'bills'
   ? { months: Array.from({ length: 12 }, () => ({ amount: null, paid: false })) }
   : { entries: [] });
+const VERSIONS = { food: 2 };
+
+/** Converts files saved by earlier versions. Food version 2 added the lines of each receipt. */
+function upgrade(table, saved) {
+  if (table !== 'food' || !saved || saved.schemaVersion >= 2) return saved;
+  return { ...saved, schemaVersion: 2, entries: saved.entries.map((entry) => ({ ...entry, items: [] })) };
+}
 
 /**
  * Everything the application can read and save. It works with any storage adapter (see storage/json-files.js).
@@ -49,9 +57,23 @@ export function createStore(storage) {
 
   const updateExpenses = async (year, table, change) => edit(
     expenseKey(checkExpenseYear(year), table),
-    (saved) => saved ?? { schemaVersion: 1, year, table, ...emptyTable(table) },
+    (saved) => upgrade(table, saved) ?? { schemaVersion: VERSIONS[table] ?? 1, year, table, ...emptyTable(table) },
     change,
   );
+
+  const readTable = async (year, table) => upgrade(table, await storage.read(expenseKey(year, table)));
+
+  async function listExpenseYears() {
+    const years = (await storage.keys('expenses/')).map((key) => Number(/^expenses\/(\d{4})\/[a-z]+$/.exec(key)?.[1]));
+    return [...new Set(years.filter(Boolean))];
+  }
+
+  /** Every purchase of every year, with the budget year it belongs to. */
+  async function listFood() {
+    const years = await listExpenseYears();
+    const tables = await Promise.all(years.map((year) => readTable(year, 'food')));
+    return tables.flatMap((table, index) => (table?.entries ?? []).map((entry) => ({ year: years[index], ...entry })));
+  }
 
   const updateReadings = async (meter, change) => {
     if (!Object.hasOwn(METERS, meter)) throw new ValidationError('notFound', 404);
@@ -82,29 +104,56 @@ export function createStore(storage) {
     getYear: (year) => storage.read(`years/${year}`),
     saveYear: async (data) => storage.write(`years/${data.year}`, validateYear(data)),
 
-    async listExpenseYears() {
-      const years = (await storage.keys('expenses/')).map((key) => Number(/^expenses\/(\d{4})\/[a-z]+$/.exec(key)?.[1]));
-      return [...new Set(years.filter(Boolean))];
-    },
+    listExpenseYears,
+
+    /** The purchases that have the lines of their receipt. */
+    listReceipts: async () => (await listFood()).filter((entry) => entry.items.length > 0),
 
     /** All the expense tables of a year, and the readings of every year. What has no data yet is empty. */
     async getExpenses(year) {
       checkExpenseYear(year);
       const tables = await Promise.all(Object.keys(EXPENSE_TABLES).map(async (table) =>
-        [table, (await storage.read(expenseKey(year, table))) ?? emptyTable(table)]));
+        [table, (await readTable(year, table)) ?? emptyTable(table)]));
       const readings = await Promise.all(Object.keys(METERS).map(async (meter) =>
         [meter, (await storage.read(`readings/${meter}`))?.readings ?? []]));
       return { year, ...Object.fromEntries(tables), readings: Object.fromEntries(readings) };
     },
 
     addFood: (year, input) => updateExpenses(year, 'food', (data) => {
-      const entry = { id: randomUUID(), ...validateEntry(input) };
+      const entry = { id: randomUUID(), ...validateEntry(input), items: [] };
       data.entries.push(entry);
       return entry;
     }),
 
     updateFood: (year, id, input) => updateExpenses(year, 'food', (data) =>
       Object.assign(find(data.entries, id, 'entryNotFound'), validateEntry(input))),
+
+    /** Replaces the lines of the receipt of a purchase. */
+    saveReceipt: (year, id, items) => updateExpenses(year, 'food', (data) =>
+      Object.assign(find(data.entries, id, 'entryNotFound'), { items: validateItems(items) })),
+
+    /**
+     * Adds a purchase read from a receipt. "source" identifies the receipt, such as the id of its email: the same
+     * one is never added twice. A purchase typed before, with the same amount and day and no lines, is completed
+     * instead of repeated. The month (1 to 12) and year of the budget are those of the date unless they are given.
+     */
+    async addReceipt(input) {
+      const { source, date } = input ?? {};
+      if (typeof source !== 'string' || !source.trim() || source.length > 200) throw new ValidationError('invalidSource');
+      if (typeof date !== 'string') throw new ValidationError('invalidDate');
+      const entry = validateEntry({ ...input, month: (input.month ?? Number(date.slice(5, 7))) - 1 });
+      const items = validateItems(input.items);
+      if (!items.length) throw new ValidationError('invalidItems');
+      if ((await listFood()).some((saved) => saved.source === source)) return { result: 'skipped' };
+      const difference = sum([entry.amount, ...items.map((item) => -item.amount)]);
+      return updateExpenses(input.year ?? Number(date.slice(0, 4)), 'food', (data) => {
+        const typed = data.entries.find((saved) => !saved.items.length && !saved.source && saved.amount === entry.amount
+          && saved.month === entry.month && (saved.date === null || saved.date === entry.date));
+        if (typed) Object.assign(typed, { date: entry.date, description: typed.description || entry.description, items, source });
+        else data.entries.push({ id: randomUUID(), ...entry, items, source });
+        return { result: typed ? 'completed' : 'added', difference };
+      });
+    },
 
     removeFood: (year, id) => updateExpenses(year, 'food', (data) => {
       data.entries.splice(data.entries.indexOf(find(data.entries, id, 'entryNotFound')), 1);

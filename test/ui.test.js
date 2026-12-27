@@ -123,7 +123,7 @@ test('the interface works from the landing page to the settings', async (t) => {
     await until(() => document.documentElement.dataset.theme === 'dark');
     $('[name="accent"][value="violet"]').click();
     await until(() => document.documentElement.dataset.accent === 'violet');
-    assert.deepEqual((await store.getConfig()).preferences, { language: 'en', theme: 'dark', accent: 'violet' });
+    assert.deepEqual((await store.getConfig()).preferences, { language: 'en', theme: 'dark', accent: 'violet', cards: {} });
   });
 });
 
@@ -481,6 +481,70 @@ test('the end of a year', async (t) => {
   });
 });
 
+test('cards can be moved', async (t) => {
+  const { url, store } = await startApp(t, { years: [dummyYear(YEAR)] });
+  baseUrl = url;
+  const cards = () => [...document.querySelectorAll('#view .card')].map((card) => card.id);
+  const saved = async () => (await store.getConfig()).preferences.cards;
+  const press = (id, key) => $(`#${id} .move`).dispatchEvent(new window.KeyboardEvent('keydown', { key, bubbles: true, cancelable: true }));
+  const choose = (id, text) => {
+    $(`#${id} .move`).click();
+    [...document.querySelectorAll('.menu button')].find((option) => option.textContent === text).click();
+  };
+  const untilSaved = async (page, order) => {
+    for (let attempt = 0; attempt < 100 && (await saved())[page]?.join() !== order?.join(); attempt += 1) await new Promise((resolve) => { setTimeout(resolve, 10); });
+    assert.deepEqual((await saved())[page], order);
+  };
+  await main.start();
+
+  await t.test('cards that are new follow the one they normally follow', async () => {
+    const { orderCards } = await import('../public/js/cards.js');
+    assert.deepEqual(orderCards(['a', 'b', 'c']), ['a', 'b', 'c']);
+    assert.deepEqual(orderCards(['a', 'b', 'c', 'd'], ['d', 'gone', 'b', 'a']), ['d', 'b', 'c', 'a']);
+    assert.deepEqual(orderCards(['new', 'a', 'b'], ['b', 'a']), ['new', 'b', 'a']);
+  });
+
+  await t.test('with the arrow keys, keeping what is typed in a form', async () => {
+    await go('monthly');
+    assert.deepEqual(cards(), ['summary', 'food', 'search', 'car', 'endesa', 'water', 'vodafone', 'condominium']);
+    $('#food-amount').value = '12,50';
+    press('water', 'ArrowUp');
+    press('water', 'ArrowUp');
+    assert.deepEqual(cards(), ['summary', 'food', 'search', 'water', 'car', 'endesa', 'vodafone', 'condominium']);
+    assert.match($('#water .move').getAttribute('aria-label'), /Água, posição 4 de 8/);
+    assert.equal($('#food-amount').value, '12,50');
+    await untilSaved('monthly', cards());
+  });
+
+  await t.test('with the menu, and the order is there on the next visit, for each page', async () => {
+    choose('condominium', 'Mover para o início');
+    assert.equal(cards()[0], 'condominium');
+    assert.equal($('.menu'), null);
+    await untilSaved('monthly', cards());
+    await go('tariffs');
+    assert.equal(cards()[0], 'tariffs-water');
+    await main.start();
+    await go('monthly');
+    assert.equal(cards()[0], 'condominium');
+    $('#show-charts').click();
+    await until(() => $('#chart-summary'));
+    assert.equal(cards()[0], 'chart-summary');
+    $('#show-tables').click();
+    await until(() => $('#summary'));
+  });
+
+  await t.test('and the original order can be restored', async () => {
+    choose('water', 'Repor a ordem original');
+    assert.deepEqual(cards(), ['summary', 'food', 'search', 'car', 'endesa', 'water', 'vodafone', 'condominium']);
+    await untilSaved('monthly', undefined);
+  });
+
+  await t.test('a single card, and the end of the year, have nothing to move', async () => {
+    await go('car');
+    assert.equal($('.move'), null);
+  });
+});
+
 test('the car page', async (t) => {
   const { url, store } = await startApp(t, { today: `${YEAR}-08-26` });
   baseUrl = url;
@@ -518,6 +582,8 @@ test('the car page', async (t) => {
     const [petrol, lpg] = rows('refuels');
     assert.deepEqual([petrol[1], petrol[4], petrol[5]], ['set', '–', '–']);
     assert.deepEqual([lpg[1], lpg[4], lpg[5], lpg[8]], ['jan', '420', '40', 'Carro A']);
+    // On a phone each value has the name of its column.
+    assert.deepEqual([...document.querySelectorAll('#refuels tbody tr:first-child td')].slice(0, 3).map((cell) => cell.dataset.label), ['Mês', 'Combustível', 'KM']);
   });
 
   await t.test('maintenance by type fills the monthly table, with the detail on hover, and the alerts', async () => {

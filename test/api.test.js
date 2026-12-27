@@ -52,6 +52,9 @@ test('invalid changes are refused and nothing is saved', async (t) => {
     ['owners', 'PUT', { line: '__proto__', memberId: null }, 400, 'invalidLine'],
     ['preferences', 'PUT', { theme: 'pink' }, 400, 'invalidPreferences'],
     ['preferences', 'PUT', { other: 1 }, 400, 'invalidPreferences'],
+    ['preferences', 'PUT', { cards: { car: 'alerts' } }, 400, 'invalidPreferences'],
+    ['preferences', 'PUT', { cards: { car: ['alerts', 'alerts'] } }, 400, 'invalidPreferences'],
+    ['preferences', 'PUT', { cards: { '__proto__x': [] } }, 400, 'invalidPreferences'],
   ];
   for (const [route, method, body, status, error] of cases) {
     const response = await send(`${url}/api/${route}`, method, body);

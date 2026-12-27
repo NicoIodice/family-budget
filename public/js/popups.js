@@ -37,15 +37,20 @@ function showTip(target, text) {
 export function installPopups() {
   if (document.documentElement.dataset.popups) return;
   document.documentElement.dataset.popups = 'ready';
-  const showFor = ({ target }) => {
+  const showFor = ({ target, pointerType }) => {
+    if (pointerType === 'touch') return; // a finger does not hover: it shows the hint with a tap
     const owner = target.closest?.('[data-tip]');
     if (owner) showTip(owner, owner.dataset.tip);
     else if (tip?.target.dataset.tip) hideTip();
   };
   document.addEventListener('pointerover', showFor);
+  document.addEventListener('click', ({ target }) => {
+    const owner = target.closest?.('[data-tip]');
+    if (owner && !owner.closest('button, a, input, select')) showTip(owner, owner.dataset.tip);
+  });
   document.addEventListener('focusin', ({ target }) => { if (target.matches('[data-tip]:focus-visible')) showTip(target, target.dataset.tip); });
   for (const event of ['focusout', 'pointerdown', 'input']) document.addEventListener(event, hideTip);
-  document.addEventListener('scroll', hideTip, true);
+  document.addEventListener('scroll', () => { hideTip(); closeMenu(); }, true);
   document.addEventListener('keydown', ({ key }) => { if (key === 'Escape') hideTip(); });
   document.addEventListener('invalid', (event) => {
     event.preventDefault();
@@ -54,6 +59,42 @@ export function installPopups() {
     target.focus();
     showTip(target, t(target.validity.valueMissing ? 'fillIn' : 'invalidValue'));
   }, true);
+}
+
+let menu = null; // the open menu: { root, anchor }
+let menuClosed = { anchor: null, at: 0 };
+
+function closeMenu() {
+  if (!menu) return;
+  menuClosed = { anchor: menu.anchor, at: Date.now() };
+  menu.root.remove();
+  menu.anchor.setAttribute('aria-expanded', 'false');
+  menu = null;
+}
+
+/** A list of actions next to a button: [{ text, action, disabled }]. */
+export function openMenu(anchor, items) {
+  hideTip();
+  // The click that closes the menu by being outside of it must not open it again.
+  if (menu?.anchor === anchor || (menuClosed.anchor === anchor && Date.now() - menuClosed.at < 200)) return closeMenu();
+  closeMenu();
+  const root = h('div', {
+    class: 'menu', role: 'menu', popover: 'auto',
+    onkeydown: (event) => {
+      const step = { ArrowUp: -1, ArrowDown: 1 }[event.key];
+      if (!step) return;
+      event.preventDefault();
+      const options = [...root.querySelectorAll('button:not(:disabled)')];
+      options.at((options.indexOf(document.activeElement) + step) % options.length).focus();
+    },
+  }, items.map(({ text, action, disabled }) => h('button', { type: 'button', role: 'menuitem', disabled, onclick: () => { closeMenu(); action(); } }, text)));
+  anchor.after(root);
+  anchor.setAttribute('aria-expanded', 'true');
+  menu = { root, anchor };
+  root.addEventListener('toggle', ({ newState }) => { if (newState === 'closed' && menu?.root === root) closeMenu(); });
+  root.showPopover?.();
+  place(root, anchor, 'below');
+  root.querySelector('button:not(:disabled)')?.focus();
 }
 
 const pad = (number) => String(number).padStart(2, '0');

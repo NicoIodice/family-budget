@@ -6,7 +6,7 @@ import {
 import { h } from '../dom.js';
 import { formatCount, formatMoney, formatMonth, formatNumber, formatPrice, formatShortDate, monthName, t } from '../i18n.js';
 import { dateInput } from '../popups.js';
-import { button, field, itemForm, markSent } from './forms.js';
+import { asList, button, field, itemForm, markSent } from './forms.js';
 
 const optional = (key) => `${t(key)} (${t('optional')})`;
 const fuelName = (fuel) => t(`fuels.${fuel}`);
@@ -130,13 +130,13 @@ function refuelsCard(car, cars, data, year, { change, selectExpenseYear }) {
     h('h2', {}, t('refuels')),
     h('p', { class: 'muted' }, t('refuelsHint')),
     form,
-    shown.length > 0 && table(t('refuels'),
+    shown.length > 0 && asList(table(t('refuels'),
       head('date', 'month', 'fuel', 'odometer', 'distance', 'litres', 'pricePerLitre', 'cost', 'car'),
       h('tbody', {}, shown.map((entry) => h('tr', {},
         h('th', { scope: 'row' }, h('button', { type: 'button', class: 'link', 'data-tip': t('edit'), onclick: () => show(entry) }, formatShortDate(entry.date))),
         h('td', {}, monthName(Number(entry.month.slice(5)) - 1)), h('td', {}, fuelName(entry.fuel)), h('td', {}, formatCount(entry.km)),
         h('td', { class: entry.distance < 0 && 'negative' }, formatCount(entry.distance)),
-        h('td', {}, formatCount(entry.litres)), h('td', {}, formatPrice(entry.price)), h('td', {}, formatNumber(entry.amount)), h('td', {}, car.name))))),
+        h('td', {}, formatCount(entry.litres)), h('td', {}, formatPrice(entry.price)), h('td', {}, formatNumber(entry.amount)), h('td', {}, car.name)))))),
     shown.length > 0
       ? h('ul', { class: 'upcoming' }, fuelSummary(shown).map(({ fuel, count, litres, amount, price }) => h('li', {}, h('strong', {}, `${fuelName(fuel)}: `),
         t('fuelSummary', { count, litres: formatCount(litres), price: formatPrice(price), amount: formatMoney(amount) }))))
@@ -177,7 +177,7 @@ function maintenanceCard(car, cars, data, year, { change, selectExpenseYear }) {
     h('h2', {}, t('maintenance')),
     h('p', { class: 'muted' }, t('maintenanceHint')),
     form,
-    shown.length === 0 ? h('p', { class: 'muted found' }, t('noMaintenance', { year })) : table(t('maintenance'),
+    shown.length === 0 ? h('p', { class: 'muted found' }, t('noMaintenance', { year })) : asList(table(t('maintenance'),
       head('date', 'month', 'costType', 'title', 'odometer', 'cost', 'car'),
       h('tbody', {}, shown.map((entry) => h('tr', {},
         h('th', { scope: 'row' }, h('button', { type: 'button', class: 'link', 'data-tip': t('edit'), onclick: () => show(entry) }, formatShortDate(entry.date))),
@@ -185,7 +185,7 @@ function maintenanceCard(car, cars, data, year, { change, selectExpenseYear }) {
         h('td', { class: 'text' }, entry.title || '–',
           entry.notes && h('div', { class: 'muted' }, entry.notes),
           entry.parts.length > 0 && h('div', { class: 'muted' }, `${t('partsChanged')}: ${entry.parts.map((part) => t(`parts.${part}`)).join(', ')}`)),
-        h('td', {}, formatCount(entry.km)), h('td', {}, formatNumber(entry.amount)), h('td', {}, car.name))))),
+        h('td', {}, formatCount(entry.km)), h('td', {}, formatNumber(entry.amount)), h('td', {}, car.name)))))),
     laterNote(data.maintenance, year, selectExpenseYear));
 }
 
@@ -201,13 +201,13 @@ function alertsCard(car, data, { change }) {
   return h('section', { class: 'card', id: 'alerts' },
     h('h2', {}, t('alerts')),
     h('p', { class: 'muted' }, t('alertsHint')),
-    table(t('alerts'), head('part', 'lastChange', 'atKm', 'kmSince', 'changeAfter', 'state'),
+    asList(table(t('alerts'), head('part', 'lastChange', 'atKm', 'kmSince', 'changeAfter', 'state'),
       h('tbody', {}, partAlerts(car, data).map((alert) => h('tr', { 'data-part': alert.part },
         h('th', { scope: 'row' }, t(`parts.${alert.part}`)),
         h('td', {}, alert.last ? formatShortDate(alert.last.date) : '–'),
         h('td', {}, formatCount(alert.last?.km ?? null)), h('td', {}, formatCount(alert.used)),
         h('td', {}, limitInput(alert)),
-        h('td', {}, alert.status ? h('span', { class: `status ${alert.status}` }, t(`partStates.${alert.status}`)) : h('span', { class: 'muted' }, t('partStates.none'))))))));
+        h('td', {}, alert.status ? h('span', { class: `status ${alert.status}` }, t(`partStates.${alert.status}`)) : h('span', { class: 'muted' }, t('partStates.none')))))))));
 }
 
 export async function carView(context) {

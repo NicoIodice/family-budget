@@ -1,5 +1,6 @@
 import { api } from './api.js';
 import { defaultYear, yearEnd } from './budget.js';
+import { movableCards } from './cards.js';
 import { h } from './dom.js';
 import { errorText, setLanguage, t } from './i18n.js';
 import { installPopups } from './popups.js';
@@ -28,6 +29,7 @@ const NOT_IN_MENU = ['settings', 'closing'];
 const state = { config: null, years: [], year: null, expenseYears: [], expenseYear: null, compareYear: null, expensesAs: 'tables', carId: null, today: null, noticeHidden: false };
 let section = null; // the part of the next page to scroll to
 let renderCount = 0;
+let shownPage = null;
 
 /** The date of this computer, unless the server was started with another one. */
 const currentDate = () => (state.today ? new Date(`${state.today}T12:00:00`) : new Date());
@@ -104,8 +106,27 @@ function header(page) {
   ];
 }
 
+/** The parts of the page that scroll sideways, each with a name that stays the same when the page is drawn again. */
+const sideways = () => [...document.querySelectorAll('#view .table-scroll, #view .chart-scroll')]
+  .map((region) => [`${region.closest('[id]').id} ${region.getAttribute('aria-label')}`, region]);
+
+/** Keeps tables where the user left them. On a new page, shows the month being managed. */
+function scrollSideways(positions) {
+  for (const [name, region] of sideways()) {
+    const month = region.querySelector('.now');
+    if (positions.has(name)) region.scrollLeft = positions.get(name);
+    else if (month) region.scrollLeft = month.getBoundingClientRect().right - region.getBoundingClientRect().right + 8;
+  }
+}
+
 /** Replaces the page, keeping the cursor and any text typed while the change was being saved. */
-function replaceView(content) {
+function replaceView(content, samePage) {
+  const positions = new Map(samePage ? sideways().map(([name, region]) => [name, region.scrollLeft]) : []);
+  drawView(content);
+  scrollSideways(positions);
+}
+
+function drawView(content) {
   const before = document.activeElement;
   const typed = before?.id && before.value !== before.defaultValue ? before.value : undefined;
   document.getElementById('view').replaceChildren(content);
@@ -136,6 +157,15 @@ async function closeYear(year) {
   else await showExpenses({ expenseYear: year + 1, compareYear: null }).then(scrollToSection);
 }
 
+/** Keeps the order of the cards. The page is not drawn again, so what is typed in a form stays there. */
+async function saveOrder(layout, ids) {
+  try {
+    state.config.preferences = await api.savePreferences({ cards: { [layout]: ids } });
+  } catch (error) {
+    showError(error);
+  }
+}
+
 /** Draws the current page. Returns false when another page was asked for in the meantime. */
 export async function render() {
   renderCount += 1;
@@ -162,7 +192,14 @@ export async function render() {
   document.title = `${t(`tabs.${page}`)} · ${t('appName')}`;
   document.getElementById('header').replaceChildren(...header(page));
   document.getElementById('notice').replaceChildren(...(notice ? [notice] : []));
-  replaceView(content);
+  const current = document.querySelector('nav [aria-current]');
+  if (current) current.parentElement.scrollLeft = current.offsetLeft - (current.parentElement.clientWidth - current.offsetWidth) / 2;
+  if (page !== 'closing') {
+    const layout = page === 'monthly' && state.expensesAs === 'charts' ? 'charts' : page;
+    movableCards(content, state.config.preferences.cards[layout], (ids) => saveOrder(layout, ids));
+  }
+  replaceView(content, page === shownPage);
+  shownPage = page;
   return true;
 }
 

@@ -15,8 +15,8 @@ export async function homeView({ state, now }) {
       summary && h('dl', { class: 'stats' }, ['revenues', 'expenses', 'available'].map((key) => h('div', {},
         h('dt', {}, `${t(key)} · ${state.year}`),
         h('dd', {}, formatMoney(sum(summary[key]))))))),
-    h('div', { class: 'tiles' }, CARDS.map((page) => h('a', { class: 'card tile', href: `#/${page}` },
-      h('h2', {}, t(`tabs.${page}`)),
+    h('div', { class: 'tiles' }, CARDS.map((page) => h('section', { class: 'card tile', id: `tile-${page}` },
+      h('h2', {}, h('a', { href: `#/${page}` }, t(`tabs.${page}`))),
       h('p', { class: 'muted' }, t(`about.${page}`)),
       !READY.includes(page) && h('span', { class: 'badge' }, t('soon'))))));
 }

@@ -302,7 +302,12 @@ export function createStore(storage) {
       return config.owners;
     }),
 
-    updatePreferences: (input) => updateConfig((config) =>
-      Object.assign(config.preferences, validatePreferences(input))),
+    /** Only what is given changes. A page without an order goes back to the normal one. */
+    updatePreferences: (input) => updateConfig(({ preferences }) => {
+      const { cards, ...others } = validatePreferences(input);
+      Object.assign(preferences, others);
+      preferences.cards = Object.fromEntries(Object.entries({ ...preferences.cards, ...cards }).filter(([, order]) => order.length > 0));
+      return preferences;
+    }),
   };
 }

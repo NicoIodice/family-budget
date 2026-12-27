@@ -7,7 +7,7 @@ export const DEFAULT_CONFIG = Object.freeze({
   members: [],
   owners: {},
   closedYears: [],
-  preferences: { language: 'pt-PT', theme: 'system', accent: 'teal' },
+  preferences: { language: 'pt-PT', theme: 'system', accent: 'teal', cards: {} },
 });
 
 const PREFERENCE_VALUES = {
@@ -36,9 +36,15 @@ export function validateMember(input, others = []) {
   return { name };
 }
 
+/** The order of the cards of each page: { page: [card, ...] }. */
+const isCardOrder = (value) => isObject(value) && Object.entries(value).every(([page, cards]) =>
+  /^[a-z]{1,20}$/.test(page) && Array.isArray(cards) && cards.length <= 60 && new Set(cards).size === cards.length &&
+  cards.every((card) => typeof card === 'string' && /^[\w-]{1,60}$/.test(card)));
+
 export function validatePreferences(input) {
   if (!isObject(input)) throw new ValidationError('invalidPreferences');
   for (const [key, value] of Object.entries(input)) {
+    if (key === 'cards' && isCardOrder(value)) continue;
     if (!Object.hasOwn(PREFERENCE_VALUES, key) || !PREFERENCE_VALUES[key].includes(value)) {
       throw new ValidationError('invalidPreferences');
     }

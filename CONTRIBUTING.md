@@ -41,6 +41,8 @@ A bug fix starts with a test that fails. Layout and colours are not covered by t
 - Create elements with `h()` from `public/js/dom.js`. Never use `innerHTML`.
 - Every visible text goes in `public/js/i18n.js`, in PT-PT and EN.
 - Hints use `data-tip` instead of `title`, and dates use `dateInput()` from `public/js/popups.js`, so that every popup has the style of the application.
+- Every page works on a phone, from 320 pixels wide. Lists of entries use `asList()` from `public/js/views/forms.js`.
+- Cards need an `id`: `public/js/cards.js` uses it to keep the order chosen by the user.
 - Colours come from the variables at the top of `public/css/app.css`.
 - Empty (`null`) and zero are different: an empty month is left out of averages.
 - When the format of saved files changes, increase `schemaVersion` and convert existing files.
@@ -49,4 +51,4 @@ A bug fix starts with a test that fails. Layout and colours are not covered by t
 
 1. Create the view in `public/js/views/`.
 2. Register it in `PAGES` in `public/js/main.js`, replacing `placeholderView`, and add it to `READY` in `public/js/views/home.js`.
-3. Add its texts and tests.
+3. Add its texts and tests, and look at it with a narrow window.

@@ -37,7 +37,7 @@ function budgetTable(title, data, currentMonth) {
 function memberCard(member, data, state, currentMonth) {
   const own = forMember(data, state.config.owners, member.id);
   const hasLines = own.revenues.length + own.expenses.length > 0;
-  return h('section', { class: 'card', 'data-member': member.id },
+  return h('section', { class: 'card', id: `member-${member.id}`, 'data-member': member.id },
     h('h2', {}, member.name),
     h('p', { class: 'muted' }, t(hasLines ? 'memberHint' : 'noLines', { name: member.name, year: state.year }),
       ' ', h('a', { href: '#/settings' }, t('assignLink'))),
@@ -58,7 +58,7 @@ export async function overviewView({ state, now, selectYear }) {
       h('label', { class: 'field' }, t('year'),
         h('select', { id: 'year', onchange: (event) => selectYear(Number(event.target.value)) },
           state.years.toReversed().map((year) => h('option', { value: year, selected: year === state.year }, year))))),
-    h('section', { class: 'card' },
+    h('section', { class: 'card', id: 'trend' },
       h('h2', {}, t('trend')),
       h('p', { class: 'muted' }, t('availableHint')),
       trendChart(summarise(data).available, currentMonth)),

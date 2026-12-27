@@ -3,7 +3,7 @@ import { api } from '../api.js';
 import { MONTHS, UNITS, itemTotals, parseAmount, searchItems, sum } from '../budget.js';
 import { h } from '../dom.js';
 import { errorText, formatCount, formatMoney, formatNumber, formatShortDate, monthName, t } from '../i18n.js';
-import { button, field, itemForm } from './forms.js';
+import { asList, button, field, itemForm } from './forms.js';
 
 const about = (entry) => [entry.date && formatShortDate(entry.date), entry.description].filter(Boolean).join(' · ');
 const quantity = (item) => (item.quantity === null ? '–' : `${formatCount(item.quantity)} ${t(`itemUnits.${item.unit}`)}`);
@@ -55,7 +55,7 @@ export function openReceipt(year, purchase, { change }, editPurchase) {
           button('editPurchase', () => { close(); editPurchase(entry); }),
           button('close', close))),
       h('p', { class: 'muted' }, [about(entry), formatMoney(entry.amount)].filter(Boolean).join(' · ')),
-      items.length > 0 && h('div', { class: 'table-scroll', tabindex: '0', role: 'region', 'aria-label': t('receipt') },
+      items.length > 0 && asList(h('div', { class: 'table-scroll', tabindex: '0', role: 'region', 'aria-label': t('receipt') },
         h('table', {},
           h('thead', {}, h('tr', {}, ['product', 'quantity', 'unitPrice', 'amount'].map((key) => h('th', { scope: 'col' }, t(key))))),
           h('tbody', {},
@@ -63,7 +63,7 @@ export function openReceipt(year, purchase, { change }, editPurchase) {
               h('th', { scope: 'row' }, h('button', { type: 'button', class: 'link', 'data-tip': t('edit'), onclick: () => show(item) }, item.name)),
               h('td', {}, quantity(item)), h('td', {}, formatNumber(unitPrice(item))),
               h('td', { class: item.amount < 0 && 'negative' }, formatNumber(item.amount)))),
-            h('tr', { class: 'result' }, h('th', { scope: 'row' }, t('allExpenses')), h('td', { colspan: 2 }), h('td', {}, formatNumber(total)))))),
+            h('tr', { class: 'result' }, h('th', { scope: 'row' }, t('allExpenses')), h('td', { colspan: 2 }), h('td', {}, formatNumber(total))))))),
       items.length > 0 && difference !== 0 && h('p', { class: 'status warning' }, t('receiptDifference', { amount: formatMoney(difference) })),
       h('p', { class: 'problem negative', role: 'alert' }),
       form));
@@ -96,14 +96,14 @@ export function searchCard(context, editPurchase) {
       h('p', { class: 'found' }, h('strong', {}, formatMoney(amount)), ' · ',
         t('foundIn', { items: formatCount(found.length), purchases: formatCount(purchases) }),
         Object.entries(quantities).map(([unit, value]) => ` · ${formatCount(value)} ${t(`itemUnits.${unit}`)}`)),
-      h('div', { class: 'table-scroll', tabindex: '0', role: 'region', 'aria-label': t('searchReceipts') },
+      asList(h('div', { class: 'table-scroll', tabindex: '0', role: 'region', 'aria-label': t('searchReceipts') },
         h('table', {},
           h('thead', {}, h('tr', {}, ['product', 'purchaseDate', 'description', 'quantity', 'unitPrice', 'amount'].map((key) => h('th', { scope: 'col' }, t(key))))),
           h('tbody', {}, found.slice(0, SHOWN).map(({ receipt, item }) => h('tr', {},
             h('th', { scope: 'row' }, h('button', { type: 'button', class: 'link', 'data-tip': t('seeReceipt'), onclick: () => open(receipt) }, item.name)),
             h('td', {}, receipt.date ? formatShortDate(receipt.date) : `${monthName(receipt.month)} ${receipt.year}`),
             h('td', {}, receipt.description || '–'),
-            h('td', {}, quantity(item)), h('td', {}, formatNumber(unitPrice(item))), h('td', {}, formatNumber(item.amount))))))),
+            h('td', {}, quantity(item)), h('td', {}, formatNumber(unitPrice(item))), h('td', {}, formatNumber(item.amount)))))))),
       found.length > SHOWN && h('p', { class: 'muted' }, t('onlyFirst', { shown: SHOWN }))));
   }
 

@@ -3,7 +3,7 @@ import { execFile, execFileSync } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { parseEnv, promisify } from 'node:util';
-import { findPersonal, personalValues } from './personal.js';
+import { addedByPatch, findPersonal, personalValues } from './personal.js';
 
 const git = (...args) => execFileSync('git', args, { encoding: 'utf8', maxBuffer: 2 ** 29, stdio: ['ignore', 'pipe', 'ignore'] });
 const files = git('ls-files', '-z', '--cached', '--others', '--exclude-standard')
@@ -44,9 +44,10 @@ if (!folders.length) {
   if (published) {
     // What a commit adds is published with the branch, even when a later commit removes it.
     for (const commit of git('rev-list', '--no-merges', `${published}..HEAD`).split('\n').filter(Boolean)) {
-      const added = git('show', '--format=%B', '--unified=0', commit, '--', '.', ':!package-lock.json').split('\n').filter((line) => !line.startsWith('-')).join('\n');
-      const message = git('show', '--no-patch', '--format=%B', commit);
-      texts.push({ place: `commit ${commit.slice(0, 7)}`, text: `${message}\n${added}` });
+      const name = `commit ${commit.slice(0, 7)}`;
+      texts.push({ place: `${name}, message`, text: git('show', '--no-patch', '--format=%B', commit) });
+      const patch = git('show', '--format=', '--unified=0', '--no-ext-diff', '--no-color', '--src-prefix=a/', '--dst-prefix=b/', commit, '--', '.', ':!package-lock.json');
+      texts.push(...addedByPatch(patch).map(({ place, text }) => ({ place: `${name}, ${place}`, text })));
     }
   }
   const known = published ? git('grep', '-I', '-h', '-e', '', published, '--', '.', ':!package-lock.json') : '';

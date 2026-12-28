@@ -66,6 +66,22 @@ function finder(values) {
 }
 
 /**
+ * What a patch adds to each file: [{ place, text }]. Each line keeps its number in the file. What git writes around
+ * them, such as "@@ -1 +1 @@", is left out, because its numbers look like amounts.
+ */
+export function addedByPatch(patch) {
+  const files = [];
+  let next = null; // the number of the next line, inside a part of the patch
+  for (const line of patch.split('\n')) {
+    if (line.startsWith('diff --git ')) next = null;
+    else if (next === null && line.startsWith('+++ ')) files.push({ place: line.slice(4).replace(/^b\//, ''), lines: [] });
+    else if (line.startsWith('@@ ')) next = Number(/ \+(\d+)/.exec(line)[1]);
+    else if (next !== null && line.startsWith('+')) { files.at(-1).lines[next - 1] = line.slice(1); next += 1; }
+  }
+  return files.map(({ place, lines }) => ({ place, text: lines.join('\n') }));
+}
+
+/**
  * Looks for the values in texts: [{ place, text }]. What "known" already has, the code that is published, is left out,
  * because the words of the application are also in the data. Returns [{ place, line, source, identifies }].
  */

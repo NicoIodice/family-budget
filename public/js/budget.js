@@ -40,7 +40,182 @@ export function forMember(data, owners, memberId) {
 }
 
 /** The current year if it has data, otherwise the closest earlier one, otherwise the first. */
-export function defaultYear(years, currentYear) {
-  if (!years.length) return null;
-  return years.filter((year) => year <= currentYear).at(-1) ?? years[0];
+/** The years that can be chosen, from the newest: those with data, the current one, and the one being shown. */
+export const yearsToChoose = ({ years, expenseYears, year }, now) =>
+  [...new Set([...years, ...expenseYears, now.getFullYear(), year])].sort((a, b) => b - a);
+
+const FIRST_DAY = 25; // from this day on, the family is already managing the next month
+
+/** The budget month ("2031-01") of a date ("2030-12-25"). */
+export function budgetMonth(date) {
+  const [year, month, day] = date.split('-').map(Number);
+  const index = year * 12 + month - 1 + (day >= FIRST_DAY ? 1 : 0);
+  return `${Math.floor(index / 12)}-${String((index % 12) + 1).padStart(2, '0')}`;
+}
+
+/** How many months of a year have started, counting the one being managed now. */
+export function monthsSoFar(year, now) {
+  const text = [now.getFullYear(), now.getMonth() + 1, now.getDate()].map((part) => String(part).padStart(2, '0')).join('-');
+  const [managedYear, month] = budgetMonth(text).split('-').map(Number);
+  if (year === managedYear) return month;
+  return year < managedYear ? 12 : 0;
+}
+
+/** The month (0 to 11) of a year that is being managed now, or null when it belongs to another year. */
+export function managedMonth(year, now) {
+  const months = monthsSoFar(year, now);
+  return months > 0 && monthsSoFar(year + 1, now) === 0 ? months - 1 : null;
+}
+
+/** Value per month of one expense table; a month without values stays empty. */
+export function expenseTotals({ entries, months }) {
+  if (months) return months.map((month) => month.amount);
+  return MONTHS.map((_, month) => {
+    const amounts = entries.filter((entry) => entry.month === month).map((entry) => entry.amount);
+    return amounts.length ? sum(amounts) : null;
+  });
+}
+
+/** Units of the lines of a receipt. */
+export const UNITS = ['un', 'kg', 'l'];
+
+const plain = (text) => text.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
+
+/**
+ * Finds the receipt lines that contain every word, ignoring accents and capitals. year, month (1 to 12) and day
+ * are optional and look at the date of the purchase, or at its budget month when it has no date.
+ */
+export function searchItems(receipts, { text = '', year = null, month = null, day = null }) {
+  const words = plain(text).split(/\s+/).filter(Boolean);
+  const dateOf = (receipt) => receipt.date ?? `${receipt.year}-${String(receipt.month + 1).padStart(2, '0')}`;
+  return receipts
+    .filter((receipt) => {
+      const parts = dateOf(receipt).split('-').map(Number);
+      return [year, month, day].every((wanted, index) => wanted === null || wanted === parts[index]);
+    })
+    .toSorted((a, b) => dateOf(b).localeCompare(dateOf(a)))
+    .flatMap((receipt) => receipt.items
+      .filter((item) => words.every((word) => plain(item.name).includes(word)))
+      .map((item) => ({ receipt, item })));
+}
+
+/** What the lines found add up to. Quantities are added per unit. */
+export function itemTotals(found) {
+  const quantities = {};
+  for (const { item } of found) {
+    if (item.quantity !== null) quantities[item.unit] = (quantities[item.unit] ?? 0) + item.quantity;
+  }
+  return { amount: sum(found.map(({ item }) => item.amount)), quantities, purchases: new Set(found.map(({ receipt }) => receipt.id)).size };
+}
+
+const TOLERANCE = 0.05;
+
+/** The same or less is good, up to 5% more is a warning, and above that is bad. */
+export function compareAmounts(current, previous) {
+  let status = 'bad';
+  if (current <= previous) status = 'good';
+  else if (current <= previous * (1 + TOLERANCE) + 1e-9) status = 'warning';
+  return { status, change: previous > 0 ? (current - previous) / previous : null };
+}
+
+/**
+ * Compares the monthly average with the year before. Only months filled in both years count, so an
+ * unfinished year is compared fairly.
+ */
+export function compareAverages(values, previousValues) {
+  const both = MONTHS.map((_, month) => month).filter((month) => values[month] !== null && previousValues[month] !== null);
+  if (!both.length) return null;
+  const current = average(both.map((month) => values[month]));
+  const previous = average(both.map((month) => previousValues[month]));
+  return { ...compareAmounts(current, previous), previous, months: both.length };
+}
+
+/** Reads what a person types: "12,50", "1.234,50" or a sum such as "10,20 + 5,30". Empty gives null. */
+export function parseAmount(text) {
+  if (!text.trim()) return null;
+  return sum(text.split('+').map((part) => {
+    const term = part.replace(/[\s€]/g, '');
+    if (/^-?\d{1,3}(\.\d{3})+(,\d{1,2})?$/.test(term)) return Number(term.replaceAll('.', '').replace(',', '.'));
+    if (/^-?\d{1,3}(,\d{3})+\.\d{1,2}$/.test(term)) return Number(term.replaceAll(',', ''));
+    if (/^-?\d+([.,]\d{1,2})?$/.test(term)) return Number(term.replace(',', '.'));
+    throw new Error('invalidAmount');
+  }));
+}
+
+/**
+ * The kinds of bill with a meter that is read by the family. "delay" is the usual number of months between a reading
+ * and the month its bill counts for; each reading keeps its own month, so exceptions are possible. Energy readings
+ * counted for the next month until November 2026, when the company started to bill them in the same month.
+ */
+const ENERGY = { delay: 1, newDelay: { from: '2026-11-01', delay: 0 } };
+const ELECTRICITY = ['offPeak', 'peak', 'mid'];
+export const METERS = {
+  energy: { ...ENERGY, fields: [...ELECTRICITY, 'gas'], optional: ['gas'], uses: { electricity: ELECTRICITY, gas: ['gas'] } },
+  electricity: { ...ENERGY, fields: ELECTRICITY, optional: [], uses: { electricity: ELECTRICITY } },
+  gas: { ...ENERGY, fields: ['gas'], optional: [], uses: { gas: ['gas'] } },
+  water: { delay: 2, fields: ['water'], optional: [], uses: { water: ['water'] } },
+};
+
+/** The month ("2031-01") that a reading taken on a date ("2030-11-20") normally counts for. */
+export function billMonth(meter, date) {
+  const [year, month] = date.split('-').map(Number);
+  const { delay, newDelay } = METERS[meter];
+  const index = year * 12 + (month - 1) + (newDelay && date >= newDelay.from ? newDelay.delay : delay);
+  return `${Math.floor(index / 12)}-${String((index % 12) + 1).padStart(2, '0')}`;
+}
+
+const NOTICE_DAYS = 15;
+
+/**
+ * The year whose end needs attention, or null. A year can be closed after it ends. Only the first half of the next
+ * year asks for it, so that old years added later do not. In its last 15 days the year can only be checked.
+ */
+export function yearEnd({ years, expenseYears, config }, now) {
+  const year = now.getFullYear();
+  const hasData = (item) => years.includes(item) || expenseYears.includes(item);
+  if (now.getMonth() < 6 && hasData(year - 1) && !config.closedYears.includes(year - 1)) return { year: year - 1, canClose: true };
+  if (now.getMonth() === 11 && now.getDate() > 31 - NOTICE_DAYS && hasData(year)) return { year, canClose: false };
+  return null;
+}
+
+/** How many months of a year should be filled in: those before the month being managed, so December counts from the 25th. */
+export const monthsToCheck = (year, now) => (managedMonth(year, now) ?? monthsSoFar(year, now));
+
+/**
+ * What is missing in the first months of a year, for food and for each bill (see billSlots() in household.js):
+ * amounts, readings (only after the first one ever taken) and bills still to be paid. A bill is only missing in the
+ * months with a contract. A zero is a value, so it is not missing.
+ */
+export function missingData(data, slots, monthCount) {
+  const months = MONTHS.map((_, month) => month).slice(0, monthCount);
+  const collect = (tables, isMissing) => tables
+    .map((table) => ({ table: table.key, months: months.filter((month) => isMissing(table, month)) }))
+    .filter((row) => row.months.length > 0);
+  const food = { key: 'food', active: Array(12).fill(true) };
+  const totals = Object.fromEntries([food, ...slots].map(({ key }) => [key, expenseTotals(key === 'food' ? data.food : data.bills[key] ?? { months: Array(12).fill({ amount: null }) })]));
+  const keyOf = (month) => `${data.year}-${String(month + 1).padStart(2, '0')}`;
+  return {
+    amounts: collect([food, ...slots], ({ key, active }, month) => active[month] && totals[key][month] === null),
+    readings: collect(slots.filter(({ kind }) => Object.hasOwn(METERS, kind)), ({ key, active }, month) => {
+      const taken = (data.readings[key] ?? []).map((reading) => reading.billMonth);
+      return active[month] && taken.some((other) => other < keyOf(month)) && !taken.includes(keyOf(month));
+    }),
+    unpaid: collect(slots, ({ key }, month) => totals[key][month] > 0 && !data.bills[key].months[month].paid),
+  };
+}
+
+/** Adds the consumption since the previous reading. It is empty when one of the two values is missing. */
+export function withConsumption(meter, readings) {
+  const total = (reading, fields) => {
+    const values = fields.map((field) => reading?.values[field] ?? null);
+    return values.includes(null) ? null : sum(values);
+  };
+  const sorted = readings.toSorted((a, b) => a.billMonth.localeCompare(b.billMonth));
+  return sorted.map((reading, index) => ({
+    ...reading,
+    consumption: Object.fromEntries(Object.entries(METERS[meter].uses).map(([use, fields]) => {
+      const [now, before] = [total(reading, fields), total(sorted[index - 1], fields)];
+      return [use, now === null || before === null ? null : cents(now - before)];
+    })),
+  }));
 }

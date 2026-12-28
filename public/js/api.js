@@ -1,3 +1,12 @@
+let undoId = null; // what undoes the last change
+
+/** The id that undoes the change just made, or null. It is given only once. */
+export function takeUndo() {
+  const id = undoId;
+  undoId = null;
+  return id;
+}
+
 async function request(method, url, body) {
   let response;
   try {
@@ -11,6 +20,7 @@ async function request(method, url, body) {
   }
   const result = await response.json();
   if (!response.ok) throw new Error(result.error);
+  if (method !== 'GET') undoId = response.headers.get('X-Undo');
   return result;
 }
 
@@ -18,6 +28,32 @@ async function request(method, url, body) {
 export const api = {
   state: () => request('GET', '/api/state'),
   year: (year) => request('GET', `/api/years/${year}`),
+  closing: (year) => request('GET', `/api/years/${year}/closing`),
+  closeYear: (year) => request('POST', `/api/years/${year}/close`, {}),
+  reopenYear: (year) => request('POST', `/api/years/${year}/reopen`, {}),
+  undo: (id) => request('POST', `/api/undo/${id}`, {}),
+  expenses: (year) => request('GET', `/api/expenses/${year}`),
+  addFood: (year, entry) => request('POST', `/api/expenses/${year}/food`, entry),
+  updateFood: (year, id, entry) => request('PUT', `/api/expenses/${year}/food/${id}`, entry),
+  removeFood: (year, id) => request('DELETE', `/api/expenses/${year}/food/${id}`),
+  saveReceipt: (year, id, items) => request('PUT', `/api/expenses/${year}/food/${id}/items`, { items }),
+  receipts: () => request('GET', '/api/receipts'),
+  updateBill: (year, kind, houseId, month, bill) => request('PUT', `/api/expenses/${year}/bills/${kind}/${houseId}/${month + 1}`, bill),
+  addReading: (meter, reading) => request('POST', `/api/readings/${meter}`, reading),
+  updateReading: (meter, id, reading) => request('PUT', `/api/readings/${meter}/${id}`, reading),
+  removeReading: (meter, id) => request('DELETE', `/api/readings/${meter}/${id}`),
+  catalog: () => request('GET', '/api/catalog'),
+  addToHousehold: (list, item) => request('POST', `/api/household/${list}`, item),
+  updateInHousehold: (list, id, item) => request('PUT', `/api/household/${list}/${id}`, item),
+  removeFromHousehold: (list, id) => request('DELETE', `/api/household/${list}/${id}`),
+  car: () => request('GET', '/api/car'),
+  addCar: (kind, item) => request('POST', `/api/car/${kind}`, item),
+  updateCar: (kind, id, item) => request('PUT', `/api/car/${kind}/${id}`, item),
+  removeCar: (kind, id) => request('DELETE', `/api/car/${kind}/${id}`),
+  tariffs: () => request('GET', '/api/tariffs'),
+  addTariff: (supply, tariff) => request('POST', `/api/tariffs/${supply}`, tariff),
+  updateTariff: (supply, id, tariff) => request('PUT', `/api/tariffs/${supply}/${id}`, tariff),
+  removeTariff: (supply, id) => request('DELETE', `/api/tariffs/${supply}/${id}`),
   addMember: (name) => request('POST', '/api/members', { name }),
   updateMember: (id, name) => request('PUT', `/api/members/${id}`, { name }),
   removeMember: (id) => request('DELETE', `/api/members/${id}`),

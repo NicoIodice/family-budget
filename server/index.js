@@ -2,7 +2,7 @@
 import { spawn } from 'node:child_process';
 import { createApp } from './app.js';
 import { loadSettings } from './config.js';
-import { createStore } from './store.js';
+import { openStore } from './open-store.js';
 
 const { dataDir, port } = loadSettings();
 const url = `http://localhost:${port}`;
@@ -28,13 +28,13 @@ async function isAlreadyRunning() {
   }
 }
 
-const server = createApp(createStore(dataDir));
-server.on('error', async (error) => {
-  if (error.code === 'EADDRINUSE' && await isAlreadyRunning()) {
-    console.log(`Family Budget is already running: ${url}`);
-    openBrowser();
-    return;
-  }
+if (await isAlreadyRunning()) {
+  console.log(`Family Budget is already running: ${url}`);
+  openBrowser();
+  process.exit();
+}
+const server = createApp(await openStore(dataDir));
+server.on('error', (error) => {
   console.error(error.code === 'EADDRINUSE'
     ? `Port ${port} is used by another program. Set another PORT in .env.`
     : error.message);

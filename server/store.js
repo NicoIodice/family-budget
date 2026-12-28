@@ -1,126 +1,341 @@
-import { mkdir, readFile, readdir, rename, rm, writeFile } from 'node:fs/promises';
 import { randomUUID } from 'node:crypto';
-import path from 'node:path';
-import { DEFAULT_CONFIG, ValidationError, validateMember, validatePreferences, validateYear } from './schema.js';
+import { METERS, sum } from '../public/js/budget.js';
+import { BILL_KINDS, emptyBills, slotKey } from '../public/js/household.js';
+import { SUPPLIES } from '../public/js/tariffs.js';
+import { closingOf } from './closing.js';
+import { createQueue, edit as editDocument, find, yearlyList, yearsWith } from './documents.js';
+import { createHistory } from './history.js';
+import { createHousehold } from './household.js';
+import {
+  DEFAULT_CONFIG, ValidationError, checkExpenseYear, validateBill, validateEntry, validateItems, validateMaintenance,
+  validatePreferences, validateReading, validateRefuel, validateTariff, validateYear,
+} from './schema.js';
+
+/** Converts purchases saved by earlier versions. Version 2 added the lines of each receipt. */
+function upgradeFood(saved) {
+  if (!saved || saved.schemaVersion >= 2) return saved;
+  return { ...saved, schemaVersion: 2, entries: saved.entries.map((entry) => ({ ...entry, items: [] })) };
+}
 
 /**
- * JSON file storage:
- *   <dataDir>/config.json        members, line ownership and preferences
- *   <dataDir>/years/<year>.json  one file per budget year
+ * Everything the application can read and save. It works with any storage adapter (see storage/json-files.js).
+ * Each document is kept apart, and what belongs to a year is in the folder of that year:
+ *   config                               line ownership, closed years and preferences
+ *   household/<list>                     members, houses, contracts and cars
+ *   catalog/<list>                       the companies and vehicles offered in the forms
+ *   tariffs/<supply>                     the prices of water, electricity or gas, with the date each started
+ *   years/<year>/overview                the overview
+ *   years/<year>/food                    the purchases
+ *   years/<year>/bills-<kind>            one kind of bill (water, telecom, ...), of every house
+ *   years/<year>/readings-<kind>         the readings whose bill counts for the year
+ *   years/<year>/car-refuels             the refuels that count for the year
+ *   years/<year>/car-maintenance         the maintenance and charges that count for the year
+ *   years/<year>/closing                 what was calculated when the year was closed (see closing.js)
  */
-export function createStore(dataDir) {
-  const configFile = path.join(dataDir, 'config.json');
-  const yearsDir = path.join(dataDir, 'years');
-  const yearFile = (year) => path.join(yearsDir, `${year}.json`);
-  let queue = Promise.resolve();
+export function createStore(adapter) {
+  const history = createHistory(adapter);
+  const { storage } = history;
+  const exclusive = createQueue();
+  const edit = (key, prepare, change) => editDocument(storage, key, prepare, change);
+  const yearOfMonth = (field) => (item) => Number(item[field].slice(0, 4));
+  /** A closed year only shows what it had. To change it, it is opened again. */
+  async function checkOpen(year) {
+    if ((await storage.read('config'))?.closedYears?.includes(year)) throw new ValidationError('yearClosed', 409);
+  }
+  const carLists = {
+    refuels: yearlyList(storage, 'car-refuels', yearOfMonth('month'), checkOpen),
+    maintenance: yearlyList(storage, 'car-maintenance', yearOfMonth('month'), checkOpen),
+  };
+  const readings = Object.fromEntries(Object.keys(METERS).map((kind) => [kind, yearlyList(storage, `readings-${kind}`, yearOfMonth('billMonth'), checkOpen)]));
+  const carEntries = async () => (await Promise.all(Object.values(carLists).map((list) => list.all()))).flat();
 
-  async function readJson(file) {
-    let text;
-    try {
-      text = await readFile(file, 'utf8');
-    } catch (error) {
-      if (error.code === 'ENOENT') return null;
-      throw error;
-    }
-    try {
-      return JSON.parse(text);
-    } catch {
-      // Never fall back to defaults here: the next save would erase the user's data.
-      throw new Error(`Invalid JSON in ${file}`);
-    }
+  /** The bills of one kind that a house has, in any year. */
+  async function hasBills(kind, houseId) {
+    const years = await yearsWith(storage, new RegExp(`^bills-${kind}$`));
+    const documents = await Promise.all(years.map((year) => storage.read(`years/${year}/bills-${kind}`)));
+    return documents.some(({ houses }) => houses[houseId]?.months.some((month) => month.amount !== null));
+  }
+  const hasReadings = async (kind, houseId) => Object.hasOwn(readings, kind) && (await readings[kind].all()).some((reading) => reading.houseId === houseId);
+
+  const supplies = Object.keys(SUPPLIES);
+  const tariffsIn = async (supply) => (await storage.read(`tariffs/${supply}`))?.tariffs ?? [];
+  const ofHouse = (houseId) => (tariff) => (tariff.houseId ?? null) === houseId;
+
+  const household = createHousehold(storage, exclusive, {
+    hasTariffs: async (id) => (await Promise.all(supplies.map(tariffsIn))).flat().some(ofHouse(id)),
+    async moveTariffs(from, to) {
+      for (const supply of supplies) {
+        if (!(await tariffsIn(supply)).some(ofHouse(from))) continue;
+        await updateTariffs(supply, ({ tariffs }) => tariffs.filter(ofHouse(from)).forEach((tariff) => { tariff.houseId = to; }));
+      }
+    },
+    carEntries: async (id) => (await carEntries()).filter((entry) => entry.carId === id),
+    contractHasData: async ({ kind, houseId }) => await hasBills(kind, houseId) || hasReadings(kind, houseId),
+    async houseHasData(id) {
+      const used = await Promise.all(BILL_KINDS.map(async (kind) => await hasBills(kind, id) || hasReadings(kind, id)));
+      return used.includes(true) || (await listFood()).some((entry) => entry.houseId === id);
+    },
+  });
+
+  async function checkHouse(houseId, { required = true } = {}) {
+    if (!required && (houseId ?? null) === null) return null;
+    const { houses } = await household.getHousehold();
+    if (!houses.length) throw new ValidationError('needHouse', 409);
+    if (!houses.some((house) => house.id === houseId)) throw new ValidationError('houseNotFound', 404);
+    return houseId;
   }
 
-  // Write to a temporary file first, so an interruption never leaves half a file.
-  async function writeJson(file, value) {
-    await mkdir(path.dirname(file), { recursive: true });
-    const temporary = `${file}.${randomUUID()}.tmp`;
-    try {
-      await writeFile(temporary, `${JSON.stringify(value, null, 2)}\n`, 'utf8');
-      await rename(temporary, file);
-    } finally {
-      await rm(temporary, { force: true });
-    }
-  }
-
+  /** The configuration, with the members of the household. */
   async function getConfig() {
-    const saved = (await readJson(configFile)) ?? {};
-    return {
-      ...structuredClone(DEFAULT_CONFIG),
-      ...saved,
-      preferences: { ...DEFAULT_CONFIG.preferences, ...saved.preferences },
-    };
+    return { ...withDefaults((await storage.read('config')) ?? {}), members: await household.getMembers() };
   }
 
-  // Changes run one at a time so that parallel requests cannot overwrite each other.
-  function updateConfig(change) {
-    const run = queue.then(async () => {
-      const config = await getConfig();
-      const result = change(config);
-      await writeJson(configFile, config);
-      return result;
-    });
-    queue = run.catch(() => {});
-    return run;
+  const withDefaults = (saved) => ({
+    ...structuredClone(DEFAULT_CONFIG),
+    ...saved,
+    preferences: { ...DEFAULT_CONFIG.preferences, ...saved?.preferences },
+  });
+
+  const updateConfig = (change) => edit('config', withDefaults, change);
+
+  const updateFood = async (year, change) => {
+    checkExpenseYear(year);
+    await checkOpen(year);
+    return edit(`years/${year}/food`, (saved) => upgradeFood(saved) ?? { schemaVersion: 2, year, entries: [] }, change);
+  };
+  const readFood = async (year) => upgradeFood(await storage.read(`years/${year}/food`));
+
+  /** The years with purchases, bills or costs of a car. */
+  const listExpenseYears = () => yearsWith(storage, /^(food|bills-[a-z]+|car-[a-z]+)$/);
+
+  /** Every purchase of every year, with the budget year it belongs to. */
+  async function listFood() {
+    const years = await yearsWith(storage, /^food$/);
+    const tables = await Promise.all(years.map(readFood));
+    return tables.flatMap((table, index) => table.entries.map((entry) => ({ year: years[index], ...entry })));
   }
 
-  function findMember(config, id) {
-    const member = config.members.find((item) => item.id === id);
-    if (!member) throw new ValidationError('memberNotFound', 404);
-    return member;
+  const updateTariffs = async (supply, change) => {
+    if (!Object.hasOwn(SUPPLIES, supply)) throw new ValidationError('notFound', 404);
+    return edit(`tariffs/${supply}`, (saved) => saved ?? { schemaVersion: 1, supply, tariffs: [] }, change);
+  };
+
+  const meterList = (kind) => {
+    if (!Object.hasOwn(readings, kind)) throw new ValidationError('notFound', 404);
+    return readings[kind];
+  };
+  /** Checks a reading against the others of the same meter: one kind, in one house. */
+  async function checkReading(kind, input, id) {
+    const houseId = await checkHouse(input?.houseId);
+    const others = (await meterList(kind).all()).filter((item) => item.houseId === houseId && item.id !== id);
+    return { houseId, ...validateReading(kind, input, others) };
   }
+
+  const carList = (list) => {
+    if (!Object.hasOwn(carLists, list)) throw new ValidationError('notFound', 404);
+    return carLists[list];
+  };
+  const checkCarEntry = async (list, input) =>
+    ({ refuels: validateRefuel, maintenance: validateMaintenance }[list])(input, (await household.getHousehold()).cars);
 
   return {
     getConfig,
+    ...household,
 
-    async listYears() {
-      let files = [];
-      try {
-        files = await readdir(yearsDir);
-      } catch (error) {
-        if (error.code !== 'ENOENT') throw error;
-      }
-      return files
-        .filter((name) => /^\d{4}\.json$/.test(name))
-        .map((name) => Number(name.slice(0, 4)))
-        .sort((a, b) => a - b);
+    listYears: () => yearsWith(storage, /^overview$/),
+    getYear: (year) => storage.read(`years/${year}/overview`),
+    async saveYear(data) {
+      await checkOpen(data.year);
+      return storage.write(`years/${data.year}/overview`, validateYear(data));
     },
 
-    getYear: (year) => readJson(yearFile(year)),
-    saveYear: (data) => writeJson(yearFile(data.year), validateYear(data)),
+    /** Changes made inside action(keep) can be undone together, with the id that keep() returns. */
+    recordChange: history.run,
+    undo: (id) => exclusive(() => history.undo(id)),
 
-    addMember: (input) => updateConfig((config) => {
-      const member = { id: randomUUID(), ...validateMember(input, config.members) };
-      config.members.push(member);
-      return member;
-    }),
-
-    updateMember: (id, input) => updateConfig((config) => {
-      const member = findMember(config, id);
-      return Object.assign(member, validateMember(input, config.members.filter((item) => item.id !== id)));
-    }),
-
-    /** Removes the member; lines they owned go back to being shared. */
-    removeMember: (id) => updateConfig((config) => {
-      findMember(config, id);
-      config.members = config.members.filter((item) => item.id !== id);
-      for (const [line, owner] of Object.entries(config.owners)) {
-        if (owner === id) delete config.owners[line];
+    /**
+     * Closes a year: its calculated values are saved and it can no longer be changed. The overview of the next year
+     * starts with the same lines and values; one that already exists is kept as it is.
+     */
+    closeYear: (year) => exclusive(async () => {
+      if ((await getConfig()).closedYears.includes(year)) return { closedYears: (await getConfig()).closedYears };
+      const [overview, expenseYears] = [await storage.read(`years/${year}/overview`), await listExpenseYears()];
+      if (!overview && !expenseYears.includes(year)) throw new ValidationError('yearNotFound', 404);
+      if (overview) {
+        await storage.update(`years/${year + 1}/overview`, (saved) => saved ?? validateYear({ ...overview, year: year + 1 }));
       }
+      const [config, saved, tariffs, refuels, meters] = await Promise.all([
+        getConfig(), household.getHousehold(), Promise.all(supplies.map(tariffsIn)), carLists.refuels.all(),
+        Promise.all(Object.entries(readings).map(async ([kind, list]) => [kind, await list.all()])),
+      ]);
+      await storage.write(`years/${year}/closing`, closingOf(year, {
+        config, household: saved, refuels,
+        tariffs: Object.fromEntries(supplies.map((supply, index) => [supply, tariffs[index]])),
+        readings: meters.flatMap(([kind, list]) => Object.entries(Object.groupBy(list, (reading) => reading.houseId))
+          .map(([houseId, items]) => ({ key: slotKey(kind, houseId), kind, houseId, items }))),
+      }));
+      history.forget(); // nothing done before can change a closed year
+      return updateConfig((data) => {
+        data.closedYears = [...data.closedYears, year].sort();
+        return { closedYears: data.closedYears };
+      });
+    }),
+
+    /** Opens a closed year again. What is calculated follows the current tariffs, until it is closed once more. */
+    reopenYear: (year) => exclusive(async () => {
+      if (!(await getConfig()).closedYears.includes(year)) throw new ValidationError('yearNotFound', 404);
+      const result = await updateConfig((data) => {
+        data.closedYears = data.closedYears.filter((closed) => closed !== year);
+        return { closedYears: data.closedYears };
+      });
+      await storage.remove(`years/${year}/closing`);
+      history.forget();
+      return result;
+    }),
+
+    getClosing: (year) => storage.read(`years/${year}/closing`),
+
+    listExpenseYears,
+
+    /** The purchases that have the lines of their receipt. */
+    listReceipts: async () => (await listFood()).filter((entry) => entry.items.length > 0),
+
+    /**
+     * The purchases and bills of a year, and the readings of every year because consumption continues. Bills and
+     * readings are grouped by kind and house ("water-<house>").
+     */
+    async getExpenses(year) {
+      checkExpenseYear(year);
+      const [food, bills, meters] = await Promise.all([
+        readFood(year),
+        Promise.all(BILL_KINDS.map(async (kind) => [kind, (await storage.read(`years/${year}/bills-${kind}`))?.houses ?? {}])),
+        Promise.all(Object.entries(readings).map(async ([kind, list]) => [kind, await list.all()])),
+      ]);
+      return {
+        year,
+        food: { entries: food?.entries ?? [] },
+        bills: Object.fromEntries(bills.flatMap(([kind, houses]) => Object.entries(houses).map(([houseId, data]) => [slotKey(kind, houseId), data]))),
+        readings: Object.fromEntries(meters.flatMap(([kind, list]) =>
+          Object.entries(Object.groupBy(list, (reading) => reading.houseId)).map(([houseId, items]) => [slotKey(kind, houseId), items]))),
+      };
+    },
+
+    /** A purchase can say which house it is for. Without one it counts for the first house. */
+    addFood: async (year, input) => {
+      const values = { ...validateEntry(input), houseId: await checkHouse(input.houseId, { required: false }) };
+      return updateFood(year, (data) => {
+        const entry = { id: randomUUID(), ...values, items: [] };
+        data.entries.push(entry);
+        return entry;
+      });
+    },
+
+    updateFood: async (year, id, input) => {
+      const values = { ...validateEntry(input), houseId: await checkHouse(input.houseId, { required: false }) };
+      return updateFood(year, (data) => Object.assign(find(data.entries, id), values));
+    },
+
+    /** Replaces the lines of the receipt of a purchase. */
+    saveReceipt: (year, id, items) => updateFood(year, (data) =>
+      Object.assign(find(data.entries, id), { items: validateItems(items) })),
+
+    /**
+     * Adds a purchase read from a receipt. "source" identifies the receipt, such as the id of its email: the same
+     * one is never added twice. A purchase typed before, with the same amount and day and no lines, is completed
+     * instead of repeated. The month (1 to 12) and year of the budget are those of the date unless they are given.
+     */
+    async addReceipt(input) {
+      const { source, date } = input ?? {};
+      if (typeof source !== 'string' || !source.trim() || source.length > 200) throw new ValidationError('invalidSource');
+      if (typeof date !== 'string') throw new ValidationError('invalidDate');
+      const entry = validateEntry({ ...input, month: (input.month ?? Number(date.slice(5, 7))) - 1 });
+      const items = validateItems(input.items);
+      if (!items.length) throw new ValidationError('invalidItems');
+      if ((await listFood()).some((saved) => saved.source === source)) return { result: 'skipped' };
+      const difference = sum([entry.amount, ...items.map((item) => -item.amount)]);
+      return updateFood(input.year ?? Number(date.slice(0, 4)), (data) => {
+        const typed = data.entries.find((saved) => !saved.items.length && !saved.source && saved.amount === entry.amount
+          && saved.month === entry.month && (saved.date === null || saved.date === entry.date));
+        if (typed) Object.assign(typed, { date: entry.date, description: typed.description || entry.description, items, source });
+        else data.entries.push({ id: randomUUID(), ...entry, houseId: null, items, source });
+        return { result: typed ? 'completed' : 'added', difference };
+      });
+    },
+
+    removeFood: (year, id) => updateFood(year, (data) => {
+      data.entries.splice(data.entries.indexOf(find(data.entries, id)), 1);
+    }),
+
+    /** Changes the amount or the paid mark of one month (0 to 11) of a kind of bill of a house. */
+    async updateBill(year, kind, houseId, month, input) {
+      if (!BILL_KINDS.includes(kind)) throw new ValidationError('notFound', 404);
+      checkExpenseYear(year);
+      await checkOpen(year);
+      await checkHouse(houseId);
+      return edit(`years/${year}/bills-${kind}`, (saved) => saved ?? { schemaVersion: 1, year, houses: {} }, (data) => {
+        const { months } = data.houses[houseId] ??= emptyBills();
+        months[month] = validateBill(input, months[month]);
+        return months[month];
+      });
+    },
+
+    addReading: (kind, input) => exclusive(async () => meterList(kind).add(await checkReading(kind, input))),
+    updateReading: (kind, id, input) => exclusive(async () => meterList(kind).update(id, await checkReading(kind, input, id))),
+    removeReading: (kind, id) => exclusive(async () => meterList(kind).remove(id)),
+
+    /** The cars, and their refuels and maintenance of every year. */
+    async getCar() {
+      const [{ cars }, refuels, maintenance] = await Promise.all([household.getHousehold(), carLists.refuels.all(), carLists.maintenance.all()]);
+      return { cars, refuels, maintenance };
+    },
+
+    addCarEntry: (list, input) => exclusive(async () => carList(list).add(await checkCarEntry(list, input))),
+    updateCarEntry: (list, id, input) => exclusive(async () => carList(list).update(id, await checkCarEntry(list, input))),
+    removeCarEntry: (list, id) => exclusive(async () => carList(list).remove(id)),
+
+    /** Every tariff of every supply. */
+    async getTariffs() {
+      return Object.fromEntries(await Promise.all(supplies.map(async (supply) => [supply, await tariffsIn(supply)])));
+    },
+
+    /** A tariff belongs to a house. */
+    async addTariff(supply, input) {
+      const houseId = await checkHouse(input?.houseId);
+      return updateTariffs(supply, (data) => {
+        const others = data.tariffs.filter(ofHouse(houseId));
+        const tariff = { id: randomUUID(), houseId, ...validateTariff(supply, input, others) };
+        data.tariffs.push(tariff);
+        return tariff;
+      });
+    },
+
+    updateTariff: (supply, id, input) => updateTariffs(supply, (data) => {
+      const tariff = find(data.tariffs, id);
+      const others = data.tariffs.filter((item) => item !== tariff && ofHouse(tariff.houseId ?? null)(item));
+      return Object.assign(tariff, validateTariff(supply, input, others));
+    }),
+
+    removeTariff: (supply, id) => updateTariffs(supply, (data) => {
+      data.tariffs.splice(data.tariffs.indexOf(find(data.tariffs, id)), 1);
     }),
 
     /** Assigns a budget line to a member, or to the whole family with null. */
-    setOwner: (line, memberId) => updateConfig((config) => {
-      if (!/^(revenues|expenses):[a-z0-9-]+$/.test(line ?? '')) throw new ValidationError('invalidLine');
-      if (memberId === null) {
-        delete config.owners[line];
-      } else {
-        findMember(config, memberId);
-        config.owners[line] = memberId;
-      }
-      return config.owners;
-    }),
+    setOwner: async (line, memberId) => {
+      const members = await household.getMembers();
+      return updateConfig((config) => {
+        if (!/^(revenues|expenses):[a-z0-9-]+$/.test(line ?? '')) throw new ValidationError('invalidLine');
+        if (memberId === null) delete config.owners[line];
+        else config.owners[line] = find(members, memberId, 'memberNotFound').id;
+        return config.owners;
+      });
+    },
 
-    updatePreferences: (input) => updateConfig((config) =>
-      Object.assign(config.preferences, validatePreferences(input))),
+    /** Only what is given changes. A page without an order goes back to the normal one. */
+    updatePreferences: (input) => updateConfig(({ preferences }) => {
+      const { cards, ...others } = validatePreferences(input);
+      Object.assign(preferences, others);
+      preferences.cards = Object.fromEntries(Object.entries({ ...preferences.cards, ...cards }).filter(([, order]) => order.length > 0));
+      return preferences;
+    }),
   };
 }

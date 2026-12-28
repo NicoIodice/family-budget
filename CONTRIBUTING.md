@@ -24,8 +24,10 @@ The repository is not a place for personal data.
 
 | What changed | Where to test it |
 | --- | --- |
-| Calculations | `test/budget.test.js` |
-| API, storage, validation | `test/api.test.js` |
+| Calculations | `test/budget.test.js`, `test/tariffs.test.js`, `test/car.test.js` |
+| Members, houses, contracts, cars, conversion of old data | `test/household.test.js` |
+| API, validation | `test/api.test.js` |
+| Storage adapters | `test/storage.test.js` |
 | Excel import | `test/import.test.js` |
 | Pages and interaction | `test/ui.test.js` |
 | Texts | `test/i18n.test.js` (checks that both languages match) |
@@ -35,9 +37,17 @@ A bug fix starts with a test that fails. Layout and colours are not covered by t
 ## Code
 
 - Plain HTML, CSS and JavaScript modules, with no build step. The application has no runtime dependencies; discuss before adding one.
-- `public/js/budget.js` holds all calculations, without DOM or server code.
+- `public/js/budget.js`, `public/js/tariffs.js` (estimated bills), `public/js/car.js` and `public/js/household.js` (which bills a house has) hold all calculations, without DOM or server code.
+- Only `server/storage/` knows where data is kept. Everything else goes through `server/store.js`.
 - Create elements with `h()` from `public/js/dom.js`. Never use `innerHTML`.
 - Every visible text goes in `public/js/i18n.js`, in PT-PT and EN.
+- What belongs to a year goes in the folder of that year, in a small file of its own (`server/store.js` lists them). A list that does not depend on the year stays outside.
+- A closed year is only read: the store refuses changes to it, and pages use `context.closing` instead of calculating.
+- The year is chosen in the header. A page that depends on it goes in `YEAR_PAGES` in `public/js/main.js`.
+- Bills belong to a house and a kind of service, never to a company, so that years can be compared after a change of company.
+- Hints use `data-tip` instead of `title`, long lists use `comboInput()` and dates use `dateInput()` from `public/js/popups.js`, so that every popup has the style of the application.
+- Every page works on a phone, from 320 pixels wide. Lists of entries use `asList()` from `public/js/views/forms.js`.
+- Cards need an `id`: `public/js/cards.js` uses it to keep the order chosen by the user.
 - Colours come from the variables at the top of `public/css/app.css`.
 - Empty (`null`) and zero are different: an empty month is left out of averages.
 - When the format of saved files changes, increase `schemaVersion` and convert existing files.
@@ -46,4 +56,4 @@ A bug fix starts with a test that fails. Layout and colours are not covered by t
 
 1. Create the view in `public/js/views/`.
 2. Register it in `PAGES` in `public/js/main.js`, replacing `placeholderView`, and add it to `READY` in `public/js/views/home.js`.
-3. Add its texts and tests.
+3. Add its texts and tests, and look at it with a narrow window.

@@ -20,7 +20,8 @@ const HEADERS = {
 };
 
 function send(response, status, body, type = 'application/json; charset=utf-8') {
-  response.writeHead(status, { ...HEADERS, 'Content-Type': type });
+  const undo = status < 300 ? response.keepChange?.() : null;
+  response.writeHead(status, { ...HEADERS, 'Content-Type': type, ...(undo && { 'X-Undo': undo }) });
   response.end(type.startsWith('application/json') ? JSON.stringify(body) : body);
 }
 
@@ -50,19 +51,116 @@ function isLocal({ headers }) {
   return !headers.origin || headers.origin === `http://${headers.host}`;
 }
 
-async function handleApi(store, request, response, pathname) {
+async function handleApi(store, today, request, response, pathname) {
   const route = `${request.method} ${pathname}`;
   const year = /^GET \/api\/years\/(\d{4})$/.exec(route);
+  const close = /^POST \/api\/years\/(\d{4})\/(close|reopen)$/.exec(route);
+  const closing = /^GET \/api\/years\/(\d{4})\/closing$/.exec(route);
+  const undo = /^POST \/api\/undo\/([\w-]+)$/.exec(route);
+  const expenses = /^GET \/api\/expenses\/(\d{4})$/.exec(route);
+  const food = /^(POST|PUT|DELETE) \/api\/expenses\/(\d{4})\/food(?:\/([\w-]+))?$/.exec(route);
+  const receipt = /^PUT \/api\/expenses\/(\d{4})\/food\/([\w-]+)\/items$/.exec(route);
+  const bill = /^PUT \/api\/expenses\/(\d{4})\/bills\/([a-z]+)\/([\w-]+)\/(1[0-2]|[1-9])$/.exec(route);
+  const reading = /^(POST|PUT|DELETE) \/api\/readings\/([a-z]+)(?:\/([\w-]+))?$/.exec(route);
+  const tariff = /^(POST|PUT|DELETE) \/api\/tariffs\/([a-z]+)(?:\/([\w-]+))?$/.exec(route);
+  const car = /^(POST|PUT|DELETE) \/api\/car\/([a-z]+)(?:\/([\w-]+))?$/.exec(route);
+  const item = /^(POST|PUT|DELETE) \/api\/household\/([a-z]+)(?:\/([\w-]+))?$/.exec(route);
   const member = /^(PUT|DELETE) \/api\/members\/([\w-]+)$/.exec(route);
 
   if (route === 'GET /api/state') {
-    const [config, years] = await Promise.all([store.getConfig(), store.listYears()]);
-    return send(response, 200, { config, years });
+    const [config, household, years, expenseYears] = await Promise.all([store.getConfig(), store.getHousehold(), store.listYears(), store.listExpenseYears()]);
+    return send(response, 200, { config, household, years, expenseYears, today });
   }
   if (year) {
     const data = await store.getYear(Number(year[1]));
     if (!data) throw new ValidationError('yearNotFound', 404);
     return send(response, 200, data);
+  }
+  if (close) {
+    await readBody(request);
+    if (close[2] === 'reopen') return send(response, 200, await store.reopenYear(Number(close[1])));
+    const currentYear = today ? Number(today.slice(0, 4)) : new Date().getFullYear();
+    if (Number(close[1]) >= currentYear) throw new ValidationError('yearNotOver', 409);
+    return send(response, 200, await store.closeYear(Number(close[1])));
+  }
+  if (closing) {
+    return send(response, 200, await store.getClosing(Number(closing[1])));
+  }
+  if (undo) {
+    await readBody(request);
+    await store.undo(undo[1]);
+    return send(response, 200, {});
+  }
+  if (expenses) {
+    return send(response, 200, await store.getExpenses(Number(expenses[1])));
+  }
+  if (route === 'GET /api/receipts') {
+    return send(response, 200, await store.listReceipts());
+  }
+  if (receipt) {
+    return send(response, 200, await store.saveReceipt(Number(receipt[1]), receipt[2], (await readBody(request))?.items));
+  }
+  if (food) {
+    const [, method, foodYear, id] = food;
+    if (method === 'POST' && !id) {
+      return send(response, 201, await store.addFood(Number(foodYear), await readBody(request)));
+    }
+    if (method === 'PUT' && id) {
+      return send(response, 200, await store.updateFood(Number(foodYear), id, await readBody(request)));
+    }
+    if (method === 'DELETE' && id) {
+      await store.removeFood(Number(foodYear), id);
+      return send(response, 200, {});
+    }
+  }
+  if (reading) {
+    const [, method, meter, id] = reading;
+    if (method === 'POST' && !id) return send(response, 201, await store.addReading(meter, await readBody(request)));
+    if (method === 'PUT' && id) return send(response, 200, await store.updateReading(meter, id, await readBody(request)));
+    if (method === 'DELETE' && id) {
+      await store.removeReading(meter, id);
+      return send(response, 200, {});
+    }
+  }
+  if (route === 'GET /api/catalog') {
+    return send(response, 200, await store.getCatalog());
+  }
+  if (item) {
+    const [, method, list, id] = item;
+    if (method === 'POST' && !id) return send(response, 201, await store.addHouseholdItem(list, await readBody(request)));
+    if (method === 'PUT' && id) return send(response, 200, await store.updateHouseholdItem(list, id, await readBody(request)));
+    if (method === 'DELETE' && id) {
+      await store.removeHouseholdItem(list, id);
+      return send(response, 200, {});
+    }
+  }
+  if (route === 'GET /api/car') {
+    return send(response, 200, await store.getCar());
+  }
+  if (car) {
+    const [, method, list, id] = car;
+    if (method === 'POST' && !id) return send(response, 201, await store.addCarEntry(list, await readBody(request)));
+    if (method === 'PUT' && id) return send(response, 200, await store.updateCarEntry(list, id, await readBody(request)));
+    if (method === 'DELETE' && id) {
+      await store.removeCarEntry(list, id);
+      return send(response, 200, {});
+    }
+  }
+  if (route === 'GET /api/tariffs') {
+    return send(response, 200, await store.getTariffs());
+  }
+  if (tariff) {
+    const [, method, supply, id] = tariff;
+    if (method === 'POST' && !id) return send(response, 201, await store.addTariff(supply, await readBody(request)));
+    if (method === 'PUT' && id) return send(response, 200, await store.updateTariff(supply, id, await readBody(request)));
+    if (method === 'DELETE' && id) {
+      await store.removeTariff(supply, id);
+      return send(response, 200, {});
+    }
+  }
+  if (bill) {
+    const [, billYear, kind, houseId, month] = bill;
+    return send(response, 200, await store.updateBill(Number(billYear), kind, houseId, Number(month) - 1, await readBody(request)));
   }
   if (route === 'POST /api/members') {
     return send(response, 201, await store.addMember(await readBody(request)));
@@ -98,7 +196,8 @@ async function handleStatic(request, response, pathname) {
   send(response, 200, content, type);
 }
 
-export function createApp(store) {
+/** today ("2030-01-01") replaces the real date, for the demo and the tests. */
+export function createApp(store, { today = null } = {}) {
   return createServer(async (request, response) => {
     try {
       if (!isLocal(request)) throw new ValidationError('forbidden', 403);
@@ -108,7 +207,14 @@ export function createApp(store) {
       } catch {
         throw new ValidationError('invalidRequest');
       }
-      if (pathname.startsWith('/api/')) await handleApi(store, request, response, pathname);
+      const api = () => handleApi(store, today, request, response, pathname);
+      if (/^\/api\/(undo|preferences|years)/.test(pathname) || (pathname.startsWith('/api/') && request.method === 'GET')) await api();
+      else if (pathname.startsWith('/api/')) {
+        await store.recordChange((keep) => {
+          response.keepChange = keep;
+          return api();
+        });
+      }
       else await handleStatic(request, response, pathname);
     } catch (error) {
       if (!(error instanceof ValidationError)) console.error(error);

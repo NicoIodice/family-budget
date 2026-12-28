@@ -2,13 +2,13 @@
 import { readdir } from 'node:fs/promises';
 import path from 'node:path';
 import { loadSettings } from '../server/config.js';
-import { createStore } from '../server/store.js';
+import { openStore } from '../server/open-store.js';
 import { findSalaries, readWorkbook } from './excel.js';
 
 const args = process.argv.slice(2);
 const force = args.includes('--force');
 const { dataDir, excelDir } = loadSettings();
-const store = createStore(dataDir);
+const store = await openStore(dataDir);
 
 let files = args.filter((arg) => arg !== '--force').map((file) => path.resolve(file));
 if (!files.length) {

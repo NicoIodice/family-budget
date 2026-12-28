@@ -1,25 +1,41 @@
-import { api } from './api.js';
-import { defaultYear } from './budget.js';
-import { h } from './dom.js';
+import { api, takeUndo } from './api.js';
+import { yearEnd, yearsToChoose } from './budget.js';
+import { movableCards } from './cards.js';
+import { h, svg } from './dom.js';
 import { errorText, setLanguage, t } from './i18n.js';
+import { installPopups } from './popups.js';
+import { carView } from './views/car.js';
+import { closedNotice, closingView, notices } from './views/closing.js';
+import { expensesView } from './views/expenses.js';
 import { homeView } from './views/home.js';
 import { overviewView } from './views/overview.js';
 import { placeholderView } from './views/placeholder.js';
-import { settingsView } from './views/settings.js';
+import { profileView } from './views/profile.js';
+import { tariffsView } from './views/tariffs.js';
 
 // To add a page: create its view and register it here.
 export const PAGES = {
   home: homeView,
   overview: overviewView,
-  charts: placeholderView,
-  monthly: placeholderView,
-  car: placeholderView,
+  monthly: expensesView,
+  tariffs: tariffsView,
+  car: carView,
   previous: placeholderView,
-  settings: settingsView,
+  profile: profileView,
+  closing: closingView,
 };
+const NOT_IN_MENU = ['profile', 'closing'];
+const YEAR_PAGES = ['home', 'overview', 'monthly', 'car', 'closing']; // the year in the header only matters in these
+const UNDO_TIME = 15_000;
 
-const state = { config: null, years: [], year: null };
+// The year is the one in the header. Without a houseId, the expenses show every house together.
+const state = { config: null, household: null, years: [], expenseYears: [], year: null, compareYear: null, expensesAs: 'tables', houseId: null, tariffHouse: null, carId: null, today: null, noticeHidden: false, lastPurchase: null };
+let section = null; // the part of the next page to scroll to
 let renderCount = 0;
+let shownPage = null;
+
+/** The date of this computer, unless the server was started with another one. */
+const currentDate = () => (state.today ? new Date(`${state.today}T12:00:00`) : new Date());
 
 const currentPage = () => {
   const page = location.hash.replace(/^#\/?/, '');
@@ -38,18 +54,47 @@ function applyPreferences() {
   }
 }
 
+let messageTimer = null;
+
+/** A message at the bottom of the page, with a button. */
+function showMessage(text, label, name, onclick) {
+  clearTimeout(messageTimer);
+  document.getElementById('message').replaceChildren(h('div', { class: 'toast' }, text,
+    h('button', { type: 'button', 'aria-label': name, onclick }, label)));
+}
+const hideMessage = () => {
+  clearTimeout(messageTimer);
+  document.getElementById('message').replaceChildren();
+};
+
+/** After a change, offers to undo it for a while. An open popup covers the offer, so it waits for it to be closed. */
+function offerUndo(id) {
+  showMessage(t('saved'), t('undo'), t('undo'), () => change(() => api.undo(id)));
+  const hideLater = () => {
+    messageTimer = setTimeout(() => (document.querySelector('dialog[open]') ? hideLater() : hideMessage()), UNDO_TIME);
+  };
+  hideLater();
+}
+
 function showError(error) {
-  document.getElementById('message').replaceChildren(h('div', { class: 'toast' }, errorText(error),
-    h('button', { type: 'button', 'aria-label': 'OK', onclick: () => document.getElementById('message').replaceChildren() }, '✕')));
+  // An open popup covers the page, so it shows its own message.
+  const problem = document.querySelector('dialog .problem');
+  if (problem) {
+    problem.textContent = errorText(error);
+    return;
+  }
+  showMessage(errorText(error), '✕', 'OK', hideMessage);
 }
 
 /** Runs a change, reloads the state and draws the page again. Returns false if it failed. */
 async function change(action) {
   try {
     await action();
-    state.config = (await api.state()).config;
+    const undo = takeUndo();
+    Object.assign(state, await api.state());
     await render();
-    document.getElementById('message').replaceChildren();
+    if (undo) offerUndo(undo);
+    else hideMessage();
     return true;
   } catch (error) {
     showError(error);
@@ -67,7 +112,10 @@ function header(page) {
   const link = (name) => h('a', { href: `#/${name}`, 'aria-current': name === page ? 'page' : null }, t(`tabs.${name}`));
   return [
     h('a', { class: 'brand', href: '#/home' }, h('img', { src: '/icon.svg', alt: '', width: 30, height: 30 }), h('span', {}, t('appName'))),
-    h('nav', { 'aria-label': t('navigation') }, Object.keys(PAGES).filter((name) => name !== 'settings').map(link)),
+    h('nav', { 'aria-label': t('navigation') }, Object.keys(PAGES).filter((name) => !NOT_IN_MENU.includes(name)).map(link)),
+    YEAR_PAGES.includes(page) && h('label', { class: 'year' }, h('span', {}, t('year')),
+      h('select', { id: 'year', onchange: ({ target }) => selectYear(Number(target.value)) }, yearsToChoose(state, currentDate()).map((year) =>
+        h('option', { value: year, selected: year === state.year }, state.config.closedYears.includes(year) ? t('closedOption', { year }) : year)))),
     h('div', { class: 'tools' },
       h('div', { class: 'segmented', role: 'group', 'aria-label': t('language') },
         [['pt-PT', 'PT'], ['en', 'EN']].map(([value, text]) => h('button', {
@@ -80,40 +128,142 @@ function header(page) {
         type: 'button',
         class: 'icon-button',
         'aria-label': t('toggleTheme'),
-        title: t('toggleTheme'),
+        'data-tip': t('toggleTheme'),
         onclick: () => change(() => api.savePreferences({ theme: isDark() ? 'light' : 'dark' })),
       }, '◐'),
-      h('a', { class: 'icon-button', href: '#/settings', 'aria-label': t('tabs.settings'), title: t('tabs.settings'), 'aria-current': page === 'settings' ? 'page' : null }, '⚙')),
-  ];
+      h('a', { class: 'icon-button', href: '#/profile', 'aria-label': t('tabs.profile'), 'data-tip': t('tabs.profile'), 'aria-current': page === 'profile' ? 'page' : null },
+        svg('svg', { viewBox: '0 0 20 20', width: 20, height: 20, 'aria-hidden': 'true', fill: 'none', stroke: 'currentColor', 'stroke-width': 1.6, 'stroke-linecap': 'round' },
+          svg('circle', { cx: 10, cy: 6.5, r: 3.5 }), svg('path', { d: 'M3.5 17a6.5 6.5 0 0 1 13 0' })))),
+  ].filter(Boolean);
 }
 
+/** The parts of the page that scroll sideways, each with a name that stays the same when the page is drawn again. */
+const sideways = () => [...document.querySelectorAll('#view .table-scroll, #view .chart-scroll')]
+  .map((region) => [`${region.closest('[id]').id} ${region.getAttribute('aria-label')}`, region]);
+
+/** Keeps tables where the user left them. On a new page, shows the month being managed. */
+function scrollSideways(positions) {
+  for (const [name, region] of sideways()) {
+    const month = region.querySelector('.now');
+    if (positions.has(name)) region.scrollLeft = positions.get(name);
+    else if (month) region.scrollLeft = month.getBoundingClientRect().right - region.getBoundingClientRect().right + 8;
+  }
+}
+
+/** Replaces the page, keeping the cursor and any text typed while the change was being saved. */
+function replaceView(content, samePage) {
+  const positions = new Map(samePage ? sideways().map(([name, region]) => [name, region.scrollLeft]) : []);
+  drawView(content);
+  scrollSideways(positions);
+}
+
+function drawView(content) {
+  const before = document.activeElement;
+  const typed = before?.id && before.value !== before.defaultValue ? before.value : undefined;
+  document.getElementById('view').replaceChildren(content);
+  const after = before?.id && document.getElementById(before.id);
+  if (!after || after === before) return;
+  after.focus();
+  if (after.matches('input') && typed !== undefined) after.value = typed;
+}
+
+/** Changes what the pages show. */
+function show(options) {
+  Object.assign(state, options);
+  return render().catch(showError);
+}
+
+/** Every page follows the year in the header, and reads its data. Expenses are compared with the year before. */
+const selectYear = (year) => show({ year, compareYear: null });
+
+/** Opens one table of the expenses of a year. */
+function openExpenses(year, table) {
+  Object.assign(state, { year, compareYear: null, expensesAs: 'tables', houseId: null });
+  section = table;
+  location.hash = '#/monthly';
+}
+
+/** Opens a page on one of its cards. */
+function openCard(page, id) {
+  section = id;
+  if (currentPage() === page) scrollToSection();
+  else location.hash = `#/${page}`;
+}
+
+/** Closes a year and shows the expenses of the next one, ready to be filled in. */
+async function closeYear(year) {
+  if (!await change(() => api.closeYear(year))) return;
+  if (currentPage() !== 'monthly') openExpenses(year + 1, null);
+  else await selectYear(year + 1).then(scrollToSection);
+}
+
+/** Keeps the order of the cards. The page is not drawn again, so what is typed in a form stays there. */
+async function saveOrder(layout, ids) {
+  // Cards that are not shown now, such as those of another house, keep their place in the list.
+  const others = (state.config.preferences.cards[layout] ?? []).filter((id) => ids.length > 0 && !ids.includes(id));
+  try {
+    state.config.preferences = await api.savePreferences({ cards: { [layout]: [...ids, ...others].slice(0, 60) } });
+  } catch (error) {
+    showError(error);
+  }
+}
+
+/** Draws the current page. Returns false when another page was asked for in the meantime. */
 export async function render() {
   renderCount += 1;
   const thisRender = renderCount;
   const page = currentPage();
   applyPreferences();
+  // A closed year shows what was saved when it was closed.
+  const closing = YEAR_PAGES.includes(page) && state.config.closedYears.includes(state.year) ? await api.closing(state.year) : null;
   const context = {
     page,
+    closing,
     state,
-    now: new Date(),
+    now: currentDate(),
     change,
-    selectYear(year) {
-      state.year = year;
-      return render().catch(showError);
-    },
+    selectYear,
+    show,
+    openExpenses,
+    openCard,
+    closeYear,
+    reopenYear: (year) => change(() => api.reopenYear(year)),
+    hideNotice: () => show({ noticeHidden: true }),
   };
-  const content = await PAGES[page](context);
-  if (thisRender !== renderCount) return; // the user already moved on
+  const [content, shownNotices] = await Promise.all([PAGES[page](context), notices(context)]);
+  if (thisRender !== renderCount) return false; // the user already moved on
   document.title = `${t(`tabs.${page}`)} · ${t('appName')}`;
+  const choosingYear = document.activeElement?.id === 'year';
   document.getElementById('header').replaceChildren(...header(page));
-  document.getElementById('view').replaceChildren(content);
+  if (choosingYear) document.getElementById('year')?.focus();
+  document.getElementById('notice').replaceChildren(...[...shownNotices, closing && page !== 'closing' && closedNotice(context)].filter(Boolean));
+  const current = document.querySelector('nav [aria-current]');
+  if (current) current.parentElement.scrollLeft = current.offsetLeft - (current.parentElement.clientWidth - current.offsetWidth) / 2;
+  if (page !== 'closing') {
+    const layout = page === 'monthly' && state.expensesAs === 'charts' ? 'charts' : page;
+    movableCards(content, state.config.preferences.cards[layout], (ids) => saveOrder(layout, ids));
+  }
+  replaceView(content, page === shownPage);
+  shownPage = page;
+  return true;
+}
+
+function scrollToSection() {
+  const target = section && document.getElementById(section);
+  section = null;
+  if (target) target.scrollIntoView();
+  else window.scrollTo(0, 0);
 }
 
 export async function start() {
+  installPopups();
+  state.lastPurchase = null;
   try {
     Object.assign(state, await api.state());
-    state.year = defaultYear(state.years, new Date().getFullYear());
-    window.addEventListener('hashchange', () => render().then(() => window.scrollTo(0, 0)).catch(showError));
+    // Until it is closed, last year is still the one in use.
+    const end = yearEnd(state, currentDate());
+    state.year = end?.canClose ? end.year : currentDate().getFullYear();
+    window.addEventListener('hashchange', () => render().then((shown) => shown && scrollToSection()).catch(showError));
     await render();
   } catch (error) {
     showError(error);

@@ -24,6 +24,8 @@ await store.setOwner('revenues:vencimento-rui', rui.id);
 await store.setOwner('expenses:seguro', rui.id);
 
 const house = await dummyHouse(store);
+await store.updateHouseholdItem('houses', house.id, { ...house, mainHome: true, owners: [ana.id, rui.id] });
+await store.addHouseholdItem('houses', { name: 'Casa da praia', type: 'house', ownership: 'owned', paysCondominium: false, residents: [ana.id, rui.id, eva.id], owners: [rui.id] });
 await addDummyExpenses(store, year - 1);
 await addDummyExpenses(store, year, { factor: 1.03, months });
 if (months > 1) await store.updateBill(year, 'water', house.id, months - 2, { amount: null }); // something missing
@@ -33,7 +35,9 @@ await store.addHouseholdItem('contracts', { houseId: flat.id, kind: 'electricity
 await store.addHouseholdItem('contracts', { houseId: flat.id, kind: 'electricity', provider: 'Luz Nova', from: `${year}-03-01` });
 await store.addHouseholdItem('contracts', { houseId: flat.id, kind: 'water', provider: 'Águas Exemplo', from: `${year - 1}-01-01` });
 // The rent went up in July, and a garage is rented to someone else.
-const garage = await store.addHouseholdItem('houses', { name: 'Garagem', type: 'garage', ownership: 'letOut', paysCondominium: true, residents: [], from: `${year - 2}-05-10` });
+const garage = await store.addHouseholdItem('houses', { name: 'Garagem', type: 'garage', ownership: 'letOut', paysCondominium: true, residents: [], from: `${year - 2}-05-10`,
+  owners: [ana.id, rui.id], address: { street: 'Rua Exemplo, 1, Cave', postalCode: '0000-000', locality: 'Localidade', parish: 'Freguesia Exemplo', municipality: 'Concelho', district: 'Lisboa', country: 'Portugal' },
+  taxRecord: { initialValue: 9000, taxValue: 9500.5, buildingId: 'U-000-A', buildingType: 'urban', article: '000', fraction: 'A', floor: 'Cave', matrixYear: 1999 } });
 for (const [houseId, kind, amount, from] of [
   [flat.id, 'rent', 600, `${year - 1}-01-01`], [flat.id, 'rent', 620, `${year}-07-01`], [house.id, 'condominium', 50, `${year - 1}-01-01`],
   [garage.id, 'rentIncome', 80, `${year - 1}-03-01`], [garage.id, 'rentIncome', 85, `${year}-03-01`], [garage.id, 'condominium', 12, `${year - 1}-01-01`],
@@ -74,6 +78,7 @@ for (const [day, type, amount, km, title, parts] of [
   ['05-12', 'repair', 85, 92_400, 'Sensor', []], ['06-28', 'insurance', 210, null, 'Seguro anual', []], ['09-02', 'repair', 160, 95_800, 'Dois pneus', ['frontTyres']]]) {
   if (`${year}-${day}` <= lastDay) await store.addCarEntry('maintenance', { carId: car.id, type, date: `${year}-${day}`, month: `${year}-${day.slice(0, 2)}`, amount, km, title, notes: '', parts });
 }
+await store.addCarEntry('maintenance', { carId: car.id, type: 'repair', date: `${year - 2}-04-11`, month: `${year - 2}-04`, amount: 240, km: 72_300, title: 'Quatro pneus', notes: 'Oficina Exemplo', parts: ['frontTyres', 'rearTyres'] });
 await store.addCarEntry('maintenance', { carId: car.id, type: 'service', date: `${year - 1}-02-03`, month: `${year - 1}-02`, amount: 180, km: 80_900, title: 'Revisão grande', notes: '', parts: ['lpgFilter', 'shocks', 'brakes'] });
 for (const supply of ['water', 'electricity', 'gas']) for (const houseId of [house.id, flat.id]) {
   await store.addTariff(supply, { houseId, ...dummyTariff(supply, `${year - 2}-01-01`) });

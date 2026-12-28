@@ -1,8 +1,14 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { carProblem, costTotals, currentKm, electrificationsOf, fuelSummary, fuelsInYear, fuelsOf, parsePlate, parsePrice, parseRegistrationNumber, partAlerts, partsOf, powertrain, savedPlate, totalsByMonth, withDistances } from '../public/js/car.js';
+import { carProblem, costTotals, currentKm, electrificationsOf, fuelSummary, fuelsInYear, fuelsOf, parsePlate, parsePrice, parseRegistrationNumber, partAlerts, partsOf, powertrain, savedPlate, searchMaintenance, totalsByMonth, withDistances } from '../public/js/car.js';
 
 const refuel = (fuel, date, km, more) => ({ carId: 'a', fuel, date, month: date.slice(0, 7), km, price: 1, amount: 10, ...more });
+
+test('maintenance is found in every year, the newest first', () => {
+  const entries = [['2028-04-01', 'Quatro pneus'], ['2030-02-01', 'Óleo'], ['2029-09-01', 'Pneu furado']].map(([date, title]) => ({ date, title }));
+  const find = (text) => searchMaintenance(entries, text, ({ title }) => title).map(({ date }) => date.slice(0, 4));
+  assert.deepEqual(['pneus', 'PNEU', 'pneu furado', 'oleo', 'travões', '  '].map(find), [['2029', '2028'], ['2029', '2028'], ['2029'], ['2030'], [], []]);
+});
 
 test('the numbers of a registration certificate are read as they are printed', () => {
   const read = (name, ...texts) => texts.map((text) => parseRegistrationNumber(name, text));

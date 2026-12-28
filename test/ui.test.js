@@ -106,6 +106,12 @@ test('the interface works from the landing page to the settings', async (t) => {
     await until(() => /Já existe um membro/.test($('.toast')?.textContent));
   });
 
+  await t.test('a mistake stays until it is closed', () => {
+    assert.equal($('.toast-time'), null);
+    $('.toast [aria-label="Fechar"]').click();
+    assert.equal($('.toast'), null);
+  });
+
   await t.test('a line can be given to a member, in the settings', async () => {
     assert.equal($('#owners'), null);
     assert.equal($('#design'), null);
@@ -119,10 +125,30 @@ test('the interface works from the landing page to the settings', async (t) => {
   });
 
   await t.test('a change can be undone', async () => {
-    $('.toast button').click();
+    $('.toast .undo').click();
     await until(() => !$('.toast'));
     assert.equal((await store.getConfig()).owners['expenses:casa'], undefined);
     assert.equal($('[data-line="expenses:casa"]').value, '');
+  });
+
+  await t.test('a message leaves when its time ends, which is chosen in the settings', async () => {
+    const save = async () => {
+      fire(Object.assign($('[data-line="expenses:casa"]'), { value: $('[data-line="expenses:casa"]').value ? '' : ana.id }), 'change');
+      await until(() => $('.toast'));
+    };
+    await save();
+    assert.equal($('.toast-time').style.animationDuration, '5s');
+    fire($('.toast-time'), 'animationend');
+    assert.equal($('.toast'), null);
+    for (const time of [20, 0]) {
+      $(`[name="messageTime"][value="${time}"]`).click();
+      await until(() => $(`[name="messageTime"][value="${time}"]`).hasAttribute('checked'));
+      await save();
+      assert.equal($('.toast-time')?.style.animationDuration, time ? `${time}s` : undefined);
+      $('.toast [aria-label="Fechar"]').click();
+    }
+    $('[name="messageTime"][value="5"]').click();
+    await until(() => $('[name="messageTime"][value="5"]').hasAttribute('checked'));
   });
 
   await t.test('the year is only in the header of the pages that use it, and every page follows it', async () => {
@@ -147,7 +173,7 @@ test('the interface works from the landing page to the settings', async (t) => {
     await until(() => document.documentElement.dataset.theme === 'dark');
     $('[name="accent"][value="violet"]').click();
     await until(() => document.documentElement.dataset.accent === 'violet');
-    assert.deepEqual((await store.getConfig()).preferences, { language: 'en', theme: 'dark', accent: 'violet', cards: {}, noCar: false, tariffsChecked: null });
+    assert.deepEqual((await store.getConfig()).preferences, { language: 'en', theme: 'dark', accent: 'violet', messageTime: 5, cards: {}, noCar: false, tariffsChecked: null });
   });
 });
 
@@ -805,6 +831,27 @@ test('the car page', async (t) => {
     await until(() => rows('refuels').length === 2);
   });
 
+  await t.test('the maintenance of every year and vehicle can be searched', async () => {
+    const [first, second] = (await store.getCar()).cars;
+    const add = (carId, year, title, parts) => store.addCarEntry('maintenance', { carId, type: 'repair', date: `${year}-05-02`, month: `${year}-05`, amount: 80, km: 900, title, notes: '', parts });
+    const saved = [await add(first.id, YEAR - 3, 'Troca', ['frontTyres']), await add(second.id, YEAR - 1, 'Pneu furado', [])];
+    await main.start();
+    const search = (id, value, event) => fire(Object.assign($(`#maintenance-${id}`), { value }), event);
+    assert.equal($('#maintenance-found').textContent, '');
+    search('text', 'pneus', 'input');
+    const found = () => rows('maintenance-found').map(([date, name]) => `${date.slice(-2)} ${name}`);
+    assert.deepEqual(found(), [`${(YEAR - 1) % 100} ${second.name}`, `${(YEAR - 3) % 100} ${first.name}`]);
+    assert.match($('#maintenance-found .found').textContent, /^Última vez em 02\/05/);
+    search('car', first.id, 'change');
+    assert.equal(found().length, 1);
+    search('text', 'xyz', 'input');
+    assert.match($('#maintenance-found').textContent, /Nada encontrado/);
+    $('#maintenance-search-form button').click();
+    assert.equal($('#maintenance-found').textContent, '');
+    for (const { id } of saved) await store.removeCarEntry('maintenance', id);
+    await main.start();
+  });
+
   await t.test('a car that was scrapped shows what it cost, and takes nothing in the years after', async () => {
     const [first, second] = (await store.getCar()).cars;
     await store.updateHouseholdItem('cars', second.id, { ...second, endedOn: `${YEAR - 1}-10-01`, endReason: 'scrapped' });
@@ -903,6 +950,48 @@ test('the profile: members, houses, contracts and cars', async (t) => {
     [house] = (await store.getHousehold()).houses;
     assert.equal(house.residents.length, 2);
     assert.match($('#houses .item').textContent, /Casa <b>.*Perto do rio.*Vivenda · Arrendado a um senhorio · sem condomínio.*Ana, Rui/);
+  });
+
+  await t.test('the tax number of a member and the tax document of a property can be read without editing', async () => {
+    const row = () => $('#members li');
+    row().querySelector('.actions button').click();
+    row().querySelector('form').elements.nif.value = '123456789';
+    fire(row().querySelector('form'), 'submit');
+    await until(() => /NIF: 123 456 789/.test(row().textContent));
+    assert.equal($('#houses .about details'), null); // nothing is known yet
+    $('#houses .about button').click();
+    type('house', { initialValue: '1 000,50', parish: 'Freguesia Exemplo', buildingType: 'urban', article: '12', matrixYear: '1999' });
+    submit('house');
+    await until(() => $('#houses .about .all-data'));
+    const facts = [...document.querySelectorAll('#houses .about .facts > div')].map((fact) => [...fact.children].map((part) => part.textContent.replace(/\s/g, ' ')));
+    assert.deepEqual(facts, [['Valor inicial (€)', '1 000,50'], ['Tipo de prédio', 'Urbano'], ['Artigo', '12'], ['Ano de inscrição na matriz', '1999']]);
+    $('#houses .about button').click();
+    assert.equal(input('house', 'initialValue').value.replace(/\s/g, ' '), '1 000,50');
+    [...document.querySelectorAll('#house-form .actions button')][1].click();
+  });
+
+  await t.test('each member has a badge for the houses they own or live in, which says what they are', async () => {
+    const [ana, rui] = await store.getMembers();
+    const badges = () => [...document.querySelectorAll('#members .house-badge')];
+    assert.deepEqual(badges().map((badge) => badge.querySelector('svg').dataset.kind), ['rented', 'rented']);
+    assert.match(badges()[0].dataset.tip, /^Arrendado a um senhorio · vive nele/);
+    $('#houses .about button').click();
+    assert.equal(input('house', 'owners').closest('fieldset').hidden, true); // it belongs to the landlord
+    type('house', { ownership: 'owned' });
+    assert.equal(input('house', 'owners').closest('fieldset').hidden, false);
+    document.querySelector(`#house-form [name="owners"][value="${ana.id}"]`).click();
+    document.querySelector(`#house-form [name="residents"][value="${rui.id}"]`).click();
+    input('house', 'mainHome').click();
+    submit('house');
+    await until(() => badges().length === 1);
+    assert.equal(badges()[0].querySelector('svg').dataset.kind, 'main');
+    assert.equal(badges()[0].dataset.tip, 'Habitação principal · proprietário · vive nele');
+    assert.match($('#houses .about').textContent, /Morada: .*Freguesia Exemplo, Portugal.*Proprietários: Ana/);
+    badges()[0].click();
+    assert.equal(document.activeElement, $('#houses .house'));
+    await store.updateHouseholdItem('houses', house.id, { ...(await store.getHousehold()).houses[0], ownership: 'rented', mainHome: false, residents: [ana.id, rui.id] });
+    await main.start();
+    await until(() => badges().length === 2);
   });
 
   await t.test('a new rent closes the one before, and fills the month in the expenses', async () => {
@@ -1088,7 +1177,7 @@ test('the profile: members, houses, contracts and cars', async (t) => {
   await t.test('who has a house or a car is not removed', async () => {
     $('#members .danger').click();
     $('#members .danger').click();
-    await until(() => /usa um imóvel ou tem um veículo/.test($('.toast')?.textContent));
+    await until(() => /usa ou possui um imóvel, ou tem um veículo/.test($('.toast')?.textContent));
     assert.equal((await store.getMembers()).length, 2);
   });
 

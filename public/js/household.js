@@ -12,6 +12,30 @@ export const OWNERSHIPS = ['owned', 'rented', 'letOut'];
 /** What is paid or received every month: the rent paid, the rent received and the condominium. */
 export const AMOUNT_KINDS = ['rent', 'rentIncome', 'condominium'];
 
+/** The kinds of property for the Portuguese tax office. */
+export const BUILDING_TYPES = ['urban', 'rural', 'mixed'];
+export const OLDEST_MATRIX_YEAR = 1900;
+/** What the tax document of a property (caderneta predial) says. All of it is optional. */
+export const TAX_TEXTS = { buildingId: 60, article: 20, fraction: 20, floor: 20 }; // with the longest length of each
+export const TAX_VALUES = ['initialValue', 'taxValue'];
+export const emptyTaxRecord = () => ({ initialValue: null, taxValue: null, buildingId: '', buildingType: null, article: '', fraction: '', floor: '', matrixYear: null });
+
+/** Where a property is, with the longest length of each part. All of it is optional. */
+export const ADDRESS_TEXTS = { street: 120, postalCode: 12, locality: 60, parish: 80, municipality: 60, district: 60, country: 60 };
+export const emptyAddress = () => Object.fromEntries(Object.keys(ADDRESS_TEXTS).map((name) => [name, '']));
+export const DISTRICTS = ['Aveiro', 'Beja', 'Braga', 'Bragança', 'Castelo Branco', 'Coimbra', 'Évora', 'Faro', 'Guarda', 'Leiria', 'Lisboa', 'Portalegre', 'Porto', 'Santarém', 'Setúbal',
+  'Viana do Castelo', 'Vila Real', 'Viseu', 'Região Autónoma dos Açores', 'Região Autónoma da Madeira'];
+export const isInPortugal = ({ country }) => /^(portugal)?$/i.test(country.trim());
+/** A Portuguese postal code is saved as 0000-000. Those of other countries stay as they are typed. */
+export const savedPostalCode = (address) => (isInPortugal(address) ? address.postalCode.trim().replace(/^(\d{4})[\s-]*(\d{3})$/, '$1-$2') : address.postalCode.trim());
+export const isPostalCode = (address) => !address.postalCode || !isInPortugal(address) || /^\d{4}-\d{3}$/.test(address.postalCode);
+
+/** What a property is for the family: its main home, another one it bought, one rented to others, or one it rents. */
+export function houseStatus({ ownership, mainHome }) {
+  if (ownership !== 'owned') return ownership;
+  return mainHome ? 'main' : 'owned';
+}
+
 /** Whether the family lives there, so it needs residents and contracts. A garage or a house rented to others does not. */
 export const isHome = ({ type, ownership }) => !['garage', 'storage', 'shop', 'land', 'other'].includes(type) && ownership !== 'letOut';
 /** Which amounts a house has now. */

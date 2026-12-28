@@ -15,7 +15,7 @@ async function dataFolder(files) {
 }
 
 const folder = await dataFolder({
-  'household/members.json': { members: [{ id: 'm1', name: 'Zulmira' }] },
+  'household/members.json': { members: [{ id: 'm1', name: 'Zulmira', nif: '299999998' }] },
   'household/vehicles.json': { vehicles: [{ plate: 'ZZ-98-ZZ', registration: { engineSize: 7654, co2: 12 } }] },
   'years/2030/food.json': { entries: [{ amount: 8765.4 }, { amount: 91.37, description: 'Mercearia Fictícia' }, { amount: 5 }, { amount: 0.0043 }] },
   'backup/2030/household/members.json': { members: [{ name: 'Antiga' }] },
@@ -27,6 +27,7 @@ const find = (text, known) => findPersonal(values, [{ place: 'a.js', text }], kn
 test('names and plates of the family are found in any text, with the line', () => {
   assert.deepEqual(find('first\nconst name = "Zulmira";'), [{ place: 'a.js', line: 2, source: 'household/members.json, name', identifies: true }]);
   for (const text of ['ZZ-98-ZZ', 'zz ZZ98ZZ']) assert.equal(find(text)[0].identifies, true, text);
+  for (const text of ['299999998', '299 999 998']) assert.equal(find(text)[0].identifies, true, text);
   assert.deepEqual(find('Zulmirando'), []); // part of another word
 });
 

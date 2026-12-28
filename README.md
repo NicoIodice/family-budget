@@ -52,7 +52,7 @@ Data folder, with each kind of data in its own file:
 
 In the code a property is a "house" and a vehicle is a "car".
 
-The districts, municipalities and parishes in `server/catalog/places.json` come from the [Carta Administrativa Oficial de Portugal 2025](https://www.dgterritorio.gov.pt/cartografia/cartografia-tematica/caop) of the Direção-Geral do Território, [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/), without the maps and with the municipalities of the islands together by region. For a newer version, download the table of parishes and run `node scripts/places.js <Areas_Freguesia_CAOP<year>.csv>`.
+The districts, municipalities and parishes in `server/catalog/places.json` come from the [Carta Administrativa Oficial de Portugal 2025](https://www.dgterritorio.gov.pt/cartografia/cartografia-tematica/caop) of the Direção-Geral do Território, [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/), without the maps. Their codes, and the districts of the islands, are those of the [table of the tax office](https://www.portaldasfinancas.gov.pt/pt/download/TabelaFreguesias.pdf) of 2015, and of the [table of the parishes restored in 2025](https://economiafinancas.com/codigos-das-freguesias-e-dos-servicos-de-financas/), which has the codes of INE. For a newer version, download the three tables, turn the PDF into text with `pdftotext -enc UTF-8 -layout`, run `node scripts/places.js <Areas_Freguesia_CAOP<year>.csv> <TabelaFreguesias.txt> <restored>.xlsx`, and check the names that it shows.
 
 The lists of companies and vehicle models are in `server/catalog/`. After changing one, increase its `version`: the data folder is then updated, and keeps what was typed by hand.
 

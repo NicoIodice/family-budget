@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
 import { ADDRESS_TEXTS, amountPeriods, billSlots, carsOf, emptyAddress, emptyTaxRecord, expectedAmounts, houseOf, houseStatus, placeOptions, kindsClash, missingSetup, monthsBetween, oldTariffs, rentIncomeLines, servicesWithout } from '../public/js/household.js';
-import { DISTRICTS, prepareCatalog } from '../server/catalog.js';
+import { DISTRICTS, prepareCatalog, withPlaceCodes } from '../server/catalog.js';
 import { closingOf } from '../server/closing.js';
 import { migrate } from '../server/migrate.js';
 import { openStore } from '../server/open-store.js';
@@ -341,8 +341,14 @@ test('a property has owners of the family, an address, and may be the main home'
 test('the places of an address are inside each other', () => {
   const values = (options) => options.map(({ value }) => value);
   const municipalities = Object.values(DISTRICTS).flatMap(Object.values);
-  assert.deepEqual([Object.keys(DISTRICTS).length, municipalities.length, municipalities.flat().length], [20, 308, 3259]);
+  assert.deepEqual([Object.keys(DISTRICTS).length, municipalities.length, municipalities.flat().length], [22, 308, 3259]);
   assert.ok(municipalities.flat().every((name) => name.length <= ADDRESS_TEXTS.parish));
+
+  // Every place has a code, which is not repeated inside the one it belongs to.
+  for (const places of [Object.keys(DISTRICTS), ...Object.values(DISTRICTS).map(Object.keys), ...municipalities]) {
+    assert.ok(places.every((name) => /^[\dA-Z]{2} - \S/.test(name)));
+    assert.equal(new Set(places.map((name) => name.slice(0, 2))).size, places.length);
+  }
 
   const districts = { Norte: { Lagoa: ['A'], Vila: ['B', 'C'] }, Sul: { Lagoa: ['D'] } };
   const at = (district, municipality) => placeOptions(districts, { district, municipality });
@@ -351,6 +357,26 @@ test('the places of an address are inside each other', () => {
   assert.deepEqual([values(at('', 'Vila').parishes), at('', 'Vila').districtOf], [['B', 'C'], 'Norte']);
   assert.deepEqual([values(at('', 'Lagoa').parishes), at('', 'Lagoa').districtOf, values(at('Sul', 'Lagoa').parishes)], [['A', 'D'], null, ['D']]);
   assert.deepEqual([at('Norte', 'Outra').parishes, at('', '').parishes], [[], []]);
+});
+
+test('the addresses saved before get the codes of the tax office', async () => {
+  const places = ({ district, municipality, parish }) => [district, municipality, parish];
+  const convert = (district, municipality, parish, country = 'Portugal') => places(withPlaceCodes({ ...emptyAddress(), district, municipality, parish, country }));
+  assert.deepEqual(convert('Lisboa', 'Sintra', 'Colares'), ['11 - Lisboa', '11 - Sintra', '05 - Colares']);
+  assert.deepEqual(convert('11 - Lisboa', '11 - Sintra', '05 - Colares'), ['11 - Lisboa', '11 - Sintra', '05 - Colares']);
+  assert.deepEqual(convert('Região Autónoma dos Açores', 'Lagoa', 'Cabouco'), ['21 - Ponta Delgada', '01 - Lagoa', '05 - Cabouco']);
+  assert.deepEqual(convert('Região Autónoma da Madeira', 'Calheta', ''), ['22 - Funchal', '01 - Calheta', '']);
+  assert.deepEqual(convert('Lisboa', 'Outro', 'Nome antigo'), ['11 - Lisboa', 'Outro', 'Nome antigo']);
+  assert.deepEqual(convert('Lisboa', 'Sintra', 'Nome antigo'), ['11 - Lisboa', '11 - Sintra', 'Nome antigo']);
+  assert.deepEqual(convert('', 'Lagoa', ''), ['', 'Lagoa', '']); // there are two
+  assert.deepEqual(convert('Região Autónoma dos Açores', '', ''), ['Região Autónoma dos Açores', '', '']);
+  assert.deepEqual(convert('Lisboa', 'Sintra', '', 'Espanha'), ['Lisboa', 'Sintra', '']);
+
+  const storage = createMemoryStorage();
+  await storage.write('household/properties', { schemaVersion: 2, properties: [{ id: 'h', name: 'Casa', address: { ...emptyAddress(), district: 'Lisboa', municipality: 'Sintra', country: 'Portugal' } }] });
+  await migrate(storage);
+  const { schemaVersion, properties } = await storage.read('household/properties');
+  assert.deepEqual([schemaVersion, places(properties[0].address)], [3, ['11 - Lisboa', '11 - Sintra', '']]);
 });
 
 test('a closed year does not repeat the data of the tax office', () => {

@@ -102,8 +102,8 @@ const MOST_OPTIONS = 80; // in a longer list it is easier to type
 let combos = 0;
 
 /**
- * A text input with a list that gets shorter while typing. getOptions() returns [{ value, detail }]. What is not in
- * the list can be used too. onchoose(value) runs when the value changes.
+ * A text input with a list that gets shorter while typing. getOptions() returns [{ value, detail, name }]. What is not in
+ * the list can be used too. "name" is another way to type a value, used when only one option has it. onchoose(value) runs when the value changes.
  */
 export function comboInput({ onchoose, ...attributes }, getOptions) {
   combos += 1;
@@ -123,7 +123,9 @@ export function comboInput({ onchoose, ...attributes }, getOptions) {
   };
   const follow = ({ target }) => { if (target !== list) place(list, wrapper, 'below'); };
   const use = (value) => {
-    input.value = getOptions().find((option) => plain(option.value) === plain(value))?.value ?? value.trim();
+    const all = getOptions();
+    const named = all.filter(({ name }) => name && plain(name) === plain(value));
+    input.value = (all.find((option) => plain(option.value) === plain(value)) ?? (named.length === 1 ? named[0] : null))?.value ?? value.trim();
     close();
     onchoose?.(input.value);
   };

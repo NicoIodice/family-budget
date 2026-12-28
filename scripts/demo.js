@@ -36,7 +36,7 @@ await store.addHouseholdItem('contracts', { houseId: flat.id, kind: 'electricity
 await store.addHouseholdItem('contracts', { houseId: flat.id, kind: 'water', provider: 'Águas Exemplo', from: `${year - 1}-01-01` });
 // The rent went up in July, and a garage is rented to someone else.
 const garage = await store.addHouseholdItem('houses', { name: 'Garagem', type: 'garage', ownership: 'letOut', paysCondominium: true, residents: [], from: `${year - 2}-05-10`,
-  owners: [ana.id, rui.id], address: { street: 'Rua Exemplo, 1, Cave', postalCode: '0000-000', locality: 'Localidade', parish: 'Freguesia Exemplo', municipality: 'Concelho', district: 'Lisboa', country: 'Portugal' },
+  owners: [ana.id, rui.id], address: { street: 'Rua Exemplo, 1, Cave', postalCode: '0000-000', locality: 'Localidade', parish: 'Freguesia Exemplo', municipality: 'Concelho', district: '11 - Lisboa', country: 'Portugal' },
   taxRecord: { initialValue: 9000, taxValue: 9500.5, buildingId: 'U-000-A', buildingType: 'urban', article: '000', fraction: 'A', floor: 'Cave', matrixYear: 1999 } });
 for (const [houseId, kind, amount, from] of [
   [flat.id, 'rent', 600, `${year - 1}-01-01`], [flat.id, 'rent', 620, `${year}-07-01`], [house.id, 'condominium', 50, `${year - 1}-01-01`],

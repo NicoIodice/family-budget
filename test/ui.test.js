@@ -987,16 +987,16 @@ test('the profile: members, houses, contracts and cars', async (t) => {
       return found;
     };
     choose('parish', '');
-    choose('municipality', 'sintra'); // fills the district, and corrects the capitals
-    assert.deepEqual(values(), ['Lisboa', 'Sintra', '']);
-    assert.ok(offered('parish').includes('Colares'));
+    choose('municipality', 'sintra'); // fills the district, and adds the code
+    assert.deepEqual(values(), ['11 - Lisboa', '11 - Sintra', '']);
+    assert.ok(offered('parish').includes('05 - Colares'));
     choose('parish', 'Colares');
     choose('municipality', 'Cascais');
-    assert.deepEqual(values(), ['Lisboa', 'Cascais', '']);
+    assert.deepEqual(values(), ['11 - Lisboa', '05 - Cascais', '']);
     choose('parish', 'Nome antigo'); // is not in the list
     choose('district', 'Faro');
-    assert.deepEqual(values(), ['Faro', '', '']);
-    assert.ok(offered('municipality').includes('Tavira') && !offered('municipality').includes('Sintra'));
+    assert.deepEqual(values(), ['08 - Faro', '', '']);
+    assert.ok(offered('municipality').includes('14 - Tavira') && !offered('municipality').includes('11 - Sintra'));
     choose('country', 'Espanha');
     assert.deepEqual(offered('district'), []);
     [...document.querySelectorAll('#house-form .actions button')][1].click();

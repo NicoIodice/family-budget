@@ -58,14 +58,17 @@ function applyPreferences() {
 const hideMessage = () => document.getElementById('message').replaceChildren();
 
 /**
- * A message on the right of the page, with an optional button. With a time, in seconds, a bar shows what is left of it
+ * A message at the top right of the page, with an optional button. With a time, in seconds, a bar shows what is left of it
  * and the message leaves when it ends. The style sheet stops the bar while the message is being used or is covered.
  */
 function showMessage(text, { action, time } = {}) {
   const bar = time > 0 && h('div', { class: 'toast-time', 'aria-hidden': 'true', onanimationend: hideMessage });
   if (bar) bar.style.animationDuration = `${time}s`;
-  document.getElementById('message').replaceChildren(h('div', { class: 'toast' }, h('span', { class: 'grow' }, text), action,
-    h('button', { type: 'button', 'aria-label': t('close'), onclick: hideMessage }, '✕'), bar));
+  const toast = h('div', { class: 'toast' }, h('span', { class: 'grow' }, text), action,
+    h('button', { type: 'button', 'aria-label': t('close'), onclick: hideMessage }, '✕'), bar);
+  // Below the header, whose height depends on the page and on the window, or at the top when it scrolled away.
+  toast.style.top = `${Math.max(0, document.getElementById('header').getBoundingClientRect().bottom) + 12}px`;
+  document.getElementById('message').replaceChildren(toast);
 }
 
 /** After a change, offers to undo it for a while. */

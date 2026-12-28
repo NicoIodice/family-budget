@@ -13,9 +13,12 @@ const year = now.getMonth() === 0 ? now.getFullYear() - 1 : now.getFullYear();
 const months = now.getMonth() === 0 ? 12 : now.getMonth() + 1;
 const { store, dataDir } = await dummyStore({
   years: [dummyYear(year - 2, -200), dummyYear(year - 1, -100), dummyYear(year)],
-  members: ['Ana', 'Rui'],
+  members: ['Ana', 'Rui', 'Eva'],
 });
-const [ana, rui] = (await store.getConfig()).members;
+const [ana, rui, eva] = (await store.getConfig()).members;
+await store.updateMember(ana.id, { name: 'Ana', gender: 'female', taxRole: 'taxpayerA' });
+await store.updateMember(rui.id, { name: 'Rui', gender: 'male', taxRole: 'taxpayerB' });
+await store.updateMember(eva.id, { name: 'Eva', gender: 'female', taxRole: 'dependent' });
 await store.setOwner('revenues:vencimento-ana', ana.id);
 await store.setOwner('revenues:vencimento-rui', rui.id);
 await store.setOwner('expenses:seguro', rui.id);
@@ -25,14 +28,22 @@ await addDummyExpenses(store, year - 1);
 await addDummyExpenses(store, year, { factor: 1.03, months });
 if (months > 1) await store.updateBill(year, 'water', house.id, months - 2, { amount: null }); // something missing
 // A rented house where only one of them lives, that changed company this year.
-const flat = await store.addHouseholdItem('houses', { name: 'Estúdio', ownership: 'rented', paysCondominium: false, residents: [rui.id], from: `${year - 1}-01-01` });
+const flat = await store.addHouseholdItem('houses', { name: 'Estúdio', type: 'apartment', ownership: 'rented', paysCondominium: false, residents: [rui.id], from: `${year - 1}-01-01` });
 await store.addHouseholdItem('contracts', { houseId: flat.id, kind: 'electricity', provider: 'Luz Antiga', from: `${year - 1}-01-01`, to: `${year}-02-28` });
 await store.addHouseholdItem('contracts', { houseId: flat.id, kind: 'electricity', provider: 'Luz Nova', from: `${year}-03-01` });
 await store.addHouseholdItem('contracts', { houseId: flat.id, kind: 'water', provider: 'Águas Exemplo', from: `${year - 1}-01-01` });
+// The rent went up in July, and a garage is rented to someone else.
+const garage = await store.addHouseholdItem('houses', { name: 'Garagem', type: 'garage', ownership: 'letOut', paysCondominium: true, residents: [], from: `${year - 2}-05-10` });
+for (const [houseId, kind, amount, from] of [
+  [flat.id, 'rent', 600, `${year - 1}-01-01`], [flat.id, 'rent', 620, `${year}-07-01`], [house.id, 'condominium', 50, `${year - 1}-01-01`],
+  [garage.id, 'rentIncome', 80, `${year - 1}-03-01`], [garage.id, 'rentIncome', 85, `${year}-03-01`], [garage.id, 'condominium', 12, `${year - 1}-01-01`],
+]) await store.addHouseholdItem('amounts', { houseId, kind, amount, from });
 for (let month = 0; month < months; month += 1) {
   await store.updateBill(year - 1, 'electricity', flat.id, month, { amount: 31 + month });
   await store.updateBill(year, 'electricity', flat.id, month, { amount: 30 + month });
   await store.updateBill(year, 'water', flat.id, month, { amount: 14 });
+  if (month < months - 1) await store.updateBill(year, 'rent', flat.id, month, { amount: month < 6 ? 600 : 620, paid: true });
+  await store.updateBill(year, 'condominium', garage.id, month, { amount: 12, paid: true });
   await store.addFood(year, { month, amount: 22 + month, description: 'Estúdio', houseId: flat.id });
 }
 // Two receipts with lines, one of them different from the amount paid.
@@ -43,8 +54,9 @@ await store.addReceipt({ source: 'demo:1', date: `${year}-12-05`, amount: 18.4, 
 await store.addReceipt({ source: 'demo:2', date: `${year - 1}-11-20`, amount: 6, description: 'Mercearia', items: [
   { name: 'Arroz carolino', quantity: 1, unit: 'un', price: 1.8, amount: 1.8 }, { name: 'Maçã', quantity: 2, unit: 'kg', price: 1.9, amount: 3.8 }] });
 // A car with two fuels, and refuels that continue from last year.
-const car = await store.addHouseholdItem('cars', { ownerId: ana.id, make: 'Exemplo', model: 'Um', version: '1.2', year: 2010, fuels: ['petrol', 'lpg'], lpgSince: 2018, plate: '00-AA-00' });
-const hybrid = await store.addHouseholdItem('cars', { ownerId: rui.id, make: 'Exemplo', model: 'Dois', year: 2023, fuels: ['petrol', 'electric'], plugIn: true });
+const car = await store.addHouseholdItem('cars', { kind: 'car', electrification: 'none', ownerId: ana.id, make: 'Exemplo', model: 'Um', version: '1.2', year: 2010, fuels: ['petrol', 'lpg'], lpgSince: 2018, plate: '00-AA-00' });
+const hybrid = await store.addHouseholdItem('cars', { kind: 'car', electrification: 'phev', ownerId: rui.id, make: 'Exemplo', model: 'Dois', year: 2023, fuels: ['petrol'] });
+await store.addHouseholdItem('cars', { kind: 'bicycle', electrification: 'none', ownerId: eva.id, make: 'Exemplo', model: 'Três', year: 2022, fuels: [] });
 await store.addCarEntry('refuels', { carId: hybrid.id, fuel: 'electric', date: `${year}-01-06`, month: `${year}-01`, km: 9000, price: 0.2, amount: 6 });
 await store.addCarEntry('refuels', { carId: hybrid.id, fuel: 'petrol', date: `${year}-01-08`, month: `${year}-01`, km: 9100, price: 1.8, amount: 45 });
 const lastDay = `${year}-${String(months).padStart(2, '0')}-20`;

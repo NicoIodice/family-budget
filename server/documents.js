@@ -35,10 +35,10 @@ export async function yearsWith(storage, pattern) {
   return [...new Set(years.map(([, year]) => Number(year)))].sort();
 }
 
-/** A list of items kept in one document, such as household/houses. */
-export function itemList(storage, key) {
+/** A list of items kept in one document, such as household/properties. */
+export function itemList(storage, key, schemaVersion = 1) {
   const name = key.split('/').at(-1);
-  const change = (action) => edit(storage, key, (saved) => saved ?? { schemaVersion: 1, [name]: [] }, (data) => action(data[name]));
+  const change = (action) => edit(storage, key, (saved) => saved ?? { schemaVersion, [name]: [] }, (data) => action(data[name]));
   return {
     all: async () => (await storage.read(key))?.[name] ?? [],
     add: (values) => change((items) => {
@@ -52,7 +52,7 @@ export function itemList(storage, key) {
 }
 
 /**
- * A list split by year, such as years/2030/car-refuels. yearOf(item) says where each item is kept, and checkYear(year)
+ * A list split by year, such as years/2030/vehicle-refuels. yearOf(item) says where each item is kept, and checkYear(year)
  * refuses changes to a year.
  */
 export function yearlyList(storage, name, yearOf, checkYear) {

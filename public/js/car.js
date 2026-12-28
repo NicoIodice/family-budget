@@ -1,22 +1,43 @@
-// Car calculations: refuels, costs per month and parts to change. No DOM and no server code.
+// Vehicle calculations: refuels, costs per month and parts to change. No DOM and no server code.
 import { MONTHS, sum } from './budget.js';
 
-export const FUELS = ['lpg', 'petrol', 'diesel', 'cng', 'electric'];
-export const FUEL_UNITS = { lpg: 'L', petrol: 'L', diesel: 'L', cng: 'kg', electric: 'kWh' };
+export const FUELS = ['lpg', 'petrol', 'diesel', 'electric'];
+export const FUEL_UNITS = { lpg: 'L', petrol: 'L', diesel: 'L', electric: 'kWh' };
 export const OLDEST_CAR = 1950;
 
-/** What moves a car, from its fuels: electric, plugin, hybrid (has an electric motor too), bifuel, or its only fuel. */
-export function powertrain({ fuels, plugIn }) {
-  if (fuels.length < 2) return fuels[0] ?? null;
-  if (fuels.includes('electric')) return plugIn ? 'plugin' : 'hybrid';
-  return 'bifuel';
+export const VEHICLE_KINDS = ['car', 'motorcycle', 'van', 'camper', 'boat', 'bicycle', 'scooter', 'other'];
+/** Kinds with a Portuguese number plate. The others can have any registration, or none. */
+const WITH_PLATE = ['car', 'motorcycle', 'van', 'camper'];
+/** Kinds that never burn fuel: they have an electric motor or none. */
+const LIGHT = ['bicycle', 'scooter'];
+/** Kinds whose parts do not wear with the km. */
+const WITHOUT_PARTS = ['boat', ...LIGHT];
+
+/**
+ * How much of the movement is electric: none, mhev (mild hybrid, the electric motor only helps), hev (hybrid that
+ * charges itself), phev (hybrid with a plug), erev (electric, with an engine that only charges it) and bev (electric).
+ */
+export const ELECTRIFICATIONS = ['none', 'mhev', 'hev', 'phev', 'erev', 'bev'];
+const WITH_PLUG = ['phev', 'erev', 'bev'];
+export const electrificationsOf = (kind) => (LIGHT.includes(kind) ? ['none', 'bev'] : ELECTRIFICATIONS);
+
+/** Whether a vehicle has to use a fuel that burns. */
+export const burnsFuel = ({ kind, electrification }) => !LIGHT.includes(kind) && electrification !== 'bev';
+/** Whether a vehicle can exist without any fuel, such as a bicycle or a trailer. */
+export const canHaveNoFuel = ({ kind, electrification }) => electrification === 'none' && [...LIGHT, 'other'].includes(kind);
+
+/** What can be put in a vehicle, from the fuels chosen. Electricity follows from having a plug. */
+export const fuelsOf = (vehicle, chosen) => FUELS.filter((fuel) =>
+  (fuel === 'electric' ? WITH_PLUG.includes(vehicle.electrification) : burnsFuel(vehicle) && chosen.includes(fuel)));
+
+/** What moves a vehicle: its electrification or, without one, bifuel or its only fuel. Null without a motor. */
+export function powertrain({ fuels, electrification = 'none' }) {
+  if (electrification !== 'none') return electrification;
+  return fuels.length > 1 ? 'bifuel' : fuels[0] ?? null;
 }
 
-/** What can be put in a car. A hybrid that has no plug makes its own electricity. */
-export const refuelFuels = (car) => (powertrain(car) === 'hybrid' ? car.fuels.filter((fuel) => fuel !== 'electric') : car.fuels);
-
-/** What could be put in a car in a year. LPG only counts from the year it was installed. */
-export const fuelsInYear = (car, year) => refuelFuels(car).filter((fuel) => fuel !== 'lpg' || !car.lpgSince || car.lpgSince <= year);
+/** What could be put in a vehicle in a year. LPG only counts from the year it was installed. */
+export const fuelsInYear = (car, year) => car.fuels.filter((fuel) => fuel !== 'lpg' || !car.lpgSince || car.lpgSince <= year);
 
 /** The formats of Portuguese plates, and the last year each was given to new cars. */
 const PLATES = [[/^[A-Z]{2}\d{4}$/, 1992], [/^\d{4}[A-Z]{2}$/, 2005], [/^\d{2}[A-Z]{2}\d{2}$/, 2020], [/^[A-Z]{2}\d{2}[A-Z]{2}$/, null]];
@@ -28,15 +49,16 @@ export function parsePlate(text) {
   return format ? { text: plain.match(/../g).join('-'), lastYear: format[1] } : null;
 }
 
-/** The first thing that makes no sense in a car, as the code of a message, or null. */
-export function carProblem({ year, fuels, lpgSince, plate }, currentYear) {
+/** The first thing that makes no sense in a vehicle, as the code of a message, or null. */
+export function carProblem({ kind, electrification, year, fuels, lpgSince, plate }, currentYear) {
   const has = (fuel) => fuels.includes(fuel);
   if (!Number.isInteger(year) || year < OLDEST_CAR || year > currentYear + 1) return 'invalidCarYear';
   if (has('petrol') && has('diesel')) return 'petrolAndDiesel';
-  if ((has('lpg') || has('cng')) && !has('petrol') && !has('diesel')) return 'gasNeedsFuel';
-  if (has('electric') && year < 1990) return 'electricTooOld';
+  if (has('lpg') && !has('petrol') && !has('diesel')) return 'gasNeedsFuel';
+  if (!['none', 'bev'].includes(electrification) && !has('petrol') && !has('diesel')) return 'hybridNeedsFuel';
+  if (electrification !== 'none' && WITH_PLATE.includes(kind) && year < 1990) return 'electricTooOld';
   if (lpgSince !== null && (!Number.isInteger(lpgSince) || lpgSince < year || lpgSince > currentYear + 1)) return 'invalidLpgYear';
-  if (!plate) return null;
+  if (!plate || !WITH_PLATE.includes(kind)) return null;
   const known = parsePlate(plate);
   if (!known) return 'invalidPlate';
   // An imported car can have a newer plate, but no car is newer than its plate.
@@ -60,8 +82,11 @@ export const PARTS = {
   shocks: { limit: 40_000, check: 0.5 },
 };
 
-export const partsOf = (car) => Object.keys(PARTS).filter((part) =>
-  (!PARTS[part].fuel || car.fuels.includes(PARTS[part].fuel)) && !(PARTS[part].engine && powertrain(car) === 'electric'));
+export const partsOf = (car) => (WITHOUT_PARTS.includes(car.kind) || !car.fuels.length ? [] : Object.keys(PARTS).filter((part) =>
+  (!PARTS[part].fuel || car.fuels.includes(PARTS[part].fuel)) && !(PARTS[part].engine && powertrain(car) === 'bev')));
+
+/** The plate as it is saved: in the Portuguese format or, for a boat or a bicycle, as it was typed. */
+export const savedPlate = (kind, text) => (WITH_PLATE.includes(kind) && text ? parsePlate(text)?.text ?? 'invalid' : text);
 
 const byDate = (a, b) => a.date.localeCompare(b.date) || (a.km ?? 0) - (b.km ?? 0);
 

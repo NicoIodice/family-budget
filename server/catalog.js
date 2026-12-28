@@ -3,6 +3,9 @@
 import vehiclesFile from './catalog/vehicles.json' with { type: 'json' };
 import providersFile from './catalog/providers.json' with { type: 'json' };
 
+/** Kinds of vehicle that share the makes of cars. The others have their own, in "others". */
+const LIKE_A_CAR = ['car', 'van', 'camper'];
+
 const same = (a, b) => a.localeCompare(b, 'pt', { sensitivity: 'base' }) === 0;
 
 /** The list of the application, with what only the saved one has. */
@@ -19,7 +22,12 @@ function mergeProviders(saved) {
 function mergeVehicles(saved) {
   const makes = structuredClone(vehiclesFile.makes);
   for (const [make, models] of Object.entries(saved?.makes ?? {})) makes[make] = [...new Set([...makes[make] ?? [], ...models])];
-  return { ...vehiclesFile, makes };
+  const others = structuredClone(vehiclesFile.others);
+  for (const [kind, own] of Object.entries(saved?.others ?? {})) {
+    others[kind] ??= {};
+    for (const [make, models] of Object.entries(own)) others[kind][make] = [...new Set([...others[kind][make] ?? [], ...models])];
+  }
+  return { ...vehiclesFile, makes, others };
 }
 
 const PARTS = { providers: [providersFile, mergeProviders], vehicles: [vehiclesFile, mergeVehicles] };
@@ -36,8 +44,8 @@ export function createCatalog(storage) {
   const read = async (name) => (await storage.read(`catalog/${name}`)) ?? structuredClone(PARTS[name][0]);
   return {
     async getCatalog() {
-      const [{ providers }, { makes }] = await Promise.all([read('providers'), read('vehicles')]);
-      return { providers, makes };
+      const [{ providers }, { makes, others = {} }] = await Promise.all([read('providers'), read('vehicles')]);
+      return { providers, makes, others };
     },
 
     /** Remembers a company that was typed by hand. */
@@ -50,12 +58,13 @@ export function createCatalog(storage) {
       await storage.write('catalog/providers', catalog);
     },
 
-    async learnVehicle(make, model) {
+    async learnVehicle(kind, make, model) {
       const catalog = await read('vehicles');
-      const known = Object.keys(catalog.makes).find((item) => same(item, make)) ?? make;
-      const models = catalog.makes[known] ?? [];
+      const makes = LIKE_A_CAR.includes(kind) ? catalog.makes : ((catalog.others ??= {})[kind] ??= {});
+      const known = Object.keys(makes).find((item) => same(item, make)) ?? make;
+      const models = makes[known] ?? [];
       if (models.some((item) => same(item, model))) return;
-      catalog.makes[known] = [...models, model];
+      makes[known] = [...models, model];
       await storage.write('catalog/vehicles', catalog);
     },
   };

@@ -1,0 +1,50 @@
+// How the budget is managed and how the application looks. What the family has is in the profile.
+import { api } from '../api.js';
+import { h } from '../dom.js';
+import { t } from '../i18n.js';
+import { readOverview } from './overview.js';
+
+function ownersCard({ state, change }, years) {
+  const { members, owners } = state.config;
+  const group = (kind) => {
+    // Later years replace earlier ones, so each line shows its most recent name.
+    const lines = new Map(years.flatMap((data) => data[kind].map((line) => [line.id, line.name])));
+    return [h('h3', {}, t(kind)), h('ul', { class: 'rows' }, [...lines].map(([id, name]) => {
+      const key = `${kind}:${id}`;
+      return h('li', {}, h('label', {}, h('span', { class: 'grow' }, name),
+        h('select', { 'data-line': key, onchange: (event) => change(() => api.setOwner(key, event.target.value || null)) },
+          h('option', { value: '' }, t('shared')),
+          members.map((member) => h('option', { value: member.id, selected: owners[key] === member.id }, member.name)))));
+    }))];
+  };
+  return h('section', { class: 'card', id: 'owners' },
+    h('h2', {}, t('owners')),
+    h('p', { class: 'muted' }, t('ownersHint')),
+    group('revenues'), group('expenses'));
+}
+
+function designCard({ state, change }) {
+  const { preferences } = state.config;
+  const choice = (name, values, label) => h('fieldset', {},
+    h('legend', {}, t(name)),
+    h('div', { class: 'choices' }, values.map((value) => h('label', { class: 'choice' },
+      h('input', {
+        type: 'radio', name, value, checked: preferences[name] === value,
+        onchange: () => change(() => api.savePreferences({ [name]: value })),
+      }),
+      name === 'accent' && h('span', { class: `swatch ${value}` }),
+      t(`${label}.${value}`)))));
+  return h('section', { class: 'card', id: 'design' },
+    h('h2', {}, t('design')),
+    choice('theme', ['light', 'dark', 'system'], 'themes'),
+    choice('accent', ['teal', 'blue', 'violet', 'rose'], 'accents'));
+}
+
+export async function settingsView(context) {
+  const { state } = context;
+  const years = await Promise.all(state.years.map((year) => readOverview(year, state.household)));
+  return h('div', { class: 'narrow' },
+    h('h1', {}, t('tabs.settings')),
+    years.length > 0 && state.config.members.length > 0 && ownersCard(context, years),
+    designCard(context));
+}

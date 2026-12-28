@@ -25,12 +25,21 @@ export const amountCell = (value, entries) => (entries.length
   ? h('span', { class: 'has-tip', tabindex: '0', 'data-tip': entryLines(entries) }, formatNumber(value))
   : formatNumber(value));
 
-/** What a car is, in one line: 2010 · Bi-fuel (LPG + Petrol) · AA-00-AA */
-export function carDetails(car) {
+/** What moves a vehicle: "Bi-fuel", "Plug-in hybrid (PHEV)" or its only fuel. */
+export function powertrainName(car) {
   const type = powertrain(car);
+  if (!type) return t('withoutMotor');
+  if (type === 'bifuel') return t('bifuel');
+  return car.electrification === 'none' ? fuelName(type) : t(`electrifications.${type}`);
+}
+
+/** What a vehicle is, in one line: Car · 2010 · Bi-fuel: LPG + Petrol · AA-00-AA */
+export function carDetails(car) {
+  const type = powertrainName(car);
   const fuels = car.fuels.map(fuelName).join(' + ');
   const lpg = car.lpgSince ? t('lpgFrom', { year: car.lpgSince }) : null;
-  return [car.year, car.fuels.length > 1 ? `${t(`powertrains.${type}`)} (${fuels})` : fuels, lpg, car.plate, car.notes].filter(Boolean).join(' · ');
+  const known = !fuels || fuels === type || car.electrification === 'bev'; // the type already says the fuel
+  return [t(`vehicleKinds.${car.kind}`), car.year, known ? type : `${type}: ${fuels}`, lpg, car.plate, car.notes].filter(Boolean).join(' · ');
 }
 
 function carCard(car, data, { members }) {
@@ -73,7 +82,7 @@ function monthlyCard(car, data, year, now) {
       group(t('maintenance'),
         Object.keys(COST_TYPES).map((type) => total(typeName(type), data.maintenance.filter((entry) => entry.type === type))),
         row(t('maintenanceTotal'), data.maintenance, costTotals(data.maintenance, year, monthsSoFar(year, now)), 'result')),
-      group(t('fuel'),
+      fuels.length > 0 && group(t('fuel'),
         fuels.map((fuel) => total(fuelName(fuel), data.refuels.filter((entry) => entry.fuel === fuel))),
         fuels.length > 1 && total(t('fuelTotal'), data.refuels, 'result')),
       h('tbody', { class: 'grand' }, total(t('allCarCosts'), [...data.refuels, ...data.maintenance], 'result'))));
@@ -164,7 +173,7 @@ function maintenanceCard(car, cars, data, year, { change, selectYear, closing })
       field(optional('title'), h('input', { name: 'title', maxlength: 120, value: entry?.title })),
       field(optional('notes'), h('input', { name: 'notes', maxlength: 500, value: entry?.notes })),
       carField(cars, entry?.carId ?? car.id),
-      h('fieldset', { class: 'checks' }, h('legend', {}, optional('partsChanged')), partsOf(car).map((part) => h('label', {},
+      partsOf(car).length > 0 && h('fieldset', { class: 'checks' }, h('legend', {}, optional('partsChanged')), partsOf(car).map((part) => h('label', {},
         h('input', { type: 'checkbox', name: 'parts', value: part, checked: entry?.parts.includes(part) }), t(`parts.${part}`)))),
     ],
     save: (entry, { elements }) => change(() => {
@@ -233,8 +242,8 @@ export async function carView(context) {
     carCard(car, data, closing ?? state.config),
     car && [
       monthlyCard(car, data, year, now),
-      refuelsCard(car, cars, data, year, context),
+      fuelsShown(car, data, year).length > 0 && refuelsCard(car, cars.filter(({ fuels }) => fuels.length > 0), data, year, context),
       maintenanceCard(car, cars, data, year, context),
-      !closing && alertsCard(car, data, context), // the alerts are about today
+      !closing && partsOf(car).length > 0 && alertsCard(car, data, context), // the alerts are about today
     ]);
 }

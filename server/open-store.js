@@ -7,7 +7,7 @@ import { createStore } from './store.js';
 export async function openStore(dataDir) {
   const storage = createJsonFiles(dataDir);
   const done = await migrate(storage);
-  if (done?.backup) console.log(`Data converted to one folder per year. The files as they were are in ${done.backup}.`);
+  if (done?.backup) console.log(`Data converted to the layout of this version. The files as they were are in ${done.backup}.`);
   if (done?.left.length) console.log(`Not converted, because they have no house: ${done.left.join(', ')}`);
   await prepareCatalog(storage);
   return createStore(storage);

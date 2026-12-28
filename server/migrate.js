@@ -1,25 +1,31 @@
 // Converts a data folder of an earlier version. Everything is copied to backup/<date>/ first.
 import { randomUUID } from 'node:crypto';
+import { CLOSING_VERSION } from './closing.js';
+import { MEMBERS_VERSION } from './household.js';
 
 const COPIED = [
   [/^years\/(\d{4})$/, (year) => `years/${year}/overview`],
   [/^expenses\/(\d{4})\/food$/, (year) => `years/${year}/food`],
 ];
 const CAR_LISTS = { refuels: 'car-refuels', maintenance: 'car-maintenance' };
+const BUDGET_PREFERENCES = ['noCar', 'tariffsChecked'];
 
-/** Until version 1, each year was one file and everything else was apart. Returns what was done, or null. */
-export async function migrate(storage, now = new Date()) {
-  const keys = (await storage.keys('')).filter((key) => !key.startsWith('backup/'));
-  const config = await storage.read('config');
-  const copies = keys.flatMap((key) => COPIED.filter(([pattern]) => pattern.test(key)).map(([pattern, target]) => [key, target(pattern.exec(key)[1])]));
-  const cars = keys.filter((key) => /^car\/(cars|refuels|maintenance)$/.test(key));
-  // Bills and readings did not belong to a house, so they cannot be converted alone. They are never removed.
-  const left = keys.filter((key) => /^(expenses\/\d{4}\/(?!food$)|readings\/)/.test(key));
-  if (!copies.length && !cars.length && !config?.members) return left.length ? { backup: null, changed: 0, left } : null;
+const listKeys = async (storage) => (await storage.keys('')).filter((key) => !key.startsWith('backup/'));
 
-  const backup = `backup/${now.toISOString().slice(0, 19).replaceAll(':', '-')}`;
-  for (const key of keys) await storage.write(`${backup}/${key}`, await storage.read(key));
+const convertMember = (member) => ({ gender: null, taxRole: null, ...member });
+/** The type was not kept before: it is asked for when the property is edited. */
+const convertProperty = (house) => ({ type: null, ...house });
+/** Before, "electric" was one of the fuels and a mark said if there was a plug. */
+function convertVehicle({ plugIn, ...car }) {
+  if (car.electrification) return car;
+  const burned = car.fuels.filter((fuel) => fuel !== 'electric');
+  let electrification = 'none';
+  if (burned.length < car.fuels.length) electrification = burned.length ? (plugIn ? 'phev' : 'hev') : 'bev';
+  return { ...car, kind: 'car', electrification, fuels: electrification === 'hev' ? burned : car.fuels };
+}
 
+/** Until version 1, each year was one file and everything else was apart. */
+async function splitYears(storage, { copies, cars, config }) {
   for (const [from, to] of copies) await storage.write(to, await storage.read(from));
   if (config?.members) {
     const { members, ...others } = config;
@@ -40,5 +46,71 @@ export async function migrate(storage, now = new Date()) {
   }
   const old = [...copies.map(([from]) => from), ...cars];
   for (const key of old) await storage.remove(key);
-  return { backup, changed: old.length, left };
+  return old.length;
+}
+
+/**
+ * Until version 2, the settings were all in "config", and there were only houses and cars. Each step can be repeated
+ * after an interruption, because a file is only removed when what replaces it is there.
+ */
+const SEPARATE = [
+  [/^config$/, async (storage, key, { owners = {}, closedYears = [], preferences = {} }) => {
+    const isBudget = ([name]) => BUDGET_PREFERENCES.includes(name);
+    const entries = Object.entries(preferences);
+    await storage.write('settings/budget', { schemaVersion: 1, owners, closedYears, ...Object.fromEntries(entries.filter(isBudget)) });
+    await storage.write('settings/application', { schemaVersion: 1, ...Object.fromEntries(entries.filter((entry) => !isBudget(entry))) });
+    await storage.remove(key);
+  }],
+  [/^household\/houses$/, async (storage, key, { houses }) => {
+    await storage.write('household/properties', { schemaVersion: 1, properties: houses.map(convertProperty) });
+    await storage.remove(key);
+  }],
+  [/^household\/cars$/, async (storage, key, { cars }) => {
+    await storage.write('household/vehicles', { schemaVersion: 1, vehicles: cars.map(convertVehicle) });
+    await storage.remove(key);
+  }],
+  [/^years\/\d{4}\/car-(refuels|maintenance)$/, async (storage, key, saved) => {
+    await storage.write(key.replace('/car-', '/vehicle-'), saved);
+    await storage.remove(key);
+  }],
+  [/^household\/members$/, (storage, key, saved) =>
+    storage.write(key, { ...saved, schemaVersion: MEMBERS_VERSION, members: saved.members.map(convertMember) }), MEMBERS_VERSION],
+  [/^years\/\d{4}\/closing$/, (storage, key, saved) => storage.write(key, {
+    ...saved, schemaVersion: CLOSING_VERSION, amounts: saved.amounts ?? [],
+    members: saved.members.map(convertMember), houses: saved.houses.map(convertProperty), cars: saved.cars.map(convertVehicle),
+  }), CLOSING_VERSION],
+];
+
+/** The documents to convert: those with an old name, and those with an old version. */
+async function toSeparate(storage, keys) {
+  const found = [];
+  for (const key of keys) {
+    const [, convert, version] = SEPARATE.find(([pattern]) => pattern.test(key)) ?? [];
+    if (!convert) continue;
+    const saved = await storage.read(key);
+    if (!version || saved.schemaVersion < version) found.push(() => convert(storage, key, saved));
+  }
+  return found;
+}
+
+/** Returns what was done, or null when there was nothing to convert. */
+export async function migrate(storage, now = new Date()) {
+  const keys = await listKeys(storage);
+  const config = await storage.read('config');
+  const copies = keys.flatMap((key) => COPIED.filter(([pattern]) => pattern.test(key)).map(([pattern, target]) => [key, target(pattern.exec(key)[1])]));
+  const cars = keys.filter((key) => /^car\/(cars|refuels|maintenance)$/.test(key));
+  // Bills and readings did not belong to a house, so they cannot be converted alone. They are never removed.
+  const left = keys.filter((key) => /^(expenses\/\d{4}\/(?!food$)|readings\/)/.test(key));
+  const isFirst = copies.length > 0 || cars.length > 0 || Boolean(config?.members);
+  if (!isFirst && !(await toSeparate(storage, keys)).length) return left.length ? { backup: null, changed: 0, left } : null;
+
+  const backup = `backup/${now.toISOString().slice(0, 19).replaceAll(':', '-')}`;
+  for (const key of keys) await storage.write(`${backup}/${key}`, await storage.read(key));
+
+  let changed = isFirst ? await splitYears(storage, { copies, cars, config }) : 0;
+  for (const convert of await toSeparate(storage, await listKeys(storage))) {
+    await convert();
+    changed += 1;
+  }
+  return { backup, changed, left };
 }

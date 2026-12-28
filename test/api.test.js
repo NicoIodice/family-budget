@@ -365,5 +365,5 @@ test('refuels and maintenance are checked, saved and removed', async (t) => {
   await refuse('POST', 'other', {}, 404, 'notFound');
   await refuse('DELETE', 'refuels/other', undefined, 404, 'entryNotFound');
   assert.equal((await call('DELETE', `refuels/${saved.id}`))[0], 200);
-  assert.deepEqual((await readdir(path.join(dataDir, 'years', '2030'))).sort(), ['car-maintenance.json', 'car-refuels.json']);
+  assert.deepEqual((await readdir(path.join(dataDir, 'years', '2030'))).sort(), ['vehicle-maintenance.json', 'vehicle-refuels.json']);
 });

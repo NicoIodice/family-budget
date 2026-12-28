@@ -1,14 +1,13 @@
 import { METERS, UNITS } from '../public/js/budget.js';
-import { COST_TYPES, FUELS, PARTS, carProblem, fuelsInYear, parsePlate } from '../public/js/car.js';
-import { CONTRACT_KINDS, kindsClash } from '../public/js/household.js';
+import { COST_TYPES, FUELS, PARTS, VEHICLE_KINDS, canHaveNoFuel, carProblem, electrificationsOf, fuelsInYear, fuelsOf, savedPlate } from '../public/js/car.js';
+import { AMOUNT_KINDS, CONTRACT_KINDS, OWNERSHIPS, PROPERTY_TYPES, isHome, kindsClash } from '../public/js/household.js';
+import { GENDERS, TAX_ROLES, UNIQUE_TAX_ROLES } from '../public/js/members.js';
 import { PERCENT_FIELDS, SUPPLIES } from '../public/js/tariffs.js';
 
-export const DEFAULT_CONFIG = Object.freeze({
-  schemaVersion: 2,
-  owners: {},
-  closedYears: [],
-  preferences: { language: 'pt-PT', theme: 'system', accent: 'teal', cards: {}, noCar: false, tariffsChecked: null },
-});
+/** How the budget is managed: who each line belongs to, the closed years, and what was answered to the notices. */
+export const DEFAULT_BUDGET = Object.freeze({ schemaVersion: 1, owners: {}, closedYears: [], noCar: false, tariffsChecked: null });
+/** How the application looks. */
+export const DEFAULT_APPLICATION = Object.freeze({ schemaVersion: 1, language: 'pt-PT', theme: 'system', accent: 'teal', cards: {} });
 
 const PREFERENCE_VALUES = {
   language: ['pt-PT', 'en'],
@@ -33,7 +32,10 @@ export function validateMember(input, others = []) {
   if (others.some((other) => other.name.toLowerCase() === name.toLowerCase())) {
     throw new ValidationError('duplicateName', 409);
   }
-  return { name };
+  const [gender, taxRole] = [input.gender || null, input.taxRole || null];
+  if ((gender && !GENDERS.includes(gender)) || (taxRole && !TAX_ROLES.includes(taxRole))) throw new ValidationError('invalidRequest');
+  if (UNIQUE_TAX_ROLES.includes(taxRole) && others.some((other) => other.taxRole === taxRole)) throw new ValidationError('duplicateTaxRole', 409);
+  return { name, gender, taxRole };
 }
 
 /** The order of the cards of each page: { page: [card, ...] }. */
@@ -163,18 +165,35 @@ function validateKm(value) {
   return value;
 }
 
-/** A house, with who lives there. "from" and "to" say when; condominium is paid between them. */
+/** A property, with who lives there. "from" and "to" say when; condominium is paid between them. The end of one that was bought is its sale. */
 export function validateHouse(input, members, others) {
   if (!isObject(input)) throw new ValidationError('invalidHouse');
   if (!members.length) throw new ValidationError('needMember', 409);
   const name = validateText(input.name, 60, 'invalidHouse', { required: true });
   if (others.some((other) => other.name.toLowerCase() === name.toLowerCase())) throw new ValidationError('duplicateHouse', 409);
-  const { ownership, paysCondominium, residents } = input;
-  if (!['owned', 'rented'].includes(ownership) || typeof paysCondominium !== 'boolean') throw new ValidationError('invalidHouse');
-  if (!Array.isArray(residents) || !residents.length) throw new ValidationError('residentMissing');
+  const { type, ownership, paysCondominium } = input;
+  if (!PROPERTY_TYPES.includes(type)) throw new ValidationError('propertyTypeMissing');
+  if (!OWNERSHIPS.includes(ownership) || typeof paysCondominium !== 'boolean') throw new ValidationError('invalidHouse');
+  const residents = ownership === 'letOut' ? [] : input.residents ?? [];
+  if (!Array.isArray(residents) || (!residents.length && isHome(input))) throw new ValidationError('residentMissing');
   if (residents.some((id) => !members.some((member) => member.id === id))) throw new ValidationError('memberNotFound', 404);
   const description = validateText(input.description, 200, 'invalidText');
-  return { name, description, ownership, paysCondominium, residents: [...new Set(residents)], ...validatePeriod(input) };
+  return { name, description, type, ownership, paysCondominium, residents: [...new Set(residents)], ...validatePeriod(input) };
+}
+
+/** A rent or a condominium from a date on. The next one of the same house ends it, so only one can start on a date. */
+export function validateHouseAmount(input, houses, others) {
+  if (!isObject(input)) throw new ValidationError('invalidRequest');
+  if (!houses.length) throw new ValidationError('needHouse', 409);
+  if (!houses.some((house) => house.id === input.houseId)) throw new ValidationError('houseNotFound', 404);
+  const { houseId, kind } = input;
+  if (!AMOUNT_KINDS.includes(kind)) throw new ValidationError('invalidRequest');
+  const amount = validateAmount(input.amount);
+  if (amount <= 0) throw new ValidationError('invalidAmount');
+  const period = validatePeriod(input);
+  if (!period.from) throw new ValidationError('invalidDate');
+  if (others.some((other) => other.houseId === houseId && other.kind === kind && other.from === period.from)) throw new ValidationError('duplicateAmount', 409);
+  return { houseId, kind, amount, ...period };
 }
 
 function validatePeriod(input) {
@@ -199,7 +218,7 @@ export function validateContract(input, houses, others) {
   return { houseId: input.houseId, kind: input.kind, provider, ...period };
 }
 
-/** A car and its owner. "limits" holds the km after which each part should be changed, when they are not the usual ones. */
+/** A vehicle and its owner. "limits" holds the km after which each part should be changed, when they are not the usual ones. */
 export function validateCar(input, members, others) {
   if (!isObject(input)) throw new ValidationError('invalidCar');
   if (!members.length) throw new ValidationError('needMember', 409);
@@ -207,15 +226,15 @@ export function validateCar(input, members, others) {
   const [make, model, version] = [
     validateText(input.make, 40, 'invalidCar', { required: true }), validateText(input.model, 60, 'invalidCar', { required: true }), validateText(input.version, 40, 'invalidText'),
   ];
-  const { year, limits = {} } = input;
-  if (!Array.isArray(input.fuels) || !input.fuels.length || input.fuels.some((fuel) => !FUELS.includes(fuel))) throw new ValidationError('carFuelMissing');
-  const fuels = FUELS.filter((fuel) => input.fuels.includes(fuel));
-  const plate = validateText(input.plate, 12, 'invalidPlate');
+  const { kind, electrification, year, limits = {} } = input;
+  if (!VEHICLE_KINDS.includes(kind) || !electrificationsOf(kind).includes(electrification)) throw new ValidationError('vehicleKindMissing');
+  if (!Array.isArray(input.fuels) || input.fuels.some((fuel) => !FUELS.includes(fuel))) throw new ValidationError('carFuelMissing');
+  const fuels = fuelsOf(input, input.fuels);
+  if (!fuels.length && !canHaveNoFuel(input)) throw new ValidationError('carFuelMissing');
   const car = {
-    ownerId: input.ownerId, make, model, version, name: [make, model, version].filter(Boolean).join(' '), year, fuels,
-    plugIn: input.plugIn === true && fuels.includes('electric') && fuels.length > 1,
+    ownerId: input.ownerId, kind, electrification, make, model, version, name: [make, model, version].filter(Boolean).join(' '), year, fuels,
     lpgSince: fuels.includes('lpg') ? input.lpgSince ?? null : null,
-    plate: plate ? parsePlate(plate)?.text ?? 'invalid' : '',
+    plate: savedPlate(kind, validateText(input.plate, 12, 'invalidPlate')),
   };
   const problem = carProblem(car, new Date().getFullYear());
   if (problem) throw new ValidationError(problem);

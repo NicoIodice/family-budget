@@ -33,7 +33,7 @@ export async function dummyHouse(store) {
   if (houses.length) return houses[0];
   if (!(await store.getMembers()).length) await store.addMember({ name: 'Ana' });
   const residents = (await store.getMembers()).map((member) => member.id);
-  const house = await store.addHouseholdItem('houses', { name: 'Casa A', ownership: 'owned', paysCondominium: true, residents });
+  const house = await store.addHouseholdItem('houses', { name: 'Casa A', type: 'apartment', ownership: 'owned', paysCondominium: true, residents });
   for (const [kind, provider] of [['energy', 'Energia Exemplo'], ['water', 'Águas Exemplo'], ['telecom', 'Rede Exemplo']]) {
     await store.addHouseholdItem('contracts', { houseId: house.id, kind, provider, from: '2000-01-01' });
   }
@@ -44,7 +44,7 @@ export async function dummyHouse(store) {
 export async function dummyCar(store, change = {}) {
   if (!(await store.getMembers()).length) await store.addMember({ name: 'Ana' });
   const [{ id }] = await store.getMembers();
-  return store.addHouseholdItem('cars', { ownerId: id, make: 'Marca', model: 'A', year: 2010, fuels: ['petrol', 'lpg'], ...change });
+  return store.addHouseholdItem('cars', { kind: 'car', electrification: 'none', ownerId: id, make: 'Marca', model: 'A', year: 2010, fuels: ['petrol', 'lpg'], ...change });
 }
 
 /** Invented purchases and bills of one year, in the first house. */

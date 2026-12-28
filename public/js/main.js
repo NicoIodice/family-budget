@@ -11,6 +11,7 @@ import { homeView } from './views/home.js';
 import { overviewView } from './views/overview.js';
 import { placeholderView } from './views/placeholder.js';
 import { profileView } from './views/profile.js';
+import { settingsView } from './views/settings.js';
 import { tariffsView } from './views/tariffs.js';
 
 // To add a page: create its view and register it here.
@@ -22,9 +23,10 @@ export const PAGES = {
   car: carView,
   previous: placeholderView,
   profile: profileView,
+  settings: settingsView,
   closing: closingView,
 };
-const NOT_IN_MENU = ['profile', 'closing'];
+const NOT_IN_MENU = ['profile', 'settings', 'closing'];
 const YEAR_PAGES = ['home', 'overview', 'monthly', 'car', 'closing']; // the year in the header only matters in these
 const UNDO_TIME = 15_000;
 
@@ -107,6 +109,12 @@ function isDark() {
   return theme === 'dark' || (theme === 'system' && Boolean(window.matchMedia?.('(prefers-color-scheme: dark)').matches));
 }
 
+/** The pages opened by an icon in the header. */
+const ICONS = {
+  profile: () => [svg('circle', { cx: 10, cy: 6.5, r: 3.5 }), svg('path', { d: 'M3.5 17a6.5 6.5 0 0 1 13 0' })],
+  settings: () => [svg('path', { d: 'M2.5 6h8m5 0h2M2.5 14h2m5 0h8' }), svg('circle', { cx: 13, cy: 6, r: 2.3 }), svg('circle', { cx: 7, cy: 14, r: 2.3 })],
+};
+
 function header(page) {
   const { language } = state.config.preferences;
   const link = (name) => h('a', { href: `#/${name}`, 'aria-current': name === page ? 'page' : null }, t(`tabs.${name}`));
@@ -131,9 +139,8 @@ function header(page) {
         'data-tip': t('toggleTheme'),
         onclick: () => change(() => api.savePreferences({ theme: isDark() ? 'light' : 'dark' })),
       }, '◐'),
-      h('a', { class: 'icon-button', href: '#/profile', 'aria-label': t('tabs.profile'), 'data-tip': t('tabs.profile'), 'aria-current': page === 'profile' ? 'page' : null },
-        svg('svg', { viewBox: '0 0 20 20', width: 20, height: 20, 'aria-hidden': 'true', fill: 'none', stroke: 'currentColor', 'stroke-width': 1.6, 'stroke-linecap': 'round' },
-          svg('circle', { cx: 10, cy: 6.5, r: 3.5 }), svg('path', { d: 'M3.5 17a6.5 6.5 0 0 1 13 0' })))),
+      Object.entries(ICONS).map(([name, draw]) => h('a', { class: 'icon-button', href: `#/${name}`, 'aria-label': t(`tabs.${name}`), 'data-tip': t(`tabs.${name}`), 'aria-current': page === name ? 'page' : null },
+        svg('svg', { viewBox: '0 0 20 20', width: 20, height: 20, 'aria-hidden': 'true', fill: 'none', stroke: 'currentColor', 'stroke-width': 1.6, 'stroke-linecap': 'round' }, draw())))),
   ].filter(Boolean);
 }
 

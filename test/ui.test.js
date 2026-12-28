@@ -970,6 +970,32 @@ test('the profile: members, houses, contracts and cars', async (t) => {
     [...document.querySelectorAll('#house-form .actions button')][1].click();
   });
 
+  await t.test('the district, the municipality and the parish are chosen from lists that depend on each other', async () => {
+    $('#houses .about button').click();
+    const choose = (name, value) => fire(Object.assign(input('house', name), { value }), 'change');
+    const values = () => ['district', 'municipality', 'parish'].map((name) => input('house', name).value);
+    const offered = (name) => {
+      input('house', name).click();
+      const found = [...document.querySelectorAll('#house-form .options [role="option"]')].map((option) => option.dataset.value);
+      fire(input('house', name), 'blur');
+      return found;
+    };
+    choose('parish', '');
+    choose('municipality', 'sintra'); // fills the district, and corrects the capitals
+    assert.deepEqual(values(), ['Lisboa', 'Sintra', '']);
+    assert.ok(offered('parish').includes('Colares'));
+    choose('parish', 'Colares');
+    choose('municipality', 'Cascais');
+    assert.deepEqual(values(), ['Lisboa', 'Cascais', '']);
+    choose('parish', 'Nome antigo'); // is not in the list
+    choose('district', 'Faro');
+    assert.deepEqual(values(), ['Faro', '', '']);
+    assert.ok(offered('municipality').includes('Tavira') && !offered('municipality').includes('Sintra'));
+    choose('country', 'Espanha');
+    assert.deepEqual(offered('district'), []);
+    [...document.querySelectorAll('#house-form .actions button')][1].click();
+  });
+
   await t.test('each member has a badge for the houses they own or live in, which says what they are', async () => {
     const [ana, rui] = await store.getMembers();
     const badges = () => [...document.querySelectorAll('#members .house-badge')];

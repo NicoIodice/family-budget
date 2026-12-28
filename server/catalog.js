@@ -2,6 +2,10 @@
 // grow with what the family types.
 import vehiclesFile from './catalog/vehicles.json' with { type: 'json' };
 import providersFile from './catalog/providers.json' with { type: 'json' };
+import placesFile from './catalog/places.json' with { type: 'json' };
+
+/** The parishes of Portugal by district and municipality. What is typed by hand is not added, so it is not copied. */
+export const DISTRICTS = placesFile.districts;
 
 /** Kinds of vehicle that share the makes of cars. The others have their own, in "others". */
 const LIKE_A_CAR = ['car', 'van', 'camper'];

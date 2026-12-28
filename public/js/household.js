@@ -21,11 +21,26 @@ export const TAX_VALUES = ['initialValue', 'taxValue'];
 export const emptyTaxRecord = () => ({ initialValue: null, taxValue: null, buildingId: '', buildingType: null, article: '', fraction: '', floor: '', matrixYear: null });
 
 /** Where a property is, with the longest length of each part. All of it is optional. */
-export const ADDRESS_TEXTS = { street: 120, postalCode: 12, locality: 60, parish: 80, municipality: 60, district: 60, country: 60 };
+export const ADDRESS_TEXTS = { street: 120, postalCode: 12, locality: 60, parish: 160, municipality: 60, district: 60, country: 60 };
 export const emptyAddress = () => Object.fromEntries(Object.keys(ADDRESS_TEXTS).map((name) => [name, '']));
-export const DISTRICTS = ['Aveiro', 'Beja', 'Braga', 'Bragança', 'Castelo Branco', 'Coimbra', 'Évora', 'Faro', 'Guarda', 'Leiria', 'Lisboa', 'Portalegre', 'Porto', 'Santarém', 'Setúbal',
-  'Viana do Castelo', 'Vila Real', 'Viseu', 'Região Autónoma dos Açores', 'Região Autónoma da Madeira'];
 export const isInPortugal = ({ country }) => /^(portugal)?$/i.test(country.trim());
+/**
+ * What can be chosen in an address: the municipalities of the district, or all when it is not one of the list, and the
+ * parishes of the municipality. districts is { district: { municipality: [parish] } }.
+ */
+export function placeOptions(districts, { district, municipality }) {
+  const known = Object.hasOwn(districts, district);
+  const inside = known ? [district] : Object.keys(districts);
+  const municipalities = inside.flatMap((name) => Object.keys(districts[name]).map((value) => ({ value, detail: known ? undefined : name })));
+  const holders = municipality ? inside.filter((name) => Object.hasOwn(districts[name], municipality)) : [];
+  return {
+    districts: Object.keys(districts).map((value) => ({ value })),
+    municipalities: known ? municipalities : municipalities.toSorted((a, b) => a.value.localeCompare(b.value, 'pt')),
+    parishes: holders.flatMap((name) => districts[name][municipality].map((value) => ({ value, detail: holders.length > 1 ? name : undefined }))),
+    districtOf: holders.length === 1 ? holders[0] : null, // two municipalities have the same name
+  };
+}
+
 /** A Portuguese postal code is saved as 0000-000. Those of other countries stay as they are typed. */
 export const savedPostalCode = (address) => (isInPortugal(address) ? address.postalCode.trim().replace(/^(\d{4})[\s-]*(\d{3})$/, '$1-$2') : address.postalCode.trim());
 export const isPostalCode = (address) => !address.postalCode || !isInPortugal(address) || /^\d{4}-\d{3}$/.test(address.postalCode);

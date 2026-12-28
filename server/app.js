@@ -1,6 +1,7 @@
 import { createServer } from 'node:http';
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';
+import { DISTRICTS } from './catalog.js';
 import { ROOT } from './config.js';
 import { ValidationError } from './schema.js';
 
@@ -124,6 +125,9 @@ async function handleApi(store, today, request, response, pathname) {
   }
   if (route === 'GET /api/catalog') {
     return send(response, 200, await store.getCatalog());
+  }
+  if (route === 'GET /api/places') {
+    return send(response, 200, DISTRICTS);
   }
   if (item) {
     const [, method, list, id] = item;

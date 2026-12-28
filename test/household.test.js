@@ -3,8 +3,8 @@ import { mkdtemp, readdir } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
-import { amountPeriods, billSlots, carsOf, emptyAddress, emptyTaxRecord, expectedAmounts, houseOf, houseStatus, kindsClash, missingSetup, monthsBetween, oldTariffs, rentIncomeLines, servicesWithout } from '../public/js/household.js';
-import { prepareCatalog } from '../server/catalog.js';
+import { ADDRESS_TEXTS, amountPeriods, billSlots, carsOf, emptyAddress, emptyTaxRecord, expectedAmounts, houseOf, houseStatus, placeOptions, kindsClash, missingSetup, monthsBetween, oldTariffs, rentIncomeLines, servicesWithout } from '../public/js/household.js';
+import { DISTRICTS, prepareCatalog } from '../server/catalog.js';
 import { closingOf } from '../server/closing.js';
 import { migrate } from '../server/migrate.js';
 import { openStore } from '../server/open-store.js';
@@ -336,6 +336,21 @@ test('a property has owners of the family, an address, and may be the main home'
   assert.deepEqual((await change({ ownership: 'rented' })).owners, []); // it belongs to the landlord
   assert.equal((await change({ ownership: 'letOut' })).mainHome, false);
   assert.deepEqual([{ ownership: 'owned', mainHome: true }, { ownership: 'owned' }, { ownership: 'letOut' }, { ownership: 'rented', mainHome: true }].map(houseStatus), ['main', 'owned', 'letOut', 'rented']);
+});
+
+test('the places of an address are inside each other', () => {
+  const values = (options) => options.map(({ value }) => value);
+  const municipalities = Object.values(DISTRICTS).flatMap(Object.values);
+  assert.deepEqual([Object.keys(DISTRICTS).length, municipalities.length, municipalities.flat().length], [20, 308, 3259]);
+  assert.ok(municipalities.flat().every((name) => name.length <= ADDRESS_TEXTS.parish));
+
+  const districts = { Norte: { Lagoa: ['A'], Vila: ['B', 'C'] }, Sul: { Lagoa: ['D'] } };
+  const at = (district, municipality) => placeOptions(districts, { district, municipality });
+  assert.deepEqual(values(at('Norte', '').municipalities), ['Lagoa', 'Vila']);
+  assert.deepEqual(values(at('', '').municipalities), ['Lagoa', 'Lagoa', 'Vila']);
+  assert.deepEqual([values(at('', 'Vila').parishes), at('', 'Vila').districtOf], [['B', 'C'], 'Norte']);
+  assert.deepEqual([values(at('', 'Lagoa').parishes), at('', 'Lagoa').districtOf, values(at('Sul', 'Lagoa').parishes)], [['A', 'D'], null, ['D']]);
+  assert.deepEqual([at('Norte', 'Outra').parishes, at('', '').parishes], [[], []]);
 });
 
 test('a closed year does not repeat the data of the tax office', () => {

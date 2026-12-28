@@ -39,18 +39,21 @@ if (!folders.length) {
 } else {
   const values = await personalValues(...folders);
   const published = ['origin/main', 'main'].find((name) => { try { return git('rev-parse', '--verify', '--quiet', name); } catch { return false; } });
-  const generated = (file) => file === 'package-lock.json';
+  // Every place in Portugal is in the list of places, so it says nothing about the family.
+  const GENERATED = ['package-lock.json', 'server/catalog/places.json'];
+  const generated = (file) => GENERATED.includes(file);
+  const others = ['--', '.', ...GENERATED.map((file) => `:!${file}`)];
   const texts = files.filter((file) => !generated(file) && existsSync(file)).map((file) => ({ place: file, text: readFileSync(file, 'utf8') }));
   if (published) {
     // What a commit adds is published with the branch, even when a later commit removes it.
     for (const commit of git('rev-list', '--no-merges', `${published}..HEAD`).split('\n').filter(Boolean)) {
       const name = `commit ${commit.slice(0, 7)}`;
       texts.push({ place: `${name}, message`, text: git('show', '--no-patch', '--format=%B', commit) });
-      const patch = git('show', '--format=', '--unified=0', '--no-ext-diff', '--no-color', '--src-prefix=a/', '--dst-prefix=b/', commit, '--', '.', ':!package-lock.json');
+      const patch = git('show', '--format=', '--unified=0', '--no-ext-diff', '--no-color', '--src-prefix=a/', '--dst-prefix=b/', commit, ...others);
       texts.push(...addedByPatch(patch).map(({ place, text }) => ({ place: `${name}, ${place}`, text })));
     }
   }
-  const known = published ? git('grep', '-I', '-h', '-e', '', published, '--', '.', ':!package-lock.json') : '';
+  const known = published ? git('grep', '-I', '-h', '-e', '', published, ...others) : '';
   const found = findPersonal(values, texts, known);
   // The value itself is not shown, so that this message can be shared.
   const list = (items) => items.map(({ place, line, source }) => `  ${place}:${line} has the value of ${source}`).join('\n');

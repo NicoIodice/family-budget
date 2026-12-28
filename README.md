@@ -52,6 +52,8 @@ Data folder, with each kind of data in its own file:
 
 In the code a property is a "house" and a vehicle is a "car".
 
+The districts, municipalities and parishes in `server/catalog/places.json` come from the [Carta Administrativa Oficial de Portugal 2025](https://www.dgterritorio.gov.pt/cartografia/cartografia-tematica/caop) of the Direção-Geral do Território, [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/), without the maps and with the municipalities of the islands together by region. For a newer version, download the table of parishes and run `node scripts/places.js <Areas_Freguesia_CAOP<year>.csv>`.
+
 The lists of companies and vehicle models are in `server/catalog/`. After changing one, increase its `version`: the data folder is then updated, and keeps what was typed by hand.
 
 ## Adding receipts

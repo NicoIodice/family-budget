@@ -7,7 +7,7 @@ import {
 } from '../car.js';
 import { h } from '../dom.js';
 import {
-  ADDRESS_TEXTS, AMOUNT_KINDS, BUILDING_TYPES, CONTRACT_KINDS, DISTRICTS, OLDEST_MATRIX_YEAR, OWNERSHIPS, PROPERTY_TYPES, TAX_TEXTS, TAX_VALUES, amountKindsOf, amountPeriods, houseStatus, isHome, isInPortugal, servicesWithout,
+  ADDRESS_TEXTS, AMOUNT_KINDS, BUILDING_TYPES, CONTRACT_KINDS, OLDEST_MATRIX_YEAR, OWNERSHIPS, PROPERTY_TYPES, TAX_TEXTS, TAX_VALUES, amountKindsOf, amountPeriods, houseStatus, isHome, isInPortugal, placeOptions, servicesWithout,
 } from '../household.js';
 import { formatMoney, formatNumber, formatPlain, formatShortDate, t } from '../i18n.js';
 import { GENDERS, GENDER_SYMBOLS, TAX_ROLES, formatNif, savedNif } from '../members.js';
@@ -227,15 +227,37 @@ function addressText(address) {
   return parts.length > 0 && [...new Set(parts), country].filter(Boolean).join(', ');
 }
 
-function addressFields(address) {
+/** In Portugal the district, the municipality and the parish are chosen from lists, each one inside the one before. */
+function addressFields(address, districts) {
   const input = (name, attributes) => h('input', { name, maxlength: ADDRESS_TEXTS[name], autocomplete: 'off', value: address?.[name], ...attributes });
   const country = input('country', { value: address?.country || (address && addressText(address) ? '' : 'Portugal') });
-  const district = comboInput({ name: 'district', maxlength: ADDRESS_TEXTS.district, value: address?.district },
-    () => (isInPortugal({ country: country.value }) ? DISTRICTS : []).map((value) => ({ value })));
+  const chosen = { district: address?.district ?? '', municipality: address?.municipality ?? '' };
+  const list = (name, options, onchoose) => comboInput({ name, maxlength: ADDRESS_TEXTS[name], value: address?.[name], onchoose },
+    () => (isInPortugal({ country: country.value }) ? placeOptions(districts, chosen)[options] : []));
+  const set = (control, value) => { control.querySelector('input').value = value; };
+
+  const parish = list('parish', 'parishes');
+  const municipality = list('municipality', 'municipalities', (value) => {
+    if (value === chosen.municipality) return;
+    if (chosen.municipality) set(parish, ''); // it was in the other municipality
+    chosen.municipality = value;
+    const { districtOf } = placeOptions(districts, chosen);
+    if (!districtOf) return;
+    chosen.district = districtOf;
+    set(district, districtOf);
+  });
+  const district = list('district', 'districts', (value) => {
+    if (value === chosen.district) return;
+    chosen.district = value;
+    if (!Object.hasOwn(districts, value) || !chosen.municipality || Object.hasOwn(districts[value], chosen.municipality)) return;
+    chosen.municipality = '';
+    set(municipality, '');
+    set(parish, '');
+  });
   const text = (name, control = input(name), size = undefined) => field(t(`address.${name}`), control, size);
   return section(t('address.title'), [
-    text('street', undefined, 'full'), text('postalCode', input('postalCode', { placeholder: '0000-000' })), text('locality'), text('parish', undefined, 'wide'),
-    text('municipality'), text('district', district, 'wide'), text('country', country),
+    text('street', undefined, 'full'), text('postalCode', input('postalCode', { placeholder: '0000-000' })), text('locality'), text('country', country),
+    text('district', district, 'wide'), text('municipality', municipality, 'wide'), text('parish', parish, 'full'),
   ]);
 }
 
@@ -257,7 +279,7 @@ const readTaxRecord = (elements) => ({
 });
 
 /** The form of a property only asks for what makes sense for its type and situation. */
-function houseFields(house, members, now) {
+function houseFields(house, members, now, districts) {
   const select = (name, list, names) => h('select', { name, required: true, onchange: update },
     name === 'type' && house && !house.type && h('option', { value: '' }, t('notDefined')), options(list, house?.[name], (item) => t(`${names}.${item}`)));
   const type = select('type', PROPERTY_TYPES, 'propertyTypes');
@@ -297,12 +319,12 @@ function houseFields(house, members, now) {
     field(start, dateInput({ type: 'date', name: 'from', value: house?.from })), field(end, endInput),
     owners, residents,
     h('fieldset', { class: 'checks' }, mainHome, h('label', {}, pays, t('paysCondominium'))),
-    addressFields(house?.address),
+    addressFields(house?.address, districts),
     taxFields(house?.taxRecord, now),
   ];
 }
 
-function housesCard(context, catalog) {
+function housesCard(context, catalog, districts) {
   const { state, change } = context;
   const { members } = state.config;
   const { houses } = state.household;
@@ -310,7 +332,7 @@ function housesCard(context, catalog) {
     id: 'house',
     addLabel: 'addHouse',
     collapsed: true,
-    build: (house) => houseFields(house, members, context.now),
+    build: (house) => houseFields(house, members, context.now, districts),
     save: (house, { elements }) => change(() => {
       const input = {
         name: elements.name.value, description: elements.description.value, type: elements.type.value, ownership: elements.ownership.value, paysCondominium: elements.paysCondominium.checked,
@@ -550,10 +572,10 @@ function carsCard(context, catalog) {
 }
 
 export async function profileView(context) {
-  const catalog = await api.catalog();
+  const [catalog, districts] = await Promise.all([api.catalog(), api.places()]);
   return h('div', { class: 'narrow' },
     h('h1', {}, t('tabs.profile')),
     membersCard(context),
     carsCard(context, catalog),
-    housesCard(context, catalog));
+    housesCard(context, catalog, districts));
 }

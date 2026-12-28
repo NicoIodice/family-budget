@@ -24,19 +24,23 @@ export const emptyTaxRecord = () => ({ initialValue: null, taxValue: null, build
 export const ADDRESS_TEXTS = { street: 120, postalCode: 12, locality: 60, parish: 160, municipality: 60, district: 60, country: 60 };
 export const emptyAddress = () => Object.fromEntries(Object.keys(ADDRESS_TEXTS).map((name) => [name, '']));
 export const isInPortugal = ({ country }) => /^(portugal)?$/i.test(country.trim());
+/** The name of a place without the code of the tax office: "Lisboa" of "11 - Lisboa". */
+export const placeName = (place) => place.replace(/^[\dA-Z]{2} - /, '');
 /**
  * What can be chosen in an address: the municipalities of the district, or all when it is not one of the list, and the
- * parishes of the municipality. districts is { district: { municipality: [parish] } }.
+ * parishes of the municipality. districts is { district: { municipality: [parish] } }, and each place has its code. An
+ * option also has the name without the code, because that is what is typed.
  */
 export function placeOptions(districts, { district, municipality }) {
+  const option = (value, detail) => ({ value, name: placeName(value), detail });
   const known = Object.hasOwn(districts, district);
   const inside = known ? [district] : Object.keys(districts);
-  const municipalities = inside.flatMap((name) => Object.keys(districts[name]).map((value) => ({ value, detail: known ? undefined : name })));
+  const municipalities = inside.flatMap((name) => Object.keys(districts[name]).map((value) => option(value, known ? undefined : name)));
   const holders = municipality ? inside.filter((name) => Object.hasOwn(districts[name], municipality)) : [];
   return {
-    districts: Object.keys(districts).map((value) => ({ value })),
-    municipalities: known ? municipalities : municipalities.toSorted((a, b) => a.value.localeCompare(b.value, 'pt')),
-    parishes: holders.flatMap((name) => districts[name][municipality].map((value) => ({ value, detail: holders.length > 1 ? name : undefined }))),
+    districts: Object.keys(districts).map((value) => option(value)),
+    municipalities: known ? municipalities : municipalities.toSorted((a, b) => a.name.localeCompare(b.name, 'pt')),
+    parishes: holders.flatMap((name) => districts[name][municipality].map((value) => option(value, holders.length > 1 ? name : undefined))),
     districtOf: holders.length === 1 ? holders[0] : null, // two municipalities have the same name
   };
 }

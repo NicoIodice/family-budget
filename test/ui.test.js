@@ -82,13 +82,17 @@ test('the interface works from the landing page to the settings', async (t) => {
 
   await t.test('members can be added, edited and removed', async () => {
     await go('profile');
-    $('#add-member input').value = '<b>Eva</b>';
-    fire($('#add-member'), 'submit');
+    assert.deepEqual(texts('#member-form button'), ['Adicionar membro']); // closed until it is needed, as the others
+    $('#member-form button').click();
+    assert.deepEqual(texts('#member-form button'), ['Adicionar membro', 'Cancelar']);
+    $('#member-form input').value = '<b>Eva</b>';
+    fire($('#member-form'), 'submit');
     await until(() => texts('#members .grow').includes('<b>Eva</b>'));
     assert.equal($('#members b'), null);
 
     const row = () => [...document.querySelectorAll('#members li')].at(-1);
     row().querySelector('button').click();
+    assert.deepEqual(texts('#member-form button'), ['Guardar', 'Cancelar']);
     row().querySelector('input').value = 'Eva';
     fire(row().querySelector('form'), 'submit');
     await until(() => texts('#members .grow').includes('Eva'));
@@ -101,8 +105,9 @@ test('the interface works from the landing page to the settings', async (t) => {
   });
 
   await t.test('a refused change shows a message', async () => {
-    $('#add-member input').value = 'ana';
-    fire($('#add-member'), 'submit');
+    $('#member-form button').click();
+    $('#member-form input').value = 'ana';
+    fire($('#member-form'), 'submit');
     await until(() => /Já existe um membro/.test($('.toast')?.textContent));
   });
 
@@ -912,8 +917,9 @@ test('the profile: members, houses, contracts and cars', async (t) => {
     assert.equal($('#vehicle-form'), null);
     assert.deepEqual(texts('.needs'), ['Primeiro adicione um membro da família.', 'Primeiro adicione um membro da família.']);
     for (const name of ['Ana', 'Rui']) {
-      $('#add-member input').value = name;
-      fire($('#add-member'), 'submit');
+      open('member');
+      $('#member-form input').value = name;
+      fire($('#member-form'), 'submit');
       await until(() => texts('#members .grow').includes(name));
     }
     assert.equal($('.needs'), null);
@@ -981,16 +987,16 @@ test('the profile: members, houses, contracts and cars', async (t) => {
       return found;
     };
     choose('parish', '');
-    choose('municipality', 'sintra'); // fills the district, and corrects the capitals
-    assert.deepEqual(values(), ['Lisboa', 'Sintra', '']);
-    assert.ok(offered('parish').includes('Colares'));
+    choose('municipality', 'sintra'); // fills the district, and adds the code
+    assert.deepEqual(values(), ['11 - Lisboa', '11 - Sintra', '']);
+    assert.ok(offered('parish').includes('05 - Colares'));
     choose('parish', 'Colares');
     choose('municipality', 'Cascais');
-    assert.deepEqual(values(), ['Lisboa', 'Cascais', '']);
+    assert.deepEqual(values(), ['11 - Lisboa', '05 - Cascais', '']);
     choose('parish', 'Nome antigo'); // is not in the list
     choose('district', 'Faro');
-    assert.deepEqual(values(), ['Faro', '', '']);
-    assert.ok(offered('municipality').includes('Tavira') && !offered('municipality').includes('Sintra'));
+    assert.deepEqual(values(), ['08 - Faro', '', '']);
+    assert.ok(offered('municipality').includes('14 - Tavira') && !offered('municipality').includes('11 - Sintra'));
     choose('country', 'Espanha');
     assert.deepEqual(offered('district'), []);
     [...document.querySelectorAll('#house-form .actions button')][1].click();

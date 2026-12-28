@@ -5,7 +5,7 @@ import { t } from '../i18n.js';
 export const button = (key, onclick, className) => h('button', { type: 'button', class: className, onclick }, t(key));
 /** The mark of what has to be filled in. The browser says it to who cannot see it. */
 export const star = () => h('span', { class: 'star', 'aria-hidden': 'true' }, ' *');
-export const requiredNote = () => h('p', { class: 'muted required-note' }, t('requiredNote'));
+const requiredNote = () => h('p', { class: 'muted required-note' }, t('requiredNote'));
 
 /** Whether the user has to fill in a control. A list that always has something chosen does not need it. */
 const mustFill = (control) => [control, ...control.querySelectorAll('input, select')].some((element) =>
@@ -67,7 +67,7 @@ function putInPlace(form, target) {
 
 /**
  * A form that adds an item, or edits the one passed to show(item, target). With a target, such as its row in a list,
- * the form opens in its place. A collapsed form starts as a button.
+ * the form opens in its place. A collapsed form starts as a button. Without "remove", the form cannot remove the item.
  */
 export function itemForm({ id, build, save, remove, addLabel, collapsed = false }) {
   const form = h('form', { class: 'entry-form', id: `${id}-form` });
@@ -89,7 +89,7 @@ export function itemForm({ id, build, save, remove, addLabel, collapsed = false 
     form.append(...[h('div', { class: 'actions' },
       h('button', { class: 'primary' }, t(item ? 'save' : addLabel)),
       (item || collapsed) && button('cancel', () => show()),
-      item && button('remove', () => remove(item), 'danger')),
+      item && remove && button('remove', () => remove(item), 'danger')),
     form.querySelector('.star') && requiredNote()].filter(Boolean));
     if (item || collapsed) form.querySelector('input, select').focus();
   };

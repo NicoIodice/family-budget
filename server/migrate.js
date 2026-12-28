@@ -1,5 +1,6 @@
 // Converts a data folder of an earlier version. Everything is copied to backup/<date>/ first.
 import { randomUUID } from 'node:crypto';
+import { withPlaceCodes } from './catalog.js';
 import { CLOSING_VERSION } from './closing.js';
 import { MEMBERS_VERSION, PROPERTIES_VERSION, VEHICLES_VERSION } from './household.js';
 import { emptyRegistration } from '../public/js/car.js';
@@ -27,7 +28,9 @@ function convertVehicle({ plugIn, ...car }) {
 }
 
 const completeMember = (member) => ({ nif: null, ...convertMember(member) });
-const completeProperty = (house) => ({ owners: [], mainHome: false, address: emptyAddress(), taxRecord: emptyTaxRecord(), ...convertProperty(house) });
+const completeProperty = (house) => ({
+  owners: [], mainHome: false, taxRecord: emptyTaxRecord(), ...convertProperty(house), address: withPlaceCodes(house.address ?? emptyAddress()),
+});
 const completeVehicle = (car) => ({ endedOn: null, endReason: null, registration: emptyRegistration(), ...car });
 
 /** Until version 1, each year was one file and everything else was apart. */

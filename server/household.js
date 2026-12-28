@@ -9,7 +9,7 @@ import { ValidationError, validateCar, validateContract, validateHouse, validate
 /** Where each list is kept. In the code a property is a "house" and a vehicle is a "car". */
 const DOCUMENTS = { members: 'members', houses: 'properties', contracts: 'contracts', amounts: 'amounts', cars: 'vehicles' };
 export const MEMBERS_VERSION = 3; // version 2 added the gender and the place in the tax return, and version 3 the tax number
-export const PROPERTIES_VERSION = 2; // version 2 added the owners, the main home, the address and the tax record
+export const PROPERTIES_VERSION = 3; // version 2 added the owners, the main home, the address and the tax record, and version 3 the codes of the places
 export const VEHICLES_VERSION = 2; // version 2 added the registration certificate and when the vehicle left the family
 const VERSIONS = { members: MEMBERS_VERSION, houses: PROPERTIES_VERSION, cars: VEHICLES_VERSION };
 

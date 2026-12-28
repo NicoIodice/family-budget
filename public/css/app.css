@@ -219,7 +219,7 @@ input.cell { min-height: 28px; padding: 0 4px; border-color: var(--line); border
 .section > :is(h3, summary) { margin: 0; font-size: 0.95rem; font-weight: 650; }
 .section > summary { cursor: pointer; }
 .section > .fields { margin-top: 10px; }
-.in-place > :not(.entry-form) { display: none; }
+.in-place > :not(.entry-form) { display: none !important; }
 .in-place > .entry-form, .edit-line .entry-form { flex: 1; margin-top: 0; }
 .edit-line td { padding: 8px 0; text-align: left; white-space: normal; font-size: 0.95rem; }
 .entry-form.editing { padding: 12px; border-radius: 10px; background: var(--soft); }

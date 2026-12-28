@@ -14,7 +14,7 @@ import { GENDERS, GENDER_SYMBOLS, TAX_ROLES, formatNif, savedNif } from '../memb
 import { comboInput, dateInput } from '../popups.js';
 import { houseIcon, vehicleIcon } from '../icons.js';
 import { endText, powertrainName, powertrainText } from './car.js';
-import { button as textButton, field, itemForm, markSent, options, requiredNote, section, star } from './forms.js';
+import { button as textButton, field, itemForm, markSent, options, section, star } from './forms.js';
 
 const checkbox = (label, attributes) => h('label', {}, h('input', { type: 'checkbox', ...attributes }), label);
 const checked = (form, name) => [...form.querySelectorAll(`[name="${name}"]:checked`)].map((input) => input.value);
@@ -65,26 +65,14 @@ function houseBadge(house, member, now) {
   }, houseIcon(houseStatus(house), 18), house.name);
 }
 
-function memberRow(member, badges, change) {
+function memberRow(member, badges, change, edit) {
   const row = h('li', { 'data-member': member.id });
   const button = (key, onclick, className) => h('button', { type: 'button', class: className, onclick }, t(key));
 
   const view = () => row.replaceChildren(
     h('div', { class: 'grow' }, member.name, member.nif && h('div', { class: 'muted' }, `${t('nif')}: ${formatNif(member.nif)}`), badges.length > 0 && h('div', { class: 'link-badges' }, badges)),
     ...memberBadges(member).filter(Boolean),
-    h('span', { class: 'actions' }, button('edit', edit), button('remove', askRemove, 'danger')));
-
-  const edit = () => {
-    const form = h('form', {
-      class: 'entry-form editing',
-      onsubmit: (event) => {
-        event.preventDefault();
-        change(() => api.updateMember(member.id, readMember(form)));
-      },
-    }, memberFields(member), h('div', { class: 'actions' }, h('button', { class: 'primary' }, t('save')), button('cancel', view)), requiredNote());
-    row.replaceChildren(form);
-    form.elements.name.focus();
-  };
+    h('span', { class: 'actions' }, button('edit', () => edit(member, row)), button('remove', askRemove, 'danger')));
 
   const askRemove = () => {
     const cancel = button('cancel', view);
@@ -107,19 +95,22 @@ function membersCard({ state, change, now }) {
     ...houses.filter(({ owners, residents }) => owners.includes(member.id) || residents.includes(member.id))
       .toSorted((a, b) => isGone(a, now) - isGone(b, now)).map((house) => houseBadge(house, member, now)),
   ];
-  const form = h('form', {
-    class: 'entry-form',
-    id: 'add-member',
-    onsubmit: (event) => {
-      event.preventDefault();
-      change(() => api.addMember(readMember(form)));
-    },
-  }, memberFields(), h('div', { class: 'actions' }, h('button', { class: 'primary' }, t('add'))), requiredNote());
+  const { form, show } = itemForm({
+    id: 'member',
+    addLabel: 'addMember',
+    collapsed: true,
+    build: memberFields,
+    save: (member) => change(() => {
+      const input = readMember(form);
+      markSent(form);
+      return member ? api.updateMember(member.id, input) : api.addMember(input);
+    }),
+  });
   return h('section', { class: 'card', id: 'members' },
     h('h2', {}, t('members')),
     h('p', { class: 'muted' }, t('membersHint')),
     members.length
-      ? h('ul', { class: 'rows' }, members.map((member) => memberRow(member, badgesOf(member), change)))
+      ? h('ul', { class: 'rows' }, members.map((member) => memberRow(member, badgesOf(member), change, show)))
       : h('p', {}, t('noMembers')),
     form);
 }

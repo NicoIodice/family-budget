@@ -1,5 +1,5 @@
 // Vehicle calculations: refuels, costs per month and parts to change. No DOM and no server code.
-import { MONTHS, sum } from './budget.js';
+import { MONTHS, plain, sum } from './budget.js';
 
 export const FUELS = ['petrol', 'diesel', 'lpg', 'electric'];
 export const FUEL_UNITS = { lpg: 'L', petrol: 'L', diesel: 'L', electric: 'kWh' };
@@ -173,6 +173,19 @@ export function costTotals(entries, year, monthCount) {
   const totals = totalsByMonth(entries, year);
   if (totals.every((value) => value === null)) return totals;
   return totals.map((value, month) => (value === null && month < monthCount ? 0 : value));
+}
+
+/**
+ * Finds the maintenance of every year that has all the words, the newest first. It ignores accents, capitals and the
+ * "s" of a plural, so "pneus" finds "pneu". textOf gives everything that an entry says, with the names of its parts.
+ */
+export function searchMaintenance(entries, text, textOf) {
+  const words = plain(text).split(/\s+/).filter(Boolean).map((word) => (word.length > 3 ? word.replace(/s$/, '') : word));
+  if (words.length === 0) return [];
+  return entries.filter((entry) => {
+    const said = plain(textOf(entry));
+    return words.every((word) => said.includes(word));
+  }).toSorted((a, b) => b.date.localeCompare(a.date));
 }
 
 /** The highest km written down for a car, or null. */

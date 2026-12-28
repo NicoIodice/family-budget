@@ -79,7 +79,8 @@ export function expenseTotals({ entries, months }) {
 /** Units of the lines of a receipt. */
 export const UNITS = ['un', 'kg', 'l'];
 
-const plain = (text) => text.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
+/** A text without accents and capitals, to compare it with what was typed. */
+export const plain = (text) => text.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
 
 /**
  * Finds the receipt lines that contain every word, ignoring accents and capitals. year, month (1 to 12) and day

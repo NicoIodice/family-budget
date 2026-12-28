@@ -3,8 +3,9 @@ import { mkdtemp, readdir } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
-import { amountPeriods, billSlots, carsOf, expectedAmounts, houseOf, kindsClash, missingSetup, monthsBetween, oldTariffs, rentIncomeLines, servicesWithout } from '../public/js/household.js';
+import { amountPeriods, billSlots, carsOf, emptyAddress, emptyTaxRecord, expectedAmounts, houseOf, houseStatus, kindsClash, missingSetup, monthsBetween, oldTariffs, rentIncomeLines, servicesWithout } from '../public/js/household.js';
 import { prepareCatalog } from '../server/catalog.js';
+import { closingOf } from '../server/closing.js';
 import { migrate } from '../server/migrate.js';
 import { openStore } from '../server/open-store.js';
 import { createStore } from '../server/store.js';
@@ -241,7 +242,7 @@ test('a folder of the earlier version is converted once, with a copy of everythi
   assert.deepEqual(await store.listYears(), [2029, 2030]);
   assert.deepEqual(await store.getYear(2030), dummyYear(2030));
   const config = await store.getConfig();
-  assert.deepEqual([config.members, config.owners, config.closedYears, config.preferences.language], [[{ id: 'm', name: 'Ana', gender: null, taxRole: null }], { 'revenues:x': 'm' }, [2029], 'en']);
+  assert.deepEqual([config.members, config.owners, config.closedYears, config.preferences.language], [[{ id: 'm', name: 'Ana', nif: null, gender: null, taxRole: null }], { 'revenues:x': 'm' }, [2029], 'en']);
   assert.equal((await store.getCar()).refuels.length, 2);
   assert.equal((await store.getExpenses(2030)).food.entries[0].amount, 5);
   assert.equal((await migrate(storage)).backup, null);
@@ -277,8 +278,72 @@ test('a folder where the settings were together is converted, with its closed ye
     assert.ok(list.every((item) => !('plugIn' in item)));
   }
   assert.deepEqual([closing.schemaVersion, closing.amounts, closing.houses[0].type, closing.members[0].taxRole], [2, [], null, null]);
-  assert.deepEqual((await store.getHousehold()).houses, [{ type: null, ...house }]);
+  assert.deepEqual((await store.getHousehold()).houses, [{ owners: [], mainHome: false, address: emptyAddress(), taxRecord: emptyTaxRecord(), type: null, ...house }]);
+  assert.equal((await store.getMembers())[0].nif, null);
   assert.equal(await migrate(storage), null);
+});
+
+test('properties and members saved before the data of the tax office get it empty', async () => {
+  const storage = createMemoryStorage();
+  await storage.write('household/members', { schemaVersion: 2, members: [{ id: 'm', name: 'Ana', gender: 'female', taxRole: null }] });
+  await storage.write('household/properties', { schemaVersion: 1, properties: [{ id: 'h', name: 'Casa', type: 'house' }] });
+  assert.ok((await migrate(storage)).backup);
+  assert.deepEqual((await storage.read('household/members')).members, [{ id: 'm', name: 'Ana', nif: null, gender: 'female', taxRole: null }]);
+  const [{ owners, mainHome, address, taxRecord }] = (await storage.read('household/properties')).properties;
+  assert.deepEqual([owners, mainHome, address, taxRecord], [[], false, emptyAddress(), emptyTaxRecord()]);
+  assert.equal(await migrate(storage), null);
+});
+
+test('the tax number of a member is checked, and belongs to one member', async () => {
+  const store = newStore();
+  const ana = await store.addMember({ name: 'Ana', nif: ' 123 456 789 ' });
+  assert.equal(ana.nif, '123456789');
+  assert.equal((await store.addMember({ name: 'Rui' })).nif, null);
+  await refuses([
+    ...['123456788', '12345678', '500000000', 'abc'].map((nif) => [() => store.addMember({ name: 'Eva', nif }), 'invalidNif']),
+    [() => store.addMember({ name: 'Eva', nif: '123456789' }), 'duplicateNif'],
+  ]);
+  assert.equal((await store.updateMember(ana.id, { ...ana, name: 'Ana B' })).nif, '123456789');
+});
+
+test('a property keeps what its tax document says', async () => {
+  const store = newStore();
+  const { id } = await store.addMember({ name: 'Ana' });
+  const house = { name: 'Casa', type: 'house', ownership: 'owned', paysCondominium: false, residents: [id] };
+  const taxRecord = { initialValue: 1000.5, taxValue: 0, buildingId: 'U-1', buildingType: 'urban', article: '12', fraction: 'A', floor: '1.º', matrixYear: 1999 };
+  const saved = await store.addHouseholdItem('houses', { ...house, taxRecord });
+  assert.deepEqual(saved.taxRecord, taxRecord);
+  const wrong = (change) => () => store.updateHouseholdItem('houses', saved.id, { ...saved, taxRecord: { ...taxRecord, ...change } });
+  await refuses([
+    [wrong({ initialValue: -1 }), 'invalidPropertyValue'], [wrong({ taxValue: '5' }), 'invalidPropertyValue'], [wrong({ buildingType: 'x' }), 'invalidRequest'],
+    [wrong({ matrixYear: 1800 }), 'invalidMatrixYear'], [wrong({ matrixYear: 3000 }), 'invalidMatrixYear'], [wrong({ article: 'x'.repeat(21) }), 'invalidText'],
+  ]);
+  assert.deepEqual((await store.addHouseholdItem('houses', { ...house, name: 'Outra' })).taxRecord, emptyTaxRecord());
+});
+
+test('a property has owners of the family, an address, and may be the main home', async () => {
+  const store = newStore();
+  const [ana, rui] = [await store.addMember({ name: 'Ana' }), await store.addMember({ name: 'Rui' })];
+  const house = { name: 'Casa', type: 'house', ownership: 'owned', paysCondominium: false, residents: [ana.id], owners: [rui.id, rui.id], mainHome: true, address: { street: ' Rua Exemplo, 1 ', postalCode: '0000 000', district: 'Lisboa' } };
+  const saved = await store.addHouseholdItem('houses', house);
+  assert.deepEqual([saved.owners, saved.mainHome, saved.address], [[rui.id], true, { ...emptyAddress(), street: 'Rua Exemplo, 1', postalCode: '0000-000', district: 'Lisboa' }]);
+  const change = (values) => store.updateHouseholdItem('houses', saved.id, { ...house, ...values });
+  await refuses([
+    [() => change({ owners: ['x'] }), 'memberNotFound'], [() => change({ address: { postalCode: '123' } }), 'invalidPostalCode'],
+    [() => store.removeMember(rui.id), 'memberInUse'], // only the owner, does not live there
+  ]);
+  assert.equal((await change({ address: { country: 'Espanha', postalCode: '123' } })).address.postalCode, '123');
+  assert.deepEqual((await change({ ownership: 'rented' })).owners, []); // it belongs to the landlord
+  assert.equal((await change({ ownership: 'letOut' })).mainHome, false);
+  assert.deepEqual([{ ownership: 'owned', mainHome: true }, { ownership: 'owned' }, { ownership: 'letOut' }, { ownership: 'rented', mainHome: true }].map(houseStatus), ['main', 'owned', 'letOut', 'rented']);
+});
+
+test('a closed year does not repeat the data of the tax office', () => {
+  const closing = closingOf(2030, {
+    config: { members: [{ id: 'm', name: 'Ana', nif: '123456789' }], owners: {} },
+    household: { houses: [{ id: 'h', name: 'Casa', taxRecord: emptyTaxRecord(), address: emptyAddress() }], contracts: [], amounts: [], cars: [] }, readings: [], tariffs: {}, refuels: [],
+  });
+  assert.deepEqual([closing.members, closing.houses], [[{ id: 'm', name: 'Ana' }], [{ id: 'h', name: 'Casa' }]]);
 });
 
 test('only one member can be Taxpayer A, and only one Taxpayer B', async () => {

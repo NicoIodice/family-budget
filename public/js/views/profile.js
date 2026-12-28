@@ -6,11 +6,13 @@ import {
   parseRegistrationNumber, registrationProblem, savedChassis, savedPlate, vehicleYear,
 } from '../car.js';
 import { h } from '../dom.js';
-import { AMOUNT_KINDS, CONTRACT_KINDS, OWNERSHIPS, PROPERTY_TYPES, amountKindsOf, amountPeriods, isHome, servicesWithout } from '../household.js';
+import {
+  ADDRESS_TEXTS, AMOUNT_KINDS, BUILDING_TYPES, CONTRACT_KINDS, DISTRICTS, OLDEST_MATRIX_YEAR, OWNERSHIPS, PROPERTY_TYPES, TAX_TEXTS, TAX_VALUES, amountKindsOf, amountPeriods, houseStatus, isHome, isInPortugal, servicesWithout,
+} from '../household.js';
 import { formatMoney, formatNumber, formatPlain, formatShortDate, t } from '../i18n.js';
-import { GENDERS, GENDER_SYMBOLS, TAX_ROLES } from '../members.js';
+import { GENDERS, GENDER_SYMBOLS, TAX_ROLES, formatNif, savedNif } from '../members.js';
 import { comboInput, dateInput } from '../popups.js';
-import { vehicleIcon } from '../vehicle-icons.js';
+import { houseIcon, vehicleIcon } from '../icons.js';
 import { endText, powertrainName, powertrainText } from './car.js';
 import { button as textButton, field, itemForm, markSent, options, requiredNote, section, star } from './forms.js';
 
@@ -23,10 +25,11 @@ const needs = (key) => h('p', { class: 'needs' }, t(key));
 /** The fields of a member. What is not known yet can be left for later. */
 const memberFields = (member) => [
   field(t('name'), h('input', { name: 'name', value: member?.name, maxlength: 40, required: true, autocomplete: 'off' }), 'wide'),
+  field(t('nif'), h('input', { name: 'nif', value: member?.nif && formatNif(member.nif), maxlength: 13, inputmode: 'numeric', autocomplete: 'off' })),
   ...[['gender', GENDERS, 'genders'], ['taxRole', TAX_ROLES, 'taxRoles']].map(([name, values, names]) => field(t(name), h('select', { name },
     h('option', { value: '' }, t('notDefined')), options(values, member?.[name], (value) => t(`${names}.${value}`))))),
 ];
-const readMember = ({ elements }) => ({ name: elements.name.value, gender: elements.gender.value || null, taxRole: elements.taxRole.value || null });
+const readMember = ({ elements }) => ({ name: elements.name.value, nif: savedNif(elements.nif.value), gender: elements.gender.value || null, taxRole: elements.taxRole.value || null });
 
 const memberBadges = ({ gender, taxRole }) => [
   gender && h('span', { class: `badge gender ${gender}`, role: 'img', tabindex: '0', 'aria-label': t(`genders.${gender}`), 'data-tip': t(`genders.${gender}`) }, `${GENDER_SYMBOLS[gender]}\uFE0E`),
@@ -36,9 +39,9 @@ const memberBadges = ({ gender, taxRole }) => [
 /** Those in use come first. */
 const inUseFirst = (cars) => cars.toSorted((a, b) => Boolean(a.endedOn) - Boolean(b.endedOn));
 
-/** Shows the card of a vehicle, and marks it for a moment. */
-function goToVehicle(id) {
-  const card = document.getElementById(`vehicle-${id}`);
+/** Shows the card of a vehicle or of a property, and marks it for a moment. */
+function goTo(id) {
+  const card = document.getElementById(id);
   card.scrollIntoView?.({ block: 'center' });
   card.focus({ preventScroll: true });
   card.classList.remove('found-here');
@@ -47,15 +50,27 @@ function goToVehicle(id) {
 }
 
 const vehicleBadge = (car) => h('button', {
-  type: 'button', class: car.endedOn ? 'badge vehicle-badge ended' : 'badge vehicle-badge', 'aria-label': t('seeVehicle', { name: car.name }), 'data-tip': endText(car), onclick: () => goToVehicle(car.id),
+  type: 'button', class: car.endedOn ? 'badge link-badge vehicle-badge ended' : 'badge link-badge vehicle-badge', 'aria-label': t('seeVehicle', { name: car.name }), 'data-tip': endText(car), onclick: () => goTo(`vehicle-${car.id}`),
 }, vehicleIcon(car.kind, 18), car.name);
 
-function memberRow(member, cars, change) {
+const isGone = (house, now) => Boolean(house.to) && house.to < `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+/** The colour and the drawing say what the property is for the family. One that was sold or left is grey. */
+const houseClass = (house, now) => `house-${houseStatus(house)}${isGone(house, now) ? ' ended' : ''}`;
+
+function houseBadge(house, member, now) {
+  const about = [t(`houseStatuses.${houseStatus(house)}`), house.owners.includes(member.id) && t('ownsIt'), house.residents.includes(member.id) && t(isHome(house) ? 'livesThere' : 'usesIt'),
+    house.to && t(house.ownership === 'rented' ? 'until' : 'soldSince', { date: formatShortDate(house.to) })].filter(Boolean).join(' · ');
+  return h('button', {
+    type: 'button', class: `badge link-badge house-badge ${houseClass(house, now)}`, 'aria-label': `${t('seeHouse', { name: house.name })}: ${about}`, 'data-tip': about, onclick: () => goTo(`house-${house.id}`),
+  }, houseIcon(houseStatus(house), 18), house.name);
+}
+
+function memberRow(member, badges, change) {
   const row = h('li', { 'data-member': member.id });
   const button = (key, onclick, className) => h('button', { type: 'button', class: className, onclick }, t(key));
 
   const view = () => row.replaceChildren(
-    h('div', { class: 'grow' }, member.name, cars.length > 0 && h('div', { class: 'vehicle-badges' }, inUseFirst(cars).map(vehicleBadge))),
+    h('div', { class: 'grow' }, member.name, member.nif && h('div', { class: 'muted' }, `${t('nif')}: ${formatNif(member.nif)}`), badges.length > 0 && h('div', { class: 'link-badges' }, badges)),
     ...memberBadges(member).filter(Boolean),
     h('span', { class: 'actions' }, button('edit', edit), button('remove', askRemove, 'danger')));
 
@@ -84,9 +99,14 @@ function memberRow(member, cars, change) {
   return row;
 }
 
-function membersCard({ state, change }) {
+function membersCard({ state, change, now }) {
   const { members } = state.config;
-  const { cars } = state.household;
+  const { cars, houses } = state.household;
+  const badgesOf = (member) => [
+    ...inUseFirst(cars.filter(({ ownerId }) => ownerId === member.id)).map(vehicleBadge),
+    ...houses.filter(({ owners, residents }) => owners.includes(member.id) || residents.includes(member.id))
+      .toSorted((a, b) => isGone(a, now) - isGone(b, now)).map((house) => houseBadge(house, member, now)),
+  ];
   const form = h('form', {
     class: 'entry-form',
     id: 'add-member',
@@ -99,7 +119,7 @@ function membersCard({ state, change }) {
     h('h2', {}, t('members')),
     h('p', { class: 'muted' }, t('membersHint')),
     members.length
-      ? h('ul', { class: 'rows' }, members.map((member) => memberRow(member, cars.filter(({ ownerId }) => ownerId === member.id), change)))
+      ? h('ul', { class: 'rows' }, members.map((member) => memberRow(member, badgesOf(member), change)))
       : h('p', {}, t('noMembers')),
     form);
 }
@@ -181,14 +201,63 @@ const amountKindsShown = (house, { state }) => AMOUNT_KINDS.filter((kind) =>
 
 const houseDetails = (house) => [
   house.type ? t(`propertyTypes.${house.type}`) : t('typeMissing'),
-  t(`ownerships.${house.ownership}`), t(house.paysCondominium ? 'withCondominium' : 'withoutCondominium'),
+  t(`ownerships.${house.ownership}`), house.mainHome && house.ownership === 'rented' && t('houseStatuses.main').toLowerCase(), t(house.paysCondominium ? 'withCondominium' : 'withoutCondominium'),
   ...(house.ownership === 'rented' ? [period(house)] : [
     house.from && t('boughtSince', { date: formatShortDate(house.from) }), house.to && t('soldSince', { date: formatShortDate(house.to) }),
   ]),
 ].filter(Boolean).join(' · ');
 
+/** Names and values, without those that are not known. */
+const factList = (items) => h('dl', { class: 'facts' }, items.filter(([, value]) => value).map(([name, value]) => h('div', {}, h('dt', {}, name), h('dd', {}, value))));
+
+/** What the tax office has about a property. Nothing when none of it is known. */
+function taxFacts(record) {
+  const facts = [
+    ...TAX_VALUES.map((name) => [name, record?.[name] != null && formatNumber(record[name])]),
+    ['buildingId', record?.buildingId], ['buildingType', record?.buildingType && t(`taxRecord.buildingTypes.${record.buildingType}`)],
+    ['article', record?.article], ['fraction', record?.fraction], ['floor', record?.floor], ['matrixYear', record?.matrixYear],
+  ].filter(([, value]) => value).map(([name, value]) => [t(`taxRecord.${name}`), value]);
+  return facts.length > 0 && h('details', { class: 'all-data' }, h('summary', {}, t('taxRecord.title')), factList(facts));
+}
+
+/** The address in one line. The country alone says nothing. */
+function addressText(address) {
+  const { street, postalCode, locality, parish, municipality, district, country } = address;
+  const parts = [street, [postalCode, locality].filter(Boolean).join(' '), parish, municipality, district].filter(Boolean);
+  return parts.length > 0 && [...new Set(parts), country].filter(Boolean).join(', ');
+}
+
+function addressFields(address) {
+  const input = (name, attributes) => h('input', { name, maxlength: ADDRESS_TEXTS[name], autocomplete: 'off', value: address?.[name], ...attributes });
+  const country = input('country', { value: address?.country || (address && addressText(address) ? '' : 'Portugal') });
+  const district = comboInput({ name: 'district', maxlength: ADDRESS_TEXTS.district, value: address?.district },
+    () => (isInPortugal({ country: country.value }) ? DISTRICTS : []).map((value) => ({ value })));
+  const text = (name, control = input(name), size = undefined) => field(t(`address.${name}`), control, size);
+  return section(t('address.title'), [
+    text('street', undefined, 'full'), text('postalCode', input('postalCode', { placeholder: '0000-000' })), text('locality'), text('parish', undefined, 'wide'),
+    text('municipality'), text('district', district, 'wide'), text('country', country),
+  ]);
+}
+
+function taxFields(record, now) {
+  const text = (name, size) => field(t(`taxRecord.${name}`), h('input', { name, maxlength: TAX_TEXTS[name], autocomplete: 'off', value: record?.[name] }), size);
+  const choice = (name, values, label) => field(t(`taxRecord.${name}`), h('select', { name }, h('option', { value: '' }, '–'), options(values, record?.[name], label)));
+  const years = Array.from({ length: now.getFullYear() - OLDEST_MATRIX_YEAR + 1 }, (_, index) => now.getFullYear() - index);
+  return section(t('taxRecord.title'), [
+    TAX_VALUES.map((name) => field(t(`taxRecord.${name}`), h('input', { name, inputmode: 'decimal', autocomplete: 'off', value: record?.[name] != null && formatNumber(record[name]) }))),
+    text('buildingId', 'wide'), choice('buildingType', BUILDING_TYPES, (value) => t(`taxRecord.buildingTypes.${value}`)),
+    text('article'), text('fraction'), text('floor'), choice('matrixYear', years, (value) => value),
+  ], { closed: true });
+}
+
+const readTaxRecord = (elements) => ({
+  ...Object.fromEntries(Object.keys(TAX_TEXTS).map((name) => [name, elements[name].value])),
+  ...Object.fromEntries(TAX_VALUES.map((name) => [name, parseAmount(elements[name].value)])),
+  buildingType: elements.buildingType.value || null, matrixYear: Number(elements.matrixYear.value) || null,
+});
+
 /** The form of a property only asks for what makes sense for its type and situation. */
-function houseFields(house, members) {
+function houseFields(house, members, now) {
   const select = (name, list, names) => h('select', { name, required: true, onchange: update },
     name === 'type' && house && !house.type && h('option', { value: '' }, t('notDefined')), options(list, house?.[name], (item) => t(`${names}.${item}`)));
   const type = select('type', PROPERTY_TYPES, 'propertyTypes');
@@ -203,8 +272,14 @@ function houseFields(house, members) {
   const residents = h('fieldset', { class: 'checks' }, legend, members.map((member) =>
     checkbox(member.name, { name: 'residents', value: member.id, checked: house ? house.residents.includes(member.id) : true })));
 
+  const owners = h('fieldset', { class: 'checks' }, h('legend', {}, t('houseOwners')), members.map((member) =>
+    checkbox(member.name, { name: 'owners', value: member.id, checked: house?.owners.includes(member.id) })));
+  const mainHome = checkbox(t('mainHome'), { name: 'mainHome', checked: house?.mainHome });
+
   function update() {
     const values = { type: type.value, ownership: ownership.value };
+    owners.hidden = values.ownership === 'rented';
+    mainHome.hidden = !isHome(values);
     const rented = values.ownership === 'rented';
     if (!chosen) pays.checked = !rented;
     start.textContent = t(rented ? 'startDate' : 'boughtOn');
@@ -220,8 +295,10 @@ function houseFields(house, members) {
     field(t('propertyType'), type), field(t('ownership'), ownership),
     field(t('description'), h('input', { name: 'description', maxlength: 200, autocomplete: 'off', value: house?.description }), 'wide'),
     field(start, dateInput({ type: 'date', name: 'from', value: house?.from })), field(end, endInput),
-    residents,
-    h('fieldset', { class: 'checks' }, h('label', {}, pays, t('paysCondominium'))),
+    owners, residents,
+    h('fieldset', { class: 'checks' }, mainHome, h('label', {}, pays, t('paysCondominium'))),
+    addressFields(house?.address),
+    taxFields(house?.taxRecord, now),
   ];
 }
 
@@ -233,11 +310,12 @@ function housesCard(context, catalog) {
     id: 'house',
     addLabel: 'addHouse',
     collapsed: true,
-    build: (house) => houseFields(house, members),
+    build: (house) => houseFields(house, members, context.now),
     save: (house, { elements }) => change(() => {
       const input = {
         name: elements.name.value, description: elements.description.value, type: elements.type.value, ownership: elements.ownership.value, paysCondominium: elements.paysCondominium.checked,
-        residents: checked(form, 'residents'), from: elements.from.value || null, to: elements.to.value || null,
+        mainHome: elements.mainHome.checked, owners: checked(form, 'owners'), residents: checked(form, 'residents'), from: elements.from.value || null, to: elements.to.value || null,
+        address: Object.fromEntries(Object.keys(ADDRESS_TEXTS).map((name) => [name, elements[name].value])), taxRecord: readTaxRecord(elements),
       };
       markSent(form);
       return house ? api.updateInHousehold('houses', house.id, input) : api.addToHousehold('houses', input);
@@ -247,13 +325,17 @@ function housesCard(context, catalog) {
   return h('section', { class: 'card', id: 'houses' },
     h('h2', {}, t('houses')),
     h('p', { class: 'muted' }, t('housesHint')),
-    houses.map((house) => h('article', { class: 'item', 'data-house': house.id },
+    houses.map((house) => h('article', { class: `item house ${houseClass(house, context.now)}`, id: `house-${house.id}`, 'data-house': house.id, tabindex: '-1' },
       h('div', { class: 'about' },
-        h('div', { class: 'item-head' }, h('h3', { class: 'grow' }, house.name),
+        h('div', { class: 'item-head' }, h('span', { class: 'item-picture' }, houseIcon(houseStatus(house), 30)), h('h3', { class: 'grow' }, house.name),
+          h('span', { class: 'status house-status' }, t(`houseStatuses.${houseStatus(house)}`)),
           h('button', { type: 'button', onclick: ({ target }) => show(house, target.closest('.about')) }, t('edit'))),
         house.description && h('p', {}, house.description),
         h('p', { class: 'muted' }, houseDetails(house)),
-        house.residents.length > 0 && h('p', {}, h('span', { class: 'muted' }, `${t(isHome(house) ? 'residents' : 'users')}: `), members.filter(({ id }) => house.residents.includes(id)).map((member) => member.name).join(', '))),
+        addressText(house.address) && h('p', {}, h('span', { class: 'muted' }, `${t('address.title')}: `), addressText(house.address)),
+        house.owners.length > 0 && h('p', {}, h('span', { class: 'muted' }, `${t('houseOwners')}: `), members.filter(({ id }) => house.owners.includes(id)).map((member) => member.name).join(', ')),
+        house.residents.length > 0 && h('p', {}, h('span', { class: 'muted' }, `${t(isHome(house) ? 'residents' : 'users')}: `), members.filter(({ id }) => house.residents.includes(id)).map((member) => member.name).join(', ')),
+        taxFacts(house.taxRecord)),
       amountKindsShown(house, context).map((kind) => amountsOf(house, kind, context)),
       h('h4', {}, t('contracts')),
       contractsOf(house, context, catalog))),
@@ -428,15 +510,14 @@ function vehicleCard(car, members, edit) {
     [t('registration.co2Method'), registration.co2Method],
     [t('registration.wankel'), registration.wankel != null && t(`registration.${registration.wankel ? 'yes' : 'no'}`)],
   ].filter(([, value]) => value) : [];
-  const list = (items) => h('dl', { class: 'facts' }, items.filter(([, value]) => value).map(([name, value]) => h('div', {}, h('dt', {}, name), h('dd', {}, value))));
   return h('li', { class: car.endedOn ? 'item vehicle ended' : 'item vehicle', id: `vehicle-${car.id}`, 'data-car': car.id, tabindex: '-1' },
     h('div', { class: 'item-head' },
-      h('span', { class: 'vehicle-picture' }, vehicleIcon(car.kind, 30)),
+      h('span', { class: 'item-picture' }, vehicleIcon(car.kind, 30)),
       h('div', { class: 'grow' }, h('h3', {}, car.name), h('div', { class: 'muted' }, `${t(`vehicleKinds.${car.kind}`)} · ${car.year}`)),
       h('span', { class: car.endedOn ? 'status neutral' : 'status good' }, endText(car) ?? t('vehicleActive')),
       h('button', { type: 'button', onclick: ({ target }) => edit(car, target.closest('li')) }, t('edit'))),
-    list(facts),
-    others.length > 0 && h('details', { class: 'all-data' }, h('summary', {}, t('seeAllData')), list(others)));
+    factList(facts),
+    others.length > 0 && h('details', { class: 'all-data' }, h('summary', {}, t('seeAllData')), factList(others)));
 }
 
 function carsCard(context, catalog) {

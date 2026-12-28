@@ -1,12 +1,12 @@
 import { api } from '../api.js';
 import { MONTHS, budgetMonth, managedMonth, monthsSoFar, parseAmount, sum } from '../budget.js';
 import {
-  COST_TYPES, FUELS, FUEL_UNITS, costTotals, currentKm, entriesByMonth, fuelSummary, fuelsInYear, inYear, isUsedIn, partAlerts, partsOf, parsePrice, powertrain, totalsByMonth, withDistances,
+  COST_TYPES, FUELS, FUEL_UNITS, costTotals, currentKm, entriesByMonth, fuelSummary, fuelsInYear, inYear, isUsedIn, partAlerts, partsOf, parsePrice, powertrain, searchMaintenance, totalsByMonth, withDistances,
 } from '../car.js';
 import { h } from '../dom.js';
 import { formatCount, formatMoney, formatMonth, formatNumber, formatPrice, formatShortDate, monthName, t } from '../i18n.js';
 import { dateInput } from '../popups.js';
-import { asList, field, itemForm, markSent, options } from './forms.js';
+import { asList, button, field, itemForm, markSent, options } from './forms.js';
 
 const fuelName = (fuel) => t(`fuels.${fuel}`);
 const typeName = (type) => t(`costTypes.${type}`);
@@ -167,6 +167,48 @@ function refuelsCard(car, cars, data, year, { change, selectYear, closing }) {
     laterNote(refuels, year, selectYear));
 }
 
+const partNames = (entry) => entry.parts.map((part) => t(`parts.${part}`)).join(', ');
+const whatWasDone = (entry) => h('td', { class: 'text' }, entry.title || '–',
+  entry.notes && h('div', { class: 'muted' }, entry.notes),
+  entry.parts.length > 0 && h('div', { class: 'muted' }, `${t('partsChanged')}: ${partNames(entry)}`));
+
+let search = { text: '', carId: '' }; // the last search, so that it is still there after a change
+
+/** Finds words in the maintenance of every year, such as when the tyres were changed. */
+function maintenanceSearchCard({ cars, maintenance }) {
+  const results = h('div', { id: 'maintenance-found', 'aria-live': 'polite' });
+  const carName = (id) => cars.find((car) => car.id === id)?.name ?? '–';
+  const text = h('input', { id: 'maintenance-text', name: 'text', type: 'search', autocomplete: 'off', placeholder: t('maintenanceExample'), value: search.text, oninput: run });
+  const choice = h('select', { id: 'maintenance-car', name: 'carId', onchange: run }, h('option', { value: '' }, t('allVehicles')),
+    cars.map((car) => h('option', { value: car.id, selected: car.id === search.carId }, car.name)));
+
+  function run() {
+    search = { text: text.value, carId: choice.value };
+    const found = searchMaintenance(maintenance.filter(({ carId }) => !search.carId || carId === search.carId), search.text,
+      (entry) => [entry.title, entry.notes, typeName(entry.type), partNames(entry)].join(' '));
+    if (!search.text.trim()) results.replaceChildren();
+    else if (found.length === 0) results.replaceChildren(h('p', { class: 'muted found' }, t('noMaintenanceFound')));
+    else {
+      const [last] = found;
+      results.replaceChildren(
+        h('p', { class: 'found' }, h('strong', {}, t('lastTime', { date: formatShortDate(last.date) })),
+          ` · ${[carName(last.carId), last.km !== null && km(last.km), t('entriesFound', { count: formatCount(found.length) })].filter(Boolean).join(' · ')}`),
+        asList(table(t('searchMaintenance'), head('date', 'car', 'costType', 'title', 'odometer', 'cost'),
+          h('tbody', {}, found.map((entry) => h('tr', {},
+            h('td', {}, formatShortDate(entry.date)), h('td', {}, carName(entry.carId)), h('td', {}, typeName(entry.type)), whatWasDone(entry),
+            h('td', {}, formatCount(entry.km)), h('td', {}, formatNumber(entry.amount))))))));
+    }
+  }
+  run();
+  return h('section', { class: 'card', id: 'maintenance-search' },
+    h('h2', {}, t('searchMaintenance')),
+    h('p', { class: 'muted' }, t('searchMaintenanceHint')),
+    h('form', { class: 'entry-form', id: 'maintenance-search-form', onsubmit: (event) => event.preventDefault() },
+      field(t('words'), text, 'wide'), cars.length > 1 && field(t('car'), choice),
+      h('div', { class: 'actions' }, button('clear', () => { text.value = ''; choice.value = ''; run(); text.focus(); }))),
+    results);
+}
+
 function maintenanceCard(car, cars, data, year, { change, selectYear, closing }) {
   const shown = inYear(data.maintenance, year).toSorted((a, b) => b.date.localeCompare(a.date));
   const { form, show } = itemForm({
@@ -205,9 +247,7 @@ function maintenanceCard(car, cars, data, year, { change, selectYear, closing })
       h('tbody', {}, shown.map((entry) => h('tr', {},
         entryDate(entry, show, closing),
         h('td', {}, monthName(Number(entry.month.slice(5)) - 1)), h('td', {}, typeName(entry.type)),
-        h('td', { class: 'text' }, entry.title || '–',
-          entry.notes && h('div', { class: 'muted' }, entry.notes),
-          entry.parts.length > 0 && h('div', { class: 'muted' }, `${t('partsChanged')}: ${entry.parts.map((part) => t(`parts.${part}`)).join(', ')}`)),
+        whatWasDone(entry),
         h('td', {}, formatCount(entry.km)), h('td', {}, formatNumber(entry.amount)), h('td', {}, car.name)))))),
     laterNote(data.maintenance, year, selectYear));
 }
@@ -254,6 +294,7 @@ export async function carView(context) {
       monthlyCard(car, data, year, now),
       fuelsShown(car, data, year).length > 0 && refuelsCard(car, choices.filter(({ fuels }) => fuels.length > 0), data, year, context),
       maintenanceCard(car, choices, data, year, context),
+      all.maintenance.length > 0 && maintenanceSearchCard(all), // of every vehicle and every year
       !closing && !car.endedOn && partsOf(car).length > 0 && alertsCard(car, data, context), // the alerts are about today
     ]);
 }

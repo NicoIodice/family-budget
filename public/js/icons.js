@@ -1,4 +1,4 @@
-// A drawing of each kind of vehicle, in the colour of the text around it.
+// Drawings of the vehicles and of the properties, in the colour of the text around them.
 import { svg } from './dom.js';
 
 const wheels = (left, right, y, r) => [[left, y, r], [right, y, r]];
@@ -15,9 +15,20 @@ const DRAWINGS = {
   other: { lines: ['M9.2 16.5h5.6', 'M4.8 16.5H3V9h18v7.5h-1.8'], circles: wheels(7, 17, 16.5, 2.2) },
 };
 
-export function vehicleIcon(kind, size = 24) {
-  const { lines, circles } = DRAWINGS[kind] ?? DRAWINGS.other;
-  return svg('svg', { class: 'vehicle-icon', 'data-kind': kind, viewBox: '0 0 24 24', width: size, height: size, 'aria-hidden': 'true', fill: 'none', stroke: 'currentColor',
+const WALLS = ['M3.5 11.5L12 4l8.5 7.5', 'M5.5 10v10h13V10'];
+/** By what the property is for the family: a heart, a door, an arrow to someone else, or the key of a landlord. */
+const HOUSES = {
+  main: { lines: [...WALLS, 'M12 17.4l-2.9-2.9a1.9 1.9 0 0 1 2.9-2.4 1.9 1.9 0 0 1 2.9 2.4z'], circles: [] },
+  owned: { lines: [...WALLS, 'M10 20v-5.5h4V20'], circles: [] },
+  letOut: { lines: [...WALLS, 'M9.7 16.5l4.6-4.6', 'M10.8 11.9h3.5v3.5'], circles: [] },
+  rented: { lines: ['M11.6 12H21v3.5', 'M17 12v2.8'], circles: [[8, 12, 3.8]] },
+};
+
+export const vehicleIcon = (kind, size) => draw(DRAWINGS[kind] ?? DRAWINGS.other, kind, size);
+export const houseIcon = (status, size) => draw(HOUSES[status], status, size);
+
+function draw({ lines, circles }, kind, size) {
+  return svg('svg', { class: 'drawing', 'data-kind': kind, viewBox: '0 0 24 24', width: size, height: size, 'aria-hidden': 'true', fill: 'none', stroke: 'currentColor',
     'stroke-width': 1.6, 'stroke-linecap': 'round', 'stroke-linejoin': 'round' },
   lines.map((d) => svg('path', { d })), circles.map(([cx, cy, r]) => svg('circle', { cx, cy, r })));
 }

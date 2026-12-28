@@ -7,8 +7,11 @@ export const CLOSING_VERSION = 2; // version 2 has members, properties and vehic
 
 export function closingOf(year, { config, household, readings, tariffs, refuels }) {
   const inYear = (text) => text.startsWith(`${year}-`);
-  const { members, owners } = config;
-  const { houses, contracts, amounts, cars } = household;
+  const { owners } = config;
+  const { contracts, amounts, cars } = household;
+  // The tax data and the addresses are not needed to show a year, so they are kept in one place.
+  const members = config.members.map(({ nif, ...member }) => member);
+  const houses = household.houses.map(({ taxRecord, address, ...house }) => house);
   return {
     schemaVersion: CLOSING_VERSION,
     year,

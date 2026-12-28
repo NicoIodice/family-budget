@@ -1,8 +1,9 @@
 // Converts a data folder of an earlier version. Everything is copied to backup/<date>/ first.
 import { randomUUID } from 'node:crypto';
 import { CLOSING_VERSION } from './closing.js';
-import { MEMBERS_VERSION, VEHICLES_VERSION } from './household.js';
+import { MEMBERS_VERSION, PROPERTIES_VERSION, VEHICLES_VERSION } from './household.js';
 import { emptyRegistration } from '../public/js/car.js';
+import { emptyAddress, emptyTaxRecord } from '../public/js/household.js';
 
 const COPIED = [
   [/^years\/(\d{4})$/, (year) => `years/${year}/overview`],
@@ -25,6 +26,8 @@ function convertVehicle({ plugIn, ...car }) {
   return { ...car, kind: 'car', electrification, fuels: electrification === 'hev' ? burned : car.fuels };
 }
 
+const completeMember = (member) => ({ nif: null, ...convertMember(member) });
+const completeProperty = (house) => ({ owners: [], mainHome: false, address: emptyAddress(), taxRecord: emptyTaxRecord(), ...convertProperty(house) });
 const completeVehicle = (car) => ({ endedOn: null, endReason: null, registration: emptyRegistration(), ...car });
 
 /** Until version 1, each year was one file and everything else was apart. */
@@ -65,9 +68,11 @@ const SEPARATE = [
     await storage.remove(key);
   }],
   [/^household\/houses$/, async (storage, key, { houses }) => {
-    await storage.write('household/properties', { schemaVersion: 1, properties: houses.map(convertProperty) });
+    await storage.write('household/properties', { schemaVersion: PROPERTIES_VERSION, properties: houses.map(completeProperty) });
     await storage.remove(key);
   }],
+  [/^household\/properties$/, (storage, key, saved) =>
+    storage.write(key, { ...saved, schemaVersion: PROPERTIES_VERSION, properties: saved.properties.map(completeProperty) }), PROPERTIES_VERSION],
   [/^household\/cars$/, async (storage, key, { cars }) => {
     await storage.write('household/vehicles', { schemaVersion: VEHICLES_VERSION, vehicles: cars.map(convertVehicle).map(completeVehicle) });
     await storage.remove(key);
@@ -79,7 +84,7 @@ const SEPARATE = [
     await storage.remove(key);
   }],
   [/^household\/members$/, (storage, key, saved) =>
-    storage.write(key, { ...saved, schemaVersion: MEMBERS_VERSION, members: saved.members.map(convertMember) }), MEMBERS_VERSION],
+    storage.write(key, { ...saved, schemaVersion: MEMBERS_VERSION, members: saved.members.map(completeMember) }), MEMBERS_VERSION],
   [/^years\/\d{4}\/closing$/, (storage, key, saved) => storage.write(key, {
     ...saved, schemaVersion: CLOSING_VERSION, amounts: saved.amounts ?? [],
     members: saved.members.map(convertMember), houses: saved.houses.map(convertProperty), cars: saved.cars.map(convertVehicle),

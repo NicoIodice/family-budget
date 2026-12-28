@@ -3,8 +3,8 @@ import { readdir, readFile } from 'node:fs/promises';
 import path from 'node:path';
 
 /** What says who the family is. These are never accepted; any other text or number may be a coincidence. */
-const IDENTIFIES = { 'members.json': ['name'], 'properties.json': ['name', 'description'], 'vehicles.json': ['plate', 'chassis', 'notes'] };
-const TEXTS = ['name', 'description', 'notes', 'title', 'provider', 'model', 'version', 'color', 'source'];
+const IDENTIFIES = { 'members.json': ['name', 'nif'], 'properties.json': ['name', 'description', 'buildingId', 'street', 'postalCode'], 'vehicles.json': ['plate', 'chassis', 'notes'] };
+const TEXTS = ['name', 'description', 'notes', 'title', 'provider', 'model', 'version', 'color', 'source', 'parish', 'locality', 'municipality'];
 const SKIPPED = ['backup', 'catalog']; // the same data again, and lists that come with the application
 
 const NUMBER = /\d{1,3}(?:[ .]\d{3})+(?:,\d+)?(?!\d)|\d+(?:[.,]\d+)?/g;
@@ -37,6 +37,7 @@ export async function personalValues(...folders) {
       const identifies = Boolean(IDENTIFIES[path.basename(file)]?.includes(key));
       if (text.length < (identifies ? 3 : 4) || !(identifies || TEXTS.includes(key))) return;
       add(text, `${file}, ${key}`, identifies);
+      if (key === 'nif') add(text.replace(/\B(?=(\d{3})+$)/g, ' '), `${file}, ${key}`, identifies);
       if (key === 'plate') add(text.replace(/[\s-]/g, ''), `${file}, ${key}`, identifies);
     }
   };

@@ -3,8 +3,10 @@ import {
   CATEGORIES, CO2_METHODS, COST_TYPES, END_REASONS, FUELS, PARTS, REGISTRATION_NUMBERS, VEHICLE_KINDS, canHaveNoFuel, carProblem, electrificationsOf, emptyRegistration, fuelsInYear,
   fuelsOf, hasRegistration, registrationProblem, savedChassis, savedPlate, vehicleYear,
 } from '../public/js/car.js';
-import { AMOUNT_KINDS, CONTRACT_KINDS, OWNERSHIPS, PROPERTY_TYPES, isHome, kindsClash } from '../public/js/household.js';
-import { GENDERS, TAX_ROLES, UNIQUE_TAX_ROLES } from '../public/js/members.js';
+import {
+  ADDRESS_TEXTS, AMOUNT_KINDS, BUILDING_TYPES, CONTRACT_KINDS, OLDEST_MATRIX_YEAR, OWNERSHIPS, PROPERTY_TYPES, TAX_TEXTS, TAX_VALUES, emptyTaxRecord, isHome, isPostalCode, kindsClash, savedPostalCode,
+} from '../public/js/household.js';
+import { GENDERS, TAX_ROLES, UNIQUE_TAX_ROLES, isNif, savedNif } from '../public/js/members.js';
 import { PERCENT_FIELDS, SUPPLIES } from '../public/js/tariffs.js';
 
 /** How the budget is managed: who each line belongs to, the closed years, and what was answered to the notices. */
@@ -38,7 +40,10 @@ export function validateMember(input, others = []) {
   const [gender, taxRole] = [input.gender || null, input.taxRole || null];
   if ((gender && !GENDERS.includes(gender)) || (taxRole && !TAX_ROLES.includes(taxRole))) throw new ValidationError('invalidRequest');
   if (UNIQUE_TAX_ROLES.includes(taxRole) && others.some((other) => other.taxRole === taxRole)) throw new ValidationError('duplicateTaxRole', 409);
-  return { name, gender, taxRole };
+  const nif = typeof input.nif === 'string' ? savedNif(input.nif) : null;
+  if (nif && !isNif(nif)) throw new ValidationError('invalidNif');
+  if (nif && others.some((other) => other.nif === nif)) throw new ValidationError('duplicateNif', 409);
+  return { name, nif, gender, taxRole };
 }
 
 /** The order of the cards of each page: { page: [card, ...] }. */
@@ -169,6 +174,29 @@ function validateKm(value) {
 }
 
 /** A property, with who lives there. "from" and "to" say when; condominium is paid between them. The end of one that was bought is its sale. */
+function validateTaxRecord(input = {}) {
+  if (!isObject(input)) throw new ValidationError('invalidHouse');
+  const record = { ...emptyTaxRecord(), buildingType: input.buildingType || null, matrixYear: input.matrixYear ?? null };
+  if (record.buildingType && !BUILDING_TYPES.includes(record.buildingType)) throw new ValidationError('invalidRequest');
+  const { matrixYear } = record;
+  if (matrixYear !== null && !(Number.isInteger(matrixYear) && matrixYear >= OLDEST_MATRIX_YEAR && matrixYear <= new Date().getFullYear())) throw new ValidationError('invalidMatrixYear');
+  for (const [name, maximum] of Object.entries(TAX_TEXTS)) record[name] = validateText(input[name], maximum, 'invalidText');
+  for (const name of TAX_VALUES) {
+    const value = input[name] ?? null;
+    if (value !== null && !(Number.isFinite(value) && value >= 0 && value <= 100_000_000)) throw new ValidationError('invalidPropertyValue');
+    record[name] = value === null ? null : Math.round(value * 100) / 100;
+  }
+  return record;
+}
+
+function validateAddress(input = {}) {
+  if (!isObject(input)) throw new ValidationError('invalidHouse');
+  const address = Object.fromEntries(Object.entries(ADDRESS_TEXTS).map(([name, maximum]) => [name, validateText(input[name], maximum, 'invalidText')]));
+  address.postalCode = savedPostalCode(address);
+  if (!isPostalCode(address)) throw new ValidationError('invalidPostalCode');
+  return address;
+}
+
 export function validateHouse(input, members, others) {
   if (!isObject(input)) throw new ValidationError('invalidHouse');
   if (!members.length) throw new ValidationError('needMember', 409);
@@ -177,11 +205,16 @@ export function validateHouse(input, members, others) {
   const { type, ownership, paysCondominium } = input;
   if (!PROPERTY_TYPES.includes(type)) throw new ValidationError('propertyTypeMissing');
   if (!OWNERSHIPS.includes(ownership) || typeof paysCondominium !== 'boolean') throw new ValidationError('invalidHouse');
+  const owners = ownership === 'rented' ? [] : input.owners ?? []; // a landlord is not of the family
+  if (!Array.isArray(owners)) throw new ValidationError('invalidHouse');
   const residents = ownership === 'letOut' ? [] : input.residents ?? [];
   if (!Array.isArray(residents) || (!residents.length && isHome(input))) throw new ValidationError('residentMissing');
-  if (residents.some((id) => !members.some((member) => member.id === id))) throw new ValidationError('memberNotFound', 404);
+  if ([...residents, ...owners].some((id) => !members.some((member) => member.id === id))) throw new ValidationError('memberNotFound', 404);
   const description = validateText(input.description, 200, 'invalidText');
-  return { name, description, type, ownership, paysCondominium, residents: [...new Set(residents)], ...validatePeriod(input) };
+  return {
+    name, description, type, ownership, paysCondominium, mainHome: isHome(input) && input.mainHome === true, residents: [...new Set(residents)], owners: [...new Set(owners)], ...validatePeriod(input),
+    address: validateAddress(input.address), taxRecord: validateTaxRecord(input.taxRecord),
+  };
 }
 
 /** A rent or a condominium from a date on. The next one of the same house ends it, so only one can start on a date. */

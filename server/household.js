@@ -8,9 +8,10 @@ import { ValidationError, validateCar, validateContract, validateHouse, validate
 
 /** Where each list is kept. In the code a property is a "house" and a vehicle is a "car". */
 const DOCUMENTS = { members: 'members', houses: 'properties', contracts: 'contracts', amounts: 'amounts', cars: 'vehicles' };
-export const MEMBERS_VERSION = 2; // version 2 added the gender and the place in the tax return
+export const MEMBERS_VERSION = 3; // version 2 added the gender and the place in the tax return, and version 3 the tax number
+export const PROPERTIES_VERSION = 2; // version 2 added the owners, the main home, the address and the tax record
 export const VEHICLES_VERSION = 2; // version 2 added the registration certificate and when the vehicle left the family
-const VERSIONS = { members: MEMBERS_VERSION, cars: VEHICLES_VERSION };
+const VERSIONS = { members: MEMBERS_VERSION, houses: PROPERTIES_VERSION, cars: VEHICLES_VERSION };
 
 /** usage tells what already depends on a house or a vehicle: { carEntries(id), houseHasData(id), contractHasData(contract) }.
  * forgetMember(memberId) gives the budget lines of a removed member back to the family.
@@ -112,7 +113,7 @@ export function createHousehold(storage, exclusive, usage) {
     removeMember: (id) => exclusive(async () => {
       await exists('members', id, 'memberNotFound');
       const [houses, cars] = await Promise.all([lists.houses.all(), lists.cars.all()]);
-      if (houses.some((house) => house.residents.includes(id)) || cars.some((car) => car.ownerId === id)) throw new ValidationError('memberInUse', 409);
+      if (houses.some((house) => house.residents.includes(id) || house.owners.includes(id)) || cars.some((car) => car.ownerId === id)) throw new ValidationError('memberInUse', 409);
       await lists.members.remove(id);
       await usage.forgetMember(id);
     }),

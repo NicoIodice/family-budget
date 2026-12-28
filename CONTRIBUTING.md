@@ -19,6 +19,7 @@ The repository is not a place for personal data.
 - Real figures, names and workbooks stay out of code, tests, documentation, commits and pull requests.
 - Data lives in `DATA_DIR`, workbooks in `excel/`, and local settings in `.env`. None of them are in git.
 - Tests use `test/helpers/dummy.js` and temporary folders, never `DATA_DIR`.
+- `npm run check` compares the code and the commits of the branch with the data on this computer. Names, plates and descriptions of the family stop the commit or the push. Other texts and figures are only a warning, because they can be a coincidence: replace those that are real. It cannot do this in CI, where there is no data.
 
 ## Tests
 
@@ -30,6 +31,7 @@ The repository is not a place for personal data.
 | Storage adapters | `test/storage.test.js` |
 | Excel import | `test/import.test.js` |
 | Pages and interaction | `test/ui.test.js` |
+| Search for personal data in the code | `test/personal.test.js` |
 | Texts | `test/i18n.test.js` (checks that both languages match) |
 
 A bug fix starts with a test that fails. Layout and colours are not covered by tests: look at them with `npm run demo`, in light and dark mode.

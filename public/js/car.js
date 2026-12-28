@@ -1,7 +1,7 @@
 // Vehicle calculations: refuels, costs per month and parts to change. No DOM and no server code.
 import { MONTHS, sum } from './budget.js';
 
-export const FUELS = ['lpg', 'petrol', 'diesel', 'electric'];
+export const FUELS = ['petrol', 'diesel', 'lpg', 'electric'];
 export const FUEL_UNITS = { lpg: 'L', petrol: 'L', diesel: 'L', electric: 'kWh' };
 export const OLDEST_CAR = 1950;
 
@@ -50,7 +50,7 @@ export function parsePlate(text) {
 }
 
 /** The first thing that makes no sense in a vehicle, as the code of a message, or null. */
-export function carProblem({ kind, electrification, year, fuels, lpgSince, plate }, currentYear) {
+export function carProblem({ kind, electrification, year, fuels, lpgSince, plate, endedOn = null, endReason = null }, currentYear) {
   const has = (fuel) => fuels.includes(fuel);
   if (!Number.isInteger(year) || year < OLDEST_CAR || year > currentYear + 1) return 'invalidCarYear';
   if (has('petrol') && has('diesel')) return 'petrolAndDiesel';
@@ -58,6 +58,8 @@ export function carProblem({ kind, electrification, year, fuels, lpgSince, plate
   if (!['none', 'bev'].includes(electrification) && !has('petrol') && !has('diesel')) return 'hybridNeedsFuel';
   if (electrification !== 'none' && WITH_PLATE.includes(kind) && year < 1990) return 'electricTooOld';
   if (lpgSince !== null && (!Number.isInteger(lpgSince) || lpgSince < year || lpgSince > currentYear + 1)) return 'invalidLpgYear';
+  if (Boolean(endedOn) !== Boolean(endReason)) return 'endIncomplete';
+  if (endedOn && (Number(endedOn.slice(0, 4)) < year - 1 || Number(endedOn.slice(0, 4)) > currentYear + 1)) return 'invalidEndDate'; // a car can be sold before the year of its model
   if (!plate || !WITH_PLATE.includes(kind)) return null;
   const known = parsePlate(plate);
   if (!known) return 'invalidPlate';
@@ -84,6 +86,54 @@ export const PARTS = {
 
 export const partsOf = (car) => (WITHOUT_PARTS.includes(car.kind) || !car.fuels.length ? [] : Object.keys(PARTS).filter((part) =>
   (!PARTS[part].fuel || car.fuels.includes(PARTS[part].fuel)) && !(PARTS[part].engine && powertrain(car) === 'bev')));
+
+/** Why a vehicle is no longer used. It stays in the profile with its costs, so that earlier years never change. */
+export const END_REASONS = ['scrapped', 'sold', 'stolen', 'other'];
+/** Whether a vehicle was used in a year, until the day it left the family. */
+export const isUsedIn = ({ endedOn }, year) => !endedOn || endedOn >= `${year}-01-01`;
+
+/** What the registration certificate says about a vehicle that goes on the road. All of it is optional. */
+export const hasRegistration = (kind) => WITH_PLATE.includes(kind);
+export const CATEGORIES = ['light', 'heavy', 'motorcycle', 'moped', 'tricycle', 'quadricycle'];
+export const CO2_METHODS = ['NEDC', 'WLTP', 'WMTC'];
+/** The year of a vehicle: that of its registration or, when the date is not known, the one that was chosen. */
+export const vehicleYear = (registration, year) => (registration?.date ? Number(registration.date.slice(0, 4)) : year);
+/** The numbers of the certificate: the largest that makes sense, whether it can have decimals, and the code of the message. */
+export const REGISTRATION_NUMBERS = {
+  engineSize: { max: 30_000, error: 'invalidEngineSize' },
+  power: { max: 2_000, decimals: true, error: 'invalidPower' },
+  voltage: { max: 2_000, decimals: true, error: 'invalidVoltage' },
+  grossWeight: { max: 100_000, error: 'invalidGrossWeight' },
+  towingWeight: { max: 100_000, error: 'invalidTowingWeight' },
+  co2: { max: 2_000, decimals: true, error: 'invalidCo2' },
+};
+export const emptyRegistration = () => ({
+  date: null, color: '', category: null, engineSize: null, chassis: '', power: null, voltage: null, grossWeight: null, towingWeight: null,
+  co2: null, co2Method: null, wankel: null,
+});
+
+/** Reads a number as it is printed, such as "60.0" or "1 234". A dash means that there is none. NaN when it is not a number. */
+export function parseRegistrationNumber(name, text) {
+  const plain = text.replace(/\s/g, '');
+  if (/^[-–—]*$/.test(plain)) return null;
+  if (REGISTRATION_NUMBERS[name].decimals) return /^\d+([.,]\d{1,2})?$/.test(plain) ? Number(plain.replace(',', '.')) : NaN;
+  return /^(\d+|\d{1,3}([.,]\d{3})+)$/.test(plain) ? Number(plain.replace(/[.,]/g, '')) : NaN;
+}
+
+/** The chassis number without spaces or dashes, in capital letters. */
+export const savedChassis = (text) => text.toUpperCase().replace(/[\s–—-]/g, '');
+
+/** The first thing that is wrong in a registration certificate, as the code of a message, or null. */
+export function registrationProblem(registration, currentYear) {
+  const { date, chassis } = registration;
+  if (date && !(Number(date.slice(0, 4)) >= OLDEST_CAR && Number(date.slice(0, 4)) <= currentYear)) return 'invalidRegistrationDate';
+  if (chassis && !/^[A-Z\d]{5,20}$/.test(chassis)) return 'invalidChassis';
+  const wrong = Object.entries(REGISTRATION_NUMBERS).find(([name, { max, decimals }]) => {
+    const value = registration[name];
+    return value !== null && !((decimals ? Number.isFinite(value) : Number.isInteger(value)) && value >= 0 && value <= max);
+  });
+  return wrong?.[1].error ?? null;
+}
 
 /** The plate as it is saved: in the Portuguese format or, for a boat or a bicycle, as it was typed. */
 export const savedPlate = (kind, text) => (WITH_PLATE.includes(kind) && text ? parsePlate(text)?.text ?? 'invalid' : text);

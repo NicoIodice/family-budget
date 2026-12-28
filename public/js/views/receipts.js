@@ -27,11 +27,11 @@ export function openReceipt(year, purchase, { change, state }, editPurchase) {
       id: 'receipt-item',
       addLabel: 'addItem',
       build: (item) => [
-        field(t('product'), h('input', { name: 'name', required: true, maxlength: 120, autocomplete: 'off', value: item?.name })),
-        field(`${t('quantity')} (${t('optional')})`, h('input', { type: 'number', name: 'quantity', min: 0, step: 'any', value: item?.quantity })),
+        field(t('product'), h('input', { name: 'name', required: true, maxlength: 120, autocomplete: 'off', value: item?.name }), 'wide'),
+        field(t('quantity'), h('input', { type: 'number', name: 'quantity', min: 0, step: 'any', value: item?.quantity })),
         field(t('unit'), h('select', { name: 'unit' }, UNITS.map((unit) =>
           h('option', { value: unit, selected: unit === (item?.unit ?? 'un') }, t(`itemUnits.${unit}`))))),
-        field(`${t('unitPrice')} (${t('optional')})`, h('input', { name: 'price', autocomplete: 'off', value: item && item.price !== null ? formatNumber(item.price) : null })),
+        field(t('unitPrice'), h('input', { name: 'price', autocomplete: 'off', value: item && item.price !== null ? formatNumber(item.price) : null })),
         field(t('amount'), h('input', { name: 'amount', autocomplete: 'off', placeholder: t('calculated'), value: item ? formatNumber(item.amount) : null })),
       ],
       save: (item, { elements }) => {
@@ -64,7 +64,7 @@ export function openReceipt(year, purchase, { change, state }, editPurchase) {
           h('thead', {}, h('tr', {}, ['product', 'quantity', 'unitPrice', 'amount'].map((key) => h('th', { scope: 'col' }, t(key))))),
           h('tbody', {},
             items.map((item) => h('tr', {},
-              h('th', { scope: 'row' }, closed ? item.name : h('button', { type: 'button', class: 'link', 'data-tip': t('edit'), onclick: () => show(item) }, item.name)),
+              h('th', { scope: 'row' }, closed ? item.name : h('button', { type: 'button', class: 'link', 'data-tip': t('edit'), onclick: ({ target }) => show(item, target.closest('tr')) }, item.name)),
               h('td', {}, quantity(item)), h('td', {}, formatNumber(unitPrice(item))),
               h('td', { class: item.amount < 0 && 'negative' }, formatNumber(item.amount)))),
             h('tr', { class: 'result' }, h('th', { scope: 'row' }, t('allExpenses')), h('td', { colspan: 2 }), h('td', {}, formatNumber(total))))))),
@@ -124,7 +124,7 @@ export function searchCard(context, editPurchase) {
     run().catch((error) => results.replaceChildren(h('p', { class: 'negative' }, errorText(error))));
   };
   const form = h('form', { class: 'entry-form', id: 'search-form', onsubmit: submit },
-    field(t('ingredient'), h('input', { id: 'search-text', name: 'text', type: 'search', autocomplete: 'off', value: search?.text })),
+    field(t('ingredient'), h('input', { id: 'search-text', name: 'text', type: 'search', autocomplete: 'off', value: search?.text }), 'wide'),
     choice('year', t('year'), years.map((year) => [year, year])),
     choice('month', t('month'), MONTHS.map((_, month) => [month + 1, monthName(month, 'long')])),
     choice('day', t('day'), Array.from({ length: 31 }, (_, index) => [index + 1, index + 1])),

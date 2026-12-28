@@ -70,9 +70,13 @@ export function createStore(adapter) {
         await updateTariffs(supply, ({ tariffs }) => tariffs.filter(ofHouse(from)).forEach((tariff) => { tariff.houseId = to; }));
       }
     },
-    forgetOwner: (id) => updateBudget((budget) => {
-      budget.owners = Object.fromEntries(Object.entries(budget.owners).filter(([, owner]) => owner !== id));
-    }),
+    async forgetMember(id) {
+      const { length } = await household.getMembers();
+      await updateBudget((budget) => {
+        budget.owners = Object.fromEntries(Object.entries(budget.owners).filter(([, owner]) => owner !== id));
+        if (!length) budget.noCar = false; // only a family with members can say it has no vehicle
+      });
+    },
     carEntries: async (id) => (await carEntries()).filter((entry) => entry.carId === id),
     contractHasData: async ({ kind, houseId }) => await hasBills(kind, houseId) || hasReadings(kind, houseId),
     async houseHasData(id) {
@@ -336,6 +340,7 @@ export function createStore(adapter) {
     /** Only what is given changes. A page without an order goes back to the normal one. */
     async updatePreferences(input) {
       const { cards, ...others } = validatePreferences(input);
+      if (others.noCar && !(await household.getMembers()).length) throw new ValidationError('needMember', 409);
       const part = (defaults) => Object.fromEntries(Object.entries(others).filter(([name]) => Object.hasOwn(defaults, name)));
       const [budget, application] = [part(DEFAULT_BUDGET), part(DEFAULT_APPLICATION)];
       if (Object.keys(budget).length) await updateBudget((saved) => { Object.assign(saved, budget); });

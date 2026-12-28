@@ -43,6 +43,19 @@ test('a house and a car need a member, and a contract needs a house', async () =
   await store.removeMember(ana.id);
 });
 
+test('only a family with members can say it has no vehicle', async () => {
+  const store = newStore();
+  const noCar = async () => (await store.getConfig()).preferences.noCar;
+  await refuses([[() => store.updatePreferences({ noCar: true }), 'needMember']]);
+  await store.updatePreferences({ noCar: false, theme: 'dark' });
+  const [ana, rui] = [await store.addMember({ name: 'Ana' }), await store.addMember({ name: 'Rui' })];
+  await store.updatePreferences({ noCar: true });
+  await store.removeMember(ana.id);
+  assert.equal(await noCar(), true);
+  await store.removeMember(rui.id); // without members the answer is forgotten
+  assert.equal(await noCar(), false);
+});
+
 test('tariffs belong to a house, and the first house gets those saved before it', async () => {
   const storage = createMemoryStorage();
   await storage.write('tariffs/water', { schemaVersion: 1, supply: 'water', tariffs: [{ id: 't', ...dummyTariff('water', '2030-01-01') }] });
@@ -95,6 +108,62 @@ test('what has bills, readings or costs is not removed', async () => {
   await store.removeReading('water', id);
   for (const contract of contracts) await store.removeHouseholdItem('contracts', contract.id);
   await store.removeHouseholdItem('houses', house.id);
+});
+
+test('a vehicle keeps what its registration certificate says', async () => {
+  const store = newStore();
+  const registration = {
+    date: '2010-03-15', color: 'Azul e Outra', category: 'light', engineSize: 1200, chassis: 'xxx 0000000000 0001', power: 40.5, voltage: null,
+    grossWeight: 1500, towingWeight: 700, co2: 150, co2Method: 'NEDC', wankel: false,
+  };
+  const car = await dummyCar(store, { model: 'MODELO (1A)', registration, notes: 'GPL-REG 00 (VEIC.ADAPTADO) - RESERV. N. 0000001' });
+  assert.deepEqual(car.registration, { ...registration, chassis: 'XXX00000000000001' });
+  assert.equal(car.notes, 'GPL-REG 00 (VEIC.ADAPTADO) - RESERV. N. 0000001');
+  assert.equal((await dummyCar(store, { year: 1999, registration: { date: '2012-01-02' } })).year, 2012); // the date says the year
+  const empty = Object.fromEntries(Object.keys(registration).map((name) => [name, ['color', 'chassis'].includes(name) ? '' : null]));
+  assert.deepEqual((await dummyCar(store)).registration, empty); // everything is optional
+  assert.deepEqual((await dummyCar(store, { kind: 'bicycle', fuels: [], registration })).registration, empty);
+  const wrong = (change) => () => dummyCar(store, { registration: { ...registration, ...change } });
+  await refuses([
+    [wrong({ date: '2010-02-30' }), 'invalidRegistrationDate'], [wrong({ date: '2999-01-01' }), 'invalidRegistrationDate'], [wrong({ chassis: 'A1' }), 'invalidChassis'],
+    [wrong({ engineSize: 1200.5 }), 'invalidEngineSize'], [wrong({ power: -1 }), 'invalidPower'], [wrong({ voltage: '12' }), 'invalidVoltage'],
+    [wrong({ grossWeight: 1e6 }), 'invalidGrossWeight'], [wrong({ towingWeight: -1 }), 'invalidTowingWeight'], [wrong({ co2: 1e5 }), 'invalidCo2'],
+    [wrong({ category: 'x' }), 'invalidRequest'], [wrong({ co2Method: 'x' }), 'invalidRequest'], [wrong({ wankel: 'no' }), 'invalidRequest'],
+    [() => dummyCar(store, { registration: 'x' }), 'invalidCar'],
+  ]);
+});
+
+test('a vehicle does not need a house, and one that was scrapped keeps its costs and takes no more', async () => {
+  const store = newStore();
+  const car = await dummyCar(store);
+  const other = await dummyCar(store, { model: 'B' });
+  assert.equal(car.endedOn, null);
+  const refuel = (carId, date) => store.addCarEntry('refuels', { carId, fuel: 'petrol', date, month: date.slice(0, 7), km: 100, price: null, amount: 20 });
+  const repair = (carId, date) => store.addCarEntry('maintenance', { carId, type: 'repair', date, month: date.slice(0, 7), amount: 50 });
+  await refuel(car.id, '2020-05-10');
+  const end = (change) => store.updateHouseholdItem('cars', car.id, { ...car, endedOn: '2020-06-30', endReason: 'scrapped', ...change });
+  await refuses([
+    [() => end({ endedOn: null }), 'endIncomplete'], [() => end({ endReason: null }), 'endIncomplete'], [() => end({ endReason: 'x' }), 'invalidRequest'],
+    [() => end({ endedOn: '2001-01-01' }), 'invalidEndDate'], [() => end({ endedOn: '2020-05-09' }), 'entriesAfterEnd'],
+    [() => refuel(undefined, '2020-05-10'), 'carNotFound'], // a cost always has a vehicle
+  ]);
+  await end();
+  await repair(car.id, '2020-06-30');
+  await refuses([[() => refuel(car.id, '2020-07-01'), 'carEnded'], [() => repair(car.id, '2020-07-01'), 'carEnded'], [() => store.removeHouseholdItem('cars', car.id), 'carInUse']]);
+  await refuel(other.id, '2020-07-01');
+  const saved = await store.getCar();
+  assert.deepEqual([saved.cars.length, saved.refuels.length, saved.maintenance.length], [2, 2, 1]);
+  await end({ endedOn: null, endReason: null }); // it was a mistake
+  await refuel(car.id, '2020-07-01');
+});
+
+test('vehicles saved before the registration certificate get its empty fields', async () => {
+  const storage = createMemoryStorage();
+  await storage.write('household/vehicles', { schemaVersion: 1, vehicles: [{ id: 'a', kind: 'car', electrification: 'none', name: 'A', fuels: ['petrol'] }] });
+  assert.equal((await migrate(storage)).changed, 1);
+  const saved = await storage.read('household/vehicles');
+  assert.deepEqual([saved.schemaVersion, saved.vehicles[0].name, saved.vehicles[0].registration.date, saved.vehicles[0].registration.color, saved.vehicles[0].endedOn], [2, 'A', null, '', null]);
+  assert.equal(await migrate(storage), null);
 });
 
 test('a car keeps what makes sense, and one member can own several', async () => {
@@ -313,8 +382,9 @@ test('what the bills depend on is checked in order, for rented and owned houses'
   const none = { water: [], electricity: [], gas: [] };
   const base = { members: [], houses: [], contracts: [], cars: [], tariffs: none, noCar: false };
   const check = (change) => missingSetup({ ...base, ...change }, today);
-  assert.deepEqual(check({}), ['members', 'houses', 'tariffs', 'cars']);
+  assert.deepEqual(check({}), ['members', 'cars', 'houses', 'tariffs']);
   assert.deepEqual(check({ members: [{}], tariffs: { ...none, water: [{ houseId: null }] }, noCar: true }), ['houses']);
+  assert.deepEqual(check({ noCar: true }), ['members', 'cars', 'houses', 'tariffs']); // the answer needs a member
 
   const house = { id: 'a', from: null, to: null };
   const contract = { houseId: 'a', kind: 'water', from: '2029-01-01', to: null };

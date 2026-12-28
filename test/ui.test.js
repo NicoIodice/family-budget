@@ -504,22 +504,35 @@ test('the end of a year', async (t) => {
     assert.equal($('.notice'), null);
   });
 
-  await t.test('what the bills depend on comes first, and a family can say it has no car', async () => {
+  await t.test('what the bills depend on comes first, and only the profile can say there is no vehicle', async () => {
     const store = await open(`${YEAR}-12-17`, { complete: false });
-    assert.deepEqual(texts('.notice.setup li'), ['Tarifas', 'Veículo']);
+    assert.deepEqual(texts('.notice.setup li'), ['Veículo', 'Tarifas']);
     assert.equal(document.querySelectorAll('.notice').length, 2);
     assert.match(texts('.notice')[1], new RegExp(`${YEAR} está a acabar.*depois de completar`));
     assert.doesNotMatch(texts('.notice')[1], /Valores em falta/);
-    [...document.querySelectorAll('.notice.setup button')].at(-1).click();
-    await until(() => texts('.notice.setup li').join() === 'Tarifas');
-    assert.equal((await store.getConfig()).preferences.noCar, true);
-    $('.notice.setup .link').click();
+    assert.deepEqual(texts('.notice.setup button'), ['Veículo', 'Tarifas']); // only links to what is missing
+    $('.notice.setup li:last-child .link').click();
     await until(() => $('h1').textContent === 'Tarifas');
     await go('profile');
+    assert.equal($('#no-car').checked, false);
+    $('#no-car').click();
+    await until(() => texts('.notice.setup li').join() === 'Tarifas');
+    assert.equal((await store.getConfig()).preferences.noCar, true);
     assert.ok($('#no-car').checked);
     assert.match($('.without-contract').textContent, /Telemóvel\.$/);
     $('#no-car').click();
     await until(() => texts('.notice.setup li').length === 2);
+  });
+
+  await t.test('without members the profile does not ask about vehicles', async () => {
+    const { url, store } = await startApp(t, { today: `${YEAR}-06-01` });
+    baseUrl = url;
+    window.location.hash = '#/profile';
+    await main.start();
+    assert.equal($('#no-car'), null);
+    await store.addMember({ name: 'Ana' });
+    await main.start();
+    assert.ok($('#no-car'));
   });
 
   await t.test('the last 15 days always have a notice, even with nothing missing', async () => {
@@ -709,7 +722,7 @@ test('the car page', async (t) => {
     await dummyCar(store);
     await main.start();
     await until(() => $('#refuels'));
-    assert.match($('#car').textContent, /Carro · 2010 · Bicombustível: GPL \+ Gasolina/);
+    assert.match($('#car').textContent, /Carro · 2010 · Bicombustível: Gasolina \+ GPL/);
     assert.equal($('#car-select'), null);
   });
 
@@ -724,6 +737,7 @@ test('the car page', async (t) => {
     const [petrol, lpg] = rows('refuels');
     assert.deepEqual([petrol[1], petrol[4], petrol[5]], ['set', '–', '–']);
     assert.deepEqual([lpg[1], lpg[4], lpg[5], lpg[8]], ['jan', '420', '40', 'Marca A']);
+    assert.equal(input('refuel', 'fuel').value, 'petrol'); // the same as the last time
     // On a phone each value has the name of its column.
     assert.deepEqual([...document.querySelectorAll('#refuels tbody tr:first-child td')].slice(0, 3).map((cell) => cell.dataset.label), ['Mês', 'Combustível', 'KM']);
   });
@@ -737,7 +751,7 @@ test('the car page', async (t) => {
     const line = (name) => rows('car-costs').find((row) => row[0] === name);
     assert.deepEqual([line('Revisão')[3], line('IUC')[1], line('Total do veículo')[1], line('Total do veículo').at(-1)], ['100,00', '50,00', '86,00', '206,00']);
     assert.deepEqual(rows('car-costs').map((row) => row[0]), ['Manutenções e encargos', 'IUC', 'Seguro', 'Inspeção', 'Revisão', 'Reparação', 'Outro', 'Total sem combustível',
-      'Combustível', 'GPL', 'Gasolina', 'Total de combustível', 'Total do veículo']);
+      'Combustível', 'Gasolina', 'GPL', 'Total de combustível', 'Total do veículo']);
     assert.equal($('#car-costs b'), null);
     fire([...document.querySelectorAll('#car-costs .has-tip')].at(-1), 'pointerover');
     assert.match($('.tip').textContent, /Gasolina · 20,00/);
@@ -747,6 +761,14 @@ test('the car page', async (t) => {
     $('#limit-oil').value = '40';
     fire($('#limit-oil'), 'change');
     await until(() => $('#alerts [data-part="oil"] .status').textContent === 'Trocar');
+  });
+
+  await t.test('a refuel is edited in its row of the table', () => {
+    const row = $('#refuels tbody tr');
+    row.querySelector('.link').click();
+    assert.deepEqual([row.hidden, row.nextSibling.contains($('#refuel-form')), row.nextSibling.firstChild.colSpan], [true, true, 9]);
+    [...document.querySelectorAll('#refuel-form .actions button')].find((button) => button.textContent === 'Cancelar').click();
+    assert.deepEqual([row.hidden, $('#refuels table').contains($('#refuel-form')), $('.edit-line')], [false, false, null]);
   });
 
   await t.test('parts changed need the km', async () => {
@@ -781,6 +803,22 @@ test('the car page', async (t) => {
     $('#car-select').value = first.id;
     fire($('#car-select'), 'change');
     await until(() => rows('refuels').length === 2);
+  });
+
+  await t.test('a car that was scrapped shows what it cost, and takes nothing in the years after', async () => {
+    const [first, second] = (await store.getCar()).cars;
+    await store.updateHouseholdItem('cars', second.id, { ...second, endedOn: `${YEAR - 1}-10-01`, endReason: 'scrapped' });
+    await main.start();
+    const choose = (id) => fire(Object.assign($('#car-select'), { value: id }), 'change');
+    choose(second.id);
+    await until(() => $('#car h2').textContent === 'Marca B');
+    assert.match($('#car .badge').textContent, /^abatido em 01\/10/);
+    assert.deepEqual([$('#refuel-form'), $('#maintenance-form'), $('#alerts')], [null, null, null]);
+    choose(first.id);
+    await until(() => rows('refuels').length === 2);
+    assert.deepEqual([...input('refuel', 'carId').options].map((option) => option.value), [first.id]);
+    await store.updateHouseholdItem('cars', second.id, { ...second, endedOn: null, endReason: null });
+    await main.start();
   });
 
   await t.test('dates open the calendar of the application', async () => {
@@ -842,6 +880,7 @@ test('the profile: members, houses, contracts and cars', async (t) => {
     fire(row().querySelector('form'), 'submit');
     await until(() => row().querySelectorAll('.badge').length === 2);
     assert.equal(row().querySelector('.gender').getAttribute('aria-label'), 'Feminino');
+    assert.ok(row().querySelector('.gender').classList.contains('female')); // gives the colour
     assert.match(row().textContent, /Ana♀.*Sujeito A/);
     const [ana] = await store.getMembers();
     assert.deepEqual([ana.gender, ana.taxRole], ['female', 'taxpayerA']);
@@ -852,11 +891,11 @@ test('the profile: members, houses, contracts and cars', async (t) => {
     assert.equal(input('house', 'paysCondominium').checked, true);
     const isHidden = () => input('house', 'residents').closest('fieldset').hidden;
     const endName = () => input('house', 'to').closest('.field').textContent;
-    assert.match(endName(), /^Vendido em \(opcional\)/);
+    assert.match(endName(), /^Vendido em$/);
     type('house', { ownership: 'letOut', to: `${YEAR}-12-31` });
     assert.equal(isHidden(), true);
     type('house', { name: 'Casa <b>', description: 'Perto do rio', type: 'villa', ownership: 'rented' });
-    assert.match(endName(), /^Até \(opcional\)/);
+    assert.match(endName(), /^Até$/);
     assert.deepEqual([isHidden(), input('house', 'to').value], [false, '']); // a sale is not the end of a rent
     assert.equal(input('house', 'paysCondominium').checked, false);
     submit('house');
@@ -934,8 +973,13 @@ test('the profile: members, houses, contracts and cars', async (t) => {
     type('vehicle', { electrification: 'mhev' });
     assert.match(kind(), /Mild hybrid \(MHEV\).*Não carrega na tomada/);
     const fuelsHidden = () => input('vehicle', 'fuels').closest('fieldset').hidden;
+    const boxes = () => [...document.querySelectorAll('#vehicle-form [name="fuels"]')];
+    assert.deepEqual(boxes().map((box) => box.value), ['petrol', 'diesel', 'lpg']);
     type('vehicle', { electrification: 'bev' });
-    assert.equal(fuelsHidden(), true);
+    assert.deepEqual([fuelsHidden(), boxes()[0].closest('fieldset').disabled, boxes().some((box) => box.checked)], [false, true, false]);
+    type('vehicle', { electrification: 'none' });
+    assert.deepEqual([boxes()[0].closest('fieldset').disabled, boxes().map((box) => box.checked)], [false, [true, false, false]]);
+    type('vehicle', { electrification: 'bev' });
     type('vehicle', { vehicleKind: 'bicycle' });
     assert.deepEqual([...input('vehicle', 'electrification').options].map((option) => option.textContent), ['Sem motor', '100% elétrico (EV)']);
     assert.equal(fuelsHidden(), true);
@@ -944,7 +988,101 @@ test('the profile: members, houses, contracts and cars', async (t) => {
     type('vehicle', { plate: 'aa 00 aa' });
     submit('vehicle');
     await until(() => $('[data-car]'));
-    assert.match($('[data-car]').textContent, /Renault ClioCarro · 2020 · Híbrido plug-in \(PHEV\): Gasolina \+ Eletricidade · AA-00-AA.*Ana/);
+    assert.match($('[data-car]').textContent, /Renault ClioCarro · 2020Ativo.*ProprietárioAna.*Híbrido plug-in \(PHEV\): Gasolina \+ Eletricidade.*AA-00-AA/);
+  });
+
+  await t.test('the registration certificate of a vehicle can be filled in as it is printed', async () => {
+    const edit = () => $('[data-car] button').click();
+    edit();
+    const block = () => $('#vehicle-form .registration');
+    type('vehicle', { vehicleKind: 'bicycle' });
+    assert.equal(block().hidden, true);
+    type('vehicle', { vehicleKind: 'car' });
+    assert.equal(block().hidden, false);
+    type('vehicle', { registeredOn: '2015-06-07' });
+    assert.deepEqual([input('vehicle', 'year').value, input('vehicle', 'year').disabled], ['2015', true]);
+    type('vehicle', { registeredOn: '' });
+    assert.equal(input('vehicle', 'year').disabled, false);
+    type('vehicle', {
+      registeredOn: '2020-02-03', color: 'Azul e Outra', category: 'light', engineSize: '1200', chassis: 'xxx00000000000001', power: 'abc', voltage: '-',
+      grossWeight: '1500', towingWeight: '700', co2: '150', co2Method: 'NEDC', wankel: 'no', notes: 'GPL-REG 00',
+    });
+    assert.match($('.car-type').textContent, /potência/);
+    submit('vehicle');
+    await until(() => /potência/.test($('.toast')?.textContent));
+    assert.equal((await store.getHousehold()).cars[0].registration.color, ''); // nothing is lost in silence
+    type('vehicle', { power: '40.5' });
+    assert.doesNotMatch($('.car-type').textContent, /potência/);
+    submit('vehicle');
+    await until(() => !$('.registration'));
+    assert.deepEqual((await store.getHousehold()).cars[0].registration, {
+      date: '2020-02-03', color: 'Azul e Outra', category: 'light', engineSize: 1200, chassis: 'XXX00000000000001', power: 40.5, voltage: null,
+      grossWeight: 1500, towingWeight: 700, co2: 150, co2Method: 'NEDC', wankel: false,
+    });
+    edit();
+    assert.deepEqual(['registeredOn', 'power', 'voltage', 'wankel', 'co2Method'].map((name) => input('vehicle', name).value), ['2020-02-03', '40,5', '', 'no', 'NEDC']);
+    [...document.querySelectorAll('#vehicle-form .actions button')][1].click();
+  });
+
+  await t.test('what is edited opens in its place, and goes back when it is cancelled', async () => {
+    const cancel = (form) => [...document.querySelectorAll(`#${form}-form .actions button`)].find((button) => button.textContent === 'Cancelar').click();
+    const edit = (selector) => [...document.querySelectorAll(`${selector} button`)].find((button) => button.textContent === 'Editar').click();
+    for (const [form, item, place] of [['vehicle', '[data-car]', '[data-car]'], ['house', '#houses .about', '.about'], [`contract-${house.id}`, '[data-contract]', '[data-contract]']]) {
+      edit(item);
+      assert.ok($(`#${form}-form`).closest(place).classList.contains('in-place'));
+      assert.equal(document.querySelectorAll(`#${form}-form`).length, 1);
+      cancel(form);
+      assert.equal($(`#${form}-form`).closest(place), null);
+      assert.equal($('.in-place'), null);
+    }
+  });
+
+  await t.test('only what has to be filled in has a mark', () => {
+    open('house');
+    const marked = [...document.querySelectorAll('#house-form .star')].map((mark) => mark.parentElement.textContent);
+    assert.deepEqual(marked, ['Nome do imóvel *', 'Quem vive nele *']);
+    assert.match($('#house-form .required-note').textContent, /Obrigatório/);
+    [...document.querySelectorAll('#house-form .actions button')][1].click();
+  });
+
+  await t.test('everything known about a vehicle can be read without editing it', async () => {
+    const { registration } = (await store.getHousehold()).cars[0];
+    const facts = Object.fromEntries([...document.querySelectorAll('[data-car] .facts > div')].map((fact) => [...fact.children].map((part) => part.textContent)));
+    assert.equal(facts['Número de quadro'], registration.chassis);
+    assert.equal(facts['Motor Wankel'], 'Não');
+    assert.equal('Voltagem (V)' in facts, false); // what is not known is not shown
+    assert.equal($('[data-car] details').open, false);
+  });
+
+  await t.test('each member has a badge for every vehicle, which leads to its card', () => {
+    const badges = [...document.querySelectorAll('#members .vehicle-badge')];
+    assert.deepEqual(badges.map((badge) => badge.textContent), ['Renault Clio']);
+    assert.match(badges[0].closest('li').textContent, /^Ana/);
+    assert.equal(badges[0].querySelector('svg').dataset.kind, 'car');
+    badges[0].click();
+    assert.equal(document.activeElement, $('[data-car]'));
+    assert.ok($('[data-car]').classList.contains('found-here'));
+  });
+
+  await t.test('a vehicle can leave the family, and the date is asked for', async () => {
+    assert.deepEqual(texts('#view .card h2').slice(0, 3), ['Membros da família', 'Veículos', 'Imóveis']);
+    $('[data-car] button').click();
+    assert.equal(input('vehicle', 'endReason').closest('.section').hidden, false);
+    const date = () => input('vehicle', 'endedOn').closest('label');
+    await until(() => date().hidden);
+    type('vehicle', { endReason: 'sold' });
+    assert.equal(date().hidden, false);
+    assert.match($('.car-type').textContent, /data da baixa/);
+    type('vehicle', { endedOn: `${YEAR}-03-04` });
+    submit('vehicle');
+    await until(() => $('[data-car].ended'));
+    assert.match($('[data-car] .status').textContent, /^vendido em 04\/03/);
+    assert.ok($('#members .vehicle-badge.ended'));
+    $('[data-car] button').click();
+    type('vehicle', { endReason: '' });
+    submit('vehicle');
+    await until(() => !$('[data-car].ended'));
+    assert.equal((await store.getHousehold()).cars[0].endedOn, null);
   });
 
   await t.test('who has a house or a car is not removed', async () => {

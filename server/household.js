@@ -9,13 +9,15 @@ import { ValidationError, validateCar, validateContract, validateHouse, validate
 /** Where each list is kept. In the code a property is a "house" and a vehicle is a "car". */
 const DOCUMENTS = { members: 'members', houses: 'properties', contracts: 'contracts', amounts: 'amounts', cars: 'vehicles' };
 export const MEMBERS_VERSION = 2; // version 2 added the gender and the place in the tax return
+export const VEHICLES_VERSION = 2; // version 2 added the registration certificate and when the vehicle left the family
+const VERSIONS = { members: MEMBERS_VERSION, cars: VEHICLES_VERSION };
 
 /** usage tells what already depends on a house or a vehicle: { carEntries(id), houseHasData(id), contractHasData(contract) }.
- * forgetOwner(memberId) gives the budget lines of a member back to the family.
+ * forgetMember(memberId) gives the budget lines of a removed member back to the family.
  * hasTariffs(houseId) and moveTariffs(from, to) keep the tariffs, which belong to a house. */
 export function createHousehold(storage, exclusive, usage) {
   const lists = Object.fromEntries(Object.entries(DOCUMENTS).map(([list, name]) =>
-    [list, itemList(storage, `household/${name}`, list === 'members' ? MEMBERS_VERSION : 1)]));
+    [list, itemList(storage, `household/${name}`, VERSIONS[list] ?? 1)]));
   const catalog = createCatalog(storage);
   const without = async (list, id) => (await lists[list].all()).filter((item) => item.id !== id);
   const exists = async (list, id, code) => {
@@ -29,7 +31,9 @@ export function createHousehold(storage, exclusive, usage) {
     amounts: async (input, id) => validateHouseAmount(input, await lists.houses.all(), await without('amounts', id)),
     cars: async (input, id) => {
       const car = validateCar(input, await lists.members.all(), await without('cars', id));
-      const refuels = (await usage.carEntries(id)).filter((entry) => entry.fuel);
+      const entries = await usage.carEntries(id);
+      if (car.endedOn && entries.some(({ date }) => date > car.endedOn)) throw new ValidationError('entriesAfterEnd', 409);
+      const refuels = entries.filter((entry) => entry.fuel);
       if (refuels.some(({ fuel, date }) => !fuelsInYear(car, Number(date.slice(0, 4))).includes(fuel))) throw new ValidationError('fuelInUse', 409);
       return car;
     },
@@ -110,7 +114,7 @@ export function createHousehold(storage, exclusive, usage) {
       const [houses, cars] = await Promise.all([lists.houses.all(), lists.cars.all()]);
       if (houses.some((house) => house.residents.includes(id)) || cars.some((car) => car.ownerId === id)) throw new ValidationError('memberInUse', 409);
       await lists.members.remove(id);
-      await usage.forgetOwner(id);
+      await usage.forgetMember(id);
     }),
   };
 }

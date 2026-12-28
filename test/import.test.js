@@ -46,10 +46,10 @@ test('reads the tables and finds the people', async () => {
 });
 
 test('numbers stored as text are fixed or left empty, always with a warning', async () => {
-  const { data, warnings } = await load(rows({ water: ['18,45', '11-45', null, ...Array(9).fill(10)], waterTotal: 90 }));
-  assert.deepEqual(data.expenses[0].values.slice(0, 4), [18.45, null, null, 10]);
+  const { data, warnings } = await load(rows({ water: ['12,34', '11-45', null, ...Array(9).fill(10)], waterTotal: 90 }));
+  assert.deepEqual(data.expenses[0].values.slice(0, 4), [12.34, null, null, 10]);
   assert.equal(warnings.length, 3);
-  assert.match(warnings[2], /Excel total is 90.00, the imported total is 108.45/);
+  assert.match(warnings[2], /Excel total is 90.00, the imported total is 102.34/);
 });
 
 test('a total that does not match Excel is reported', async () => {

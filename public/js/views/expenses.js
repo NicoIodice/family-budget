@@ -3,7 +3,7 @@ import {
   METERS, MONTHS, average, billMonth, compareAmounts, compareAverages, expenseTotals, managedMonth, monthlyTotals,
   monthsSoFar, parseAmount, sum,
 } from '../budget.js';
-import { costTotals, entriesByMonth, totalsByMonth } from '../car.js';
+import { costTotals, entriesByMonth, isUsedIn, totalsByMonth } from '../car.js';
 import { barChart } from '../chart.js';
 import { h } from '../dom.js';
 import { BILL_KINDS, billSlots, carsOf, emptyBills, houseOf, mainHouseIn } from '../household.js';
@@ -122,8 +122,8 @@ function foodCard(tools, context, data, previous, now) {
       field(t('amount'), h('input', { id: 'food-amount', name: 'amount', inputmode: 'text', autocomplete: 'off', required: true, value: entry ? formatNumber(entry.amount) : null })),
       field(t('month'), h('select', { name: 'month' }, MONTHS.map((_, month) =>
         h('option', { value: month, selected: month === (entry?.month ?? defaultMonth) }, monthName(month, 'long'))))),
-      field(`${t('date')} (${t('optional')})`, dateInput({ type: 'date', name: 'date', value: entry?.date })),
-      field(`${t('description')} (${t('optional')})`, h('input', { name: 'description', maxlength: 80, value: entry?.description })),
+      field(t('date'), dateInput({ type: 'date', name: 'date', value: entry?.date })),
+      field(t('description'), h('input', { name: 'description', maxlength: 80, value: entry?.description }), 'wide'),
       ...(houses.length > 1 ? [field(t('house'), h('select', { name: 'houseId' }, houses.map((house) =>
         h('option', { value: house.id, selected: house.id === (entry ? houseOf(entry, houses, tools.year) : state.houseId ?? mainHouseIn(houses, tools.year, tools.currentMonth ?? 11).id) }, house.name))))] : []),
       ...(entry ? [button(entry.items.length ? 'seeReceipt' : 'addReceipt', () => receipt(entry))] : []),
@@ -367,7 +367,7 @@ function peopleCard(shown, cars, { state, closing }) {
     h('ul', { class: 'people' }, shown.map((house) => h('li', {},
       h('strong', {}, house.name),
       h('span', {}, h('span', { class: 'muted' }, `${t('residents')}: `), names(members.filter(({ id }) => house.residents.includes(id)).map((member) => member.name))),
-      h('span', {}, h('span', { class: 'muted' }, `${t('cars')}: `), names(carsOf(house, cars).map((car) => car.name)))))));
+      h('span', {}, h('span', { class: 'muted' }, `${t('cars')}: `), names(carsOf(house, cars).filter((car) => isUsedIn(car, state.year)).map((car) => car.name)))))));
 }
 
 /** Only what belongs to the house chosen: its purchases, and the cars of who lives there. */

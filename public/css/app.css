@@ -311,6 +311,9 @@ select:disabled::picker-icon { display: none; }
 .vehicle-picture { display: grid; flex: none; place-items: center; width: 48px; height: 48px; border-radius: 12px; background: var(--soft); color: var(--accent); }
 .vehicle.ended .vehicle-picture { background: var(--raised); color: var(--muted); }
 .facts { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 10px 16px; margin-top: 14px; padding-top: 14px; border-top: 1px solid var(--line); }
+.all-data { margin-top: 12px; }
+.all-data > summary { width: fit-content; color: var(--accent); cursor: pointer; }
+.all-data > .facts { margin-top: 8px; padding-top: 0; border-top: 0; }
 .facts dt { color: var(--muted); font-size: 0.8rem; }
 .facts dd { overflow-wrap: anywhere; }
 .vehicle-badges { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }

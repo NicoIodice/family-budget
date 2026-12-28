@@ -1045,6 +1045,15 @@ test('the profile: members, houses, contracts and cars', async (t) => {
     [...document.querySelectorAll('#house-form .actions button')][1].click();
   });
 
+  await t.test('everything known about a vehicle can be read without editing it', async () => {
+    const { registration } = (await store.getHousehold()).cars[0];
+    const facts = Object.fromEntries([...document.querySelectorAll('[data-car] .facts > div')].map((fact) => [...fact.children].map((part) => part.textContent)));
+    assert.equal(facts['Número de quadro'], registration.chassis);
+    assert.equal(facts['Motor Wankel'], 'Não');
+    assert.equal('Voltagem (V)' in facts, false); // what is not known is not shown
+    assert.equal($('[data-car] details').open, false);
+  });
+
   await t.test('each member has a badge for every vehicle, which leads to its card', () => {
     const badges = [...document.querySelectorAll('#members .vehicle-badge')];
     assert.deepEqual(badges.map((badge) => badge.textContent), ['Renault Clio']);

@@ -419,14 +419,24 @@ function vehicleCard(car, members, edit) {
     [t('registration.date'), registration?.date && formatShortDate(registration.date)],
     [t('registration.color'), registration?.color],
     [t('remarks'), car.notes],
-  ].filter(([, value]) => value);
+  ];
+  const number = (name) => [t(`registration.${name}`), registration?.[name] != null && formatPlain(registration[name])];
+  const others = registration ? [
+    [t('registration.category'), registration.category && t(`registration.categories.${registration.category}`)],
+    [t('registration.chassis'), registration.chassis],
+    ...['voltage', 'grossWeight', 'towingWeight', 'co2'].map(number),
+    [t('registration.co2Method'), registration.co2Method],
+    [t('registration.wankel'), registration.wankel != null && t(`registration.${registration.wankel ? 'yes' : 'no'}`)],
+  ].filter(([, value]) => value) : [];
+  const list = (items) => h('dl', { class: 'facts' }, items.filter(([, value]) => value).map(([name, value]) => h('div', {}, h('dt', {}, name), h('dd', {}, value))));
   return h('li', { class: car.endedOn ? 'item vehicle ended' : 'item vehicle', id: `vehicle-${car.id}`, 'data-car': car.id, tabindex: '-1' },
     h('div', { class: 'item-head' },
       h('span', { class: 'vehicle-picture' }, vehicleIcon(car.kind, 30)),
       h('div', { class: 'grow' }, h('h3', {}, car.name), h('div', { class: 'muted' }, `${t(`vehicleKinds.${car.kind}`)} · ${car.year}`)),
       h('span', { class: car.endedOn ? 'status neutral' : 'status good' }, endText(car) ?? t('vehicleActive')),
       h('button', { type: 'button', onclick: ({ target }) => edit(car, target.closest('li')) }, t('edit'))),
-    h('dl', { class: 'facts' }, facts.map(([name, value]) => h('div', {}, h('dt', {}, name), h('dd', {}, value)))));
+    list(facts),
+    others.length > 0 && h('details', { class: 'all-data' }, h('summary', {}, t('seeAllData')), list(others)));
 }
 
 function carsCard(context, catalog) {

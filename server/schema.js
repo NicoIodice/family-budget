@@ -1,5 +1,8 @@
 import { METERS, UNITS } from '../public/js/budget.js';
-import { COST_TYPES, FUELS, PARTS, VEHICLE_KINDS, canHaveNoFuel, carProblem, electrificationsOf, fuelsInYear, fuelsOf, savedPlate } from '../public/js/car.js';
+import {
+  CATEGORIES, CO2_METHODS, COST_TYPES, END_REASONS, FUELS, PARTS, REGISTRATION_NUMBERS, VEHICLE_KINDS, canHaveNoFuel, carProblem, electrificationsOf, emptyRegistration, fuelsInYear,
+  fuelsOf, hasRegistration, registrationProblem, savedChassis, savedPlate, vehicleYear,
+} from '../public/js/car.js';
 import { AMOUNT_KINDS, CONTRACT_KINDS, OWNERSHIPS, PROPERTY_TYPES, isHome, kindsClash } from '../public/js/household.js';
 import { GENDERS, TAX_ROLES, UNIQUE_TAX_ROLES } from '../public/js/members.js';
 import { PERCENT_FIELDS, SUPPLIES } from '../public/js/tariffs.js';
@@ -218,6 +221,30 @@ export function validateContract(input, houses, others) {
   return { houseId: input.houseId, kind: input.kind, provider, ...period };
 }
 
+/** What the registration certificate says. Only vehicles that go on the road have one, and everything in it is optional. */
+function validateRegistration(kind, input = {}) {
+  if (!isObject(input)) throw new ValidationError('invalidCar');
+  if (!hasRegistration(kind)) return emptyRegistration();
+  const [category, co2Method, wankel] = [input.category || null, input.co2Method || null, input.wankel ?? null];
+  if ((category && !CATEGORIES.includes(category)) || (co2Method && !CO2_METHODS.includes(co2Method)) || ![null, true, false].includes(wankel)) {
+    throw new ValidationError('invalidRequest');
+  }
+  let date;
+  try {
+    date = validateDate(input.date);
+  } catch {
+    throw new ValidationError('invalidRegistrationDate');
+  }
+  const registration = {
+    ...emptyRegistration(), date, category, co2Method, wankel,
+    color: validateText(input.color, 60, 'invalidText'), chassis: savedChassis(validateText(input.chassis, 40, 'invalidChassis')),
+    ...Object.fromEntries(Object.keys(REGISTRATION_NUMBERS).map((name) => [name, input[name] ?? null])),
+  };
+  const problem = registrationProblem(registration, new Date().getFullYear());
+  if (problem) throw new ValidationError(problem);
+  return registration;
+}
+
 /** A vehicle and its owner. "limits" holds the km after which each part should be changed, when they are not the usual ones. */
 export function validateCar(input, members, others) {
   if (!isObject(input)) throw new ValidationError('invalidCar');
@@ -226,22 +253,25 @@ export function validateCar(input, members, others) {
   const [make, model, version] = [
     validateText(input.make, 40, 'invalidCar', { required: true }), validateText(input.model, 60, 'invalidCar', { required: true }), validateText(input.version, 40, 'invalidText'),
   ];
-  const { kind, electrification, year, limits = {} } = input;
+  const { kind, electrification, limits = {} } = input;
   if (!VEHICLE_KINDS.includes(kind) || !electrificationsOf(kind).includes(electrification)) throw new ValidationError('vehicleKindMissing');
   if (!Array.isArray(input.fuels) || input.fuels.some((fuel) => !FUELS.includes(fuel))) throw new ValidationError('carFuelMissing');
   const fuels = fuelsOf(input, input.fuels);
   if (!fuels.length && !canHaveNoFuel(input)) throw new ValidationError('carFuelMissing');
+  const registration = validateRegistration(kind, input.registration);
   const car = {
-    ownerId: input.ownerId, kind, electrification, make, model, version, name: [make, model, version].filter(Boolean).join(' '), year, fuels,
+    ownerId: input.ownerId, kind, electrification, make, model, version, name: [make, model, version].filter(Boolean).join(' '), year: vehicleYear(registration, input.year), fuels,
     lpgSince: fuels.includes('lpg') ? input.lpgSince ?? null : null,
     plate: savedPlate(kind, validateText(input.plate, 12, 'invalidPlate')),
+    endedOn: validateDate(input.endedOn), endReason: input.endReason || null,
   };
+  if (car.endReason && !END_REASONS.includes(car.endReason)) throw new ValidationError('invalidRequest');
   const problem = carProblem(car, new Date().getFullYear());
   if (problem) throw new ValidationError(problem);
   if (car.plate && others.some((other) => other.plate === car.plate)) throw new ValidationError('duplicatePlate', 409);
   if (!isObject(limits) || Object.entries(limits).some(([part, limit]) =>
     !Object.hasOwn(PARTS, part) || !Number.isInteger(limit) || limit <= 0 || limit > 1_000_000)) throw new ValidationError('invalidKm');
-  return { ...car, notes: validateText(input.notes, 500, 'invalidText'), limits };
+  return { ...car, registration, notes: validateText(input.notes, 500, 'invalidText'), limits };
 }
 
 /** What refuels and maintenance have in common. The month is the budget month, which can differ from the date. */
@@ -251,6 +281,7 @@ function validateCarEntry(input, cars) {
   if (!car) throw new ValidationError('carNotFound', 404);
   const date = validateDate(input.date);
   if (!date) throw new ValidationError('invalidDate');
+  if (car.endedOn && date > car.endedOn) throw new ValidationError('carEnded', 409);
   return { car, entry: { carId: car.id, date, month: validateMonth(input.month), amount: validateAmount(input.amount) } };
 }
 

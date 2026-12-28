@@ -37,12 +37,11 @@ const dateText = (date) => [date.getFullYear(), date.getMonth() + 1, date.getDat
 const SETUP_CARDS = { members: ['profile', 'members'], houses: ['profile', 'houses'], contracts: ['profile', 'houses'], tariffs: ['tariffs', null], cars: ['profile', 'cars'] };
 
 /** What the bills depend on comes first: without a house, for example, no bill can be missing. */
-function setupNotice(setup, { change, openCard }) {
+function setupNotice(setup, { openCard }) {
   return h('section', { class: 'notice setup', 'aria-label': t('setupTitle') },
     h('div', {},
       h('p', {}, h('strong', {}, t('setupTitle')), ' ', t('setupHint')),
-      h('ul', {}, setup.map((name) => h('li', {}, button(`setup.${name}`, () => openCard(...SETUP_CARDS[name]), 'link'))))),
-    setup.includes('cars') && button('noCar', () => change(() => api.savePreferences({ noCar: true }))));
+      h('ul', {}, setup.map((name) => h('li', {}, button(`setup.${name}`, () => openCard(...SETUP_CARDS[name]), 'link'))))));
 }
 
 /** After a year is closed, the prices of the new one are confirmed or updated, until the summer. */

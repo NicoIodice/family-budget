@@ -54,7 +54,8 @@ await store.addReceipt({ source: 'demo:1', date: `${year}-12-05`, amount: 18.4, 
 await store.addReceipt({ source: 'demo:2', date: `${year - 1}-11-20`, amount: 6, description: 'Mercearia', items: [
   { name: 'Arroz carolino', quantity: 1, unit: 'un', price: 1.8, amount: 1.8 }, { name: 'Maçã', quantity: 2, unit: 'kg', price: 1.9, amount: 3.8 }] });
 // A car with two fuels, and refuels that continue from last year.
-const car = await store.addHouseholdItem('cars', { kind: 'car', electrification: 'none', ownerId: ana.id, make: 'Exemplo', model: 'Um', version: '1.2', year: 2010, fuels: ['petrol', 'lpg'], lpgSince: 2018, plate: '00-AA-00' });
+const car = await store.addHouseholdItem('cars', { kind: 'car', electrification: 'none', ownerId: ana.id, make: 'Exemplo', model: 'Um', version: '1.2', year: 2010, fuels: ['petrol', 'lpg'], lpgSince: 2018, plate: '00-AA-00',
+  registration: { date: '2010-03-15', color: 'Azul', category: 'light', engineSize: 1200, chassis: 'XXX00000000000001', power: 60, grossWeight: 1500, towingWeight: 700, co2: 150, co2Method: 'NEDC', wankel: false } });
 const hybrid = await store.addHouseholdItem('cars', { kind: 'car', electrification: 'phev', ownerId: rui.id, make: 'Exemplo', model: 'Dois', year: 2023, fuels: ['petrol'] });
 await store.addHouseholdItem('cars', { kind: 'bicycle', electrification: 'none', ownerId: eva.id, make: 'Exemplo', model: 'Três', year: 2022, fuels: [] });
 await store.addCarEntry('refuels', { carId: hybrid.id, fuel: 'electric', date: `${year}-01-06`, month: `${year}-01`, km: 9000, price: 0.2, amount: 6 });

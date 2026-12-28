@@ -17,7 +17,7 @@ export function slug(text) {
     .replace(/^-|-$/g, '');
 }
 
-/** Converts a cell to a number. Text such as "18,45" is accepted, with a warning. */
+/** Converts a cell to a number. Text such as "12,34" is accepted, with a warning. */
 function toNumber(content, where, warnings) {
   if (content === undefined || content === '') return null;
   if (typeof content === 'number') return Math.round(content * 100) / 100;

@@ -1,7 +1,8 @@
 // Converts a data folder of an earlier version. Everything is copied to backup/<date>/ first.
 import { randomUUID } from 'node:crypto';
 import { CLOSING_VERSION } from './closing.js';
-import { MEMBERS_VERSION } from './household.js';
+import { MEMBERS_VERSION, VEHICLES_VERSION } from './household.js';
+import { emptyRegistration } from '../public/js/car.js';
 
 const COPIED = [
   [/^years\/(\d{4})$/, (year) => `years/${year}/overview`],
@@ -23,6 +24,8 @@ function convertVehicle({ plugIn, ...car }) {
   if (burned.length < car.fuels.length) electrification = burned.length ? (plugIn ? 'phev' : 'hev') : 'bev';
   return { ...car, kind: 'car', electrification, fuels: electrification === 'hev' ? burned : car.fuels };
 }
+
+const completeVehicle = (car) => ({ endedOn: null, endReason: null, registration: emptyRegistration(), ...car });
 
 /** Until version 1, each year was one file and everything else was apart. */
 async function splitYears(storage, { copies, cars, config }) {
@@ -66,9 +69,11 @@ const SEPARATE = [
     await storage.remove(key);
   }],
   [/^household\/cars$/, async (storage, key, { cars }) => {
-    await storage.write('household/vehicles', { schemaVersion: 1, vehicles: cars.map(convertVehicle) });
+    await storage.write('household/vehicles', { schemaVersion: VEHICLES_VERSION, vehicles: cars.map(convertVehicle).map(completeVehicle) });
     await storage.remove(key);
   }],
+  [/^household\/vehicles$/, (storage, key, saved) =>
+    storage.write(key, { ...saved, schemaVersion: VEHICLES_VERSION, vehicles: saved.vehicles.map(completeVehicle) }), VEHICLES_VERSION],
   [/^years\/\d{4}\/car-(refuels|maintenance)$/, async (storage, key, saved) => {
     await storage.write(key.replace('/car-', '/vehicle-'), saved);
     await storage.remove(key);

@@ -1,8 +1,17 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { carProblem, costTotals, currentKm, electrificationsOf, fuelSummary, fuelsInYear, fuelsOf, parsePlate, parsePrice, partAlerts, partsOf, powertrain, savedPlate, totalsByMonth, withDistances } from '../public/js/car.js';
+import { carProblem, costTotals, currentKm, electrificationsOf, fuelSummary, fuelsInYear, fuelsOf, parsePlate, parsePrice, parseRegistrationNumber, partAlerts, partsOf, powertrain, savedPlate, totalsByMonth, withDistances } from '../public/js/car.js';
 
 const refuel = (fuel, date, km, more) => ({ carId: 'a', fuel, date, month: date.slice(0, 7), km, price: 1, amount: 10, ...more });
+
+test('the numbers of a registration certificate are read as they are printed', () => {
+  const read = (name, ...texts) => texts.map((text) => parseRegistrationNumber(name, text));
+  assert.deepEqual(read('engineSize', '1234', '1 234', '1.234', '0', '', ' - ', '–'), [1234, 1234, 1234, 0, null, null, null]);
+  assert.deepEqual(read('power', '60.0', '60,0', '60', '61,25'), [60, 60, 60, 61.25]);
+  for (const [name, text] of [['engineSize', '1234,5'], ['engineSize', '-5'], ['power', '1.234'], ['co2', '150 g'], ['voltage', 'x']]) {
+    assert.ok(Number.isNaN(parseRegistrationNumber(name, text)), text);
+  }
+});
 
 test('the electrification and the fuels say what moves a vehicle, and what can be put in it', () => {
   const kind = (...fuels) => powertrain({ fuels, electrification: 'none' });

@@ -106,6 +106,12 @@ test('the interface works from the landing page to the settings', async (t) => {
     await until(() => /Já existe um membro/.test($('.toast')?.textContent));
   });
 
+  await t.test('a mistake stays until it is closed', () => {
+    assert.equal($('.toast-time'), null);
+    $('.toast [aria-label="Fechar"]').click();
+    assert.equal($('.toast'), null);
+  });
+
   await t.test('a line can be given to a member, in the settings', async () => {
     assert.equal($('#owners'), null);
     assert.equal($('#design'), null);
@@ -119,10 +125,30 @@ test('the interface works from the landing page to the settings', async (t) => {
   });
 
   await t.test('a change can be undone', async () => {
-    $('.toast button').click();
+    $('.toast .undo').click();
     await until(() => !$('.toast'));
     assert.equal((await store.getConfig()).owners['expenses:casa'], undefined);
     assert.equal($('[data-line="expenses:casa"]').value, '');
+  });
+
+  await t.test('a message leaves when its time ends, which is chosen in the settings', async () => {
+    const save = async () => {
+      fire(Object.assign($('[data-line="expenses:casa"]'), { value: $('[data-line="expenses:casa"]').value ? '' : ana.id }), 'change');
+      await until(() => $('.toast'));
+    };
+    await save();
+    assert.equal($('.toast-time').style.animationDuration, '5s');
+    fire($('.toast-time'), 'animationend');
+    assert.equal($('.toast'), null);
+    for (const time of [20, 0]) {
+      $(`[name="messageTime"][value="${time}"]`).click();
+      await until(() => $(`[name="messageTime"][value="${time}"]`).hasAttribute('checked'));
+      await save();
+      assert.equal($('.toast-time')?.style.animationDuration, time ? `${time}s` : undefined);
+      $('.toast [aria-label="Fechar"]').click();
+    }
+    $('[name="messageTime"][value="5"]').click();
+    await until(() => $('[name="messageTime"][value="5"]').hasAttribute('checked'));
   });
 
   await t.test('the year is only in the header of the pages that use it, and every page follows it', async () => {
@@ -147,7 +173,7 @@ test('the interface works from the landing page to the settings', async (t) => {
     await until(() => document.documentElement.dataset.theme === 'dark');
     $('[name="accent"][value="violet"]').click();
     await until(() => document.documentElement.dataset.accent === 'violet');
-    assert.deepEqual((await store.getConfig()).preferences, { language: 'en', theme: 'dark', accent: 'violet', cards: {}, noCar: false, tariffsChecked: null });
+    assert.deepEqual((await store.getConfig()).preferences, { language: 'en', theme: 'dark', accent: 'violet', messageTime: 5, cards: {}, noCar: false, tariffsChecked: null });
   });
 });
 

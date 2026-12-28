@@ -37,7 +37,8 @@ function designCard({ state, change }) {
   return h('section', { class: 'card', id: 'design' },
     h('h2', {}, t('design')),
     choice('theme', ['light', 'dark', 'system'], 'themes'),
-    choice('accent', ['teal', 'blue', 'violet', 'rose'], 'accents'));
+    choice('accent', ['teal', 'blue', 'violet', 'rose'], 'accents'),
+    choice('messageTime', [3, 5, 10, 20, 0], 'messageTimes'));
 }
 
 export async function settingsView(context) {

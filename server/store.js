@@ -101,8 +101,8 @@ export function createStore(adapter) {
   async function getConfig() {
     const [budget, application, members] = await Promise.all([storage.read('settings/budget'), storage.read('settings/application'), household.getMembers()]);
     const { owners, closedYears, noCar, tariffsChecked } = budgetOf(budget);
-    const { language, theme, accent, cards } = applicationOf(application);
-    return { members, owners, closedYears, preferences: { language, theme, accent, cards, noCar, tariffsChecked } };
+    const { language, theme, accent, messageTime, cards } = applicationOf(application);
+    return { members, owners, closedYears, preferences: { language, theme, accent, messageTime, cards, noCar, tariffsChecked } };
   }
 
   const updateFood = async (year, change) => {

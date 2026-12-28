@@ -378,6 +378,8 @@ export const translations = {
     theme: 'Modo',
     themes: { light: 'Claro', dark: 'Escuro', system: 'Do sistema' },
     accent: 'Cor',
+    messageTime: 'Tempo dos avisos, como "Alteração guardada"',
+    messageTimes: { 3: '3 segundos', 5: '5 segundos', 10: '10 segundos', 20: '20 segundos', 0: 'Até os fechar' },
     accents: { teal: 'Verde-azulado', blue: 'Azul', violet: 'Violeta', rose: 'Rosa' },
     errors: {
       offline: 'Sem ligação à aplicação. Confirme que o servidor está a correr.',
@@ -837,6 +839,8 @@ export const translations = {
     theme: 'Mode',
     themes: { light: 'Light', dark: 'Dark', system: 'System' },
     accent: 'Colour',
+    messageTime: 'Time of the messages, such as "Change saved"',
+    messageTimes: { 3: '3 seconds', 5: '5 seconds', 10: '10 seconds', 20: '20 seconds', 0: 'Until closed' },
     accents: { teal: 'Teal', blue: 'Blue', violet: 'Violet', rose: 'Rose' },
     errors: {
       offline: 'The application cannot be reached. Check that the server is running.',

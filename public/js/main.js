@@ -28,7 +28,6 @@ export const PAGES = {
 };
 const NOT_IN_MENU = ['profile', 'settings', 'closing'];
 const YEAR_PAGES = ['home', 'overview', 'monthly', 'car', 'closing']; // the year in the header only matters in these
-const UNDO_TIME = 15_000;
 
 // The year is the one in the header. Without a houseId, the expenses show every house together.
 const state = { config: null, household: null, years: [], expenseYears: [], year: null, compareYear: null, expensesAs: 'tables', houseId: null, tariffHouse: null, carId: null, today: null, noticeHidden: false, lastPurchase: null };
@@ -56,26 +55,25 @@ function applyPreferences() {
   }
 }
 
-let messageTimer = null;
+const hideMessage = () => document.getElementById('message').replaceChildren();
 
-/** A message at the bottom of the page, with a button. */
-function showMessage(text, label, name, onclick) {
-  clearTimeout(messageTimer);
-  document.getElementById('message').replaceChildren(h('div', { class: 'toast' }, text,
-    h('button', { type: 'button', 'aria-label': name, onclick }, label)));
+/**
+ * A message on the right of the page, with an optional button. With a time, in seconds, a bar shows what is left of it
+ * and the message leaves when it ends. The style sheet stops the bar while the message is being used or is covered.
+ */
+function showMessage(text, { action, time } = {}) {
+  const bar = time > 0 && h('div', { class: 'toast-time', 'aria-hidden': 'true', onanimationend: hideMessage });
+  if (bar) bar.style.animationDuration = `${time}s`;
+  document.getElementById('message').replaceChildren(h('div', { class: 'toast' }, h('span', { class: 'grow' }, text), action,
+    h('button', { type: 'button', 'aria-label': t('close'), onclick: hideMessage }, '✕'), bar));
 }
-const hideMessage = () => {
-  clearTimeout(messageTimer);
-  document.getElementById('message').replaceChildren();
-};
 
-/** After a change, offers to undo it for a while. An open popup covers the offer, so it waits for it to be closed. */
+/** After a change, offers to undo it for a while. */
 function offerUndo(id) {
-  showMessage(t('saved'), t('undo'), t('undo'), () => change(() => api.undo(id)));
-  const hideLater = () => {
-    messageTimer = setTimeout(() => (document.querySelector('dialog[open]') ? hideLater() : hideMessage()), UNDO_TIME);
-  };
-  hideLater();
+  showMessage(t('saved'), {
+    action: h('button', { type: 'button', class: 'undo', onclick: () => change(() => api.undo(id)) }, t('undo')),
+    time: state.config.preferences.messageTime,
+  });
 }
 
 function showError(error) {
@@ -85,7 +83,7 @@ function showError(error) {
     problem.textContent = errorText(error);
     return;
   }
-  showMessage(errorText(error), '✕', 'OK', hideMessage);
+  showMessage(errorText(error)); // stays until it is closed, so that it can be read
 }
 
 /** Runs a change, reloads the state and draws the page again. Returns false if it failed. */

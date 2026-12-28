@@ -12,12 +12,13 @@ import { PERCENT_FIELDS, SUPPLIES } from '../public/js/tariffs.js';
 /** How the budget is managed: who each line belongs to, the closed years, and what was answered to the notices. */
 export const DEFAULT_BUDGET = Object.freeze({ schemaVersion: 1, owners: {}, closedYears: [], noCar: false, tariffsChecked: null });
 /** How the application looks. */
-export const DEFAULT_APPLICATION = Object.freeze({ schemaVersion: 1, language: 'pt-PT', theme: 'system', accent: 'teal', cards: {} });
+export const DEFAULT_APPLICATION = Object.freeze({ schemaVersion: 1, language: 'pt-PT', theme: 'system', accent: 'teal', messageTime: 5, cards: {} });
 
 const PREFERENCE_VALUES = {
   language: ['pt-PT', 'en'],
   theme: ['light', 'dark', 'system'],
   accent: ['teal', 'blue', 'violet', 'rose'],
+  messageTime: [3, 5, 10, 20, 0], // seconds, and 0 is until it is closed
 };
 
 /** An error caused by the request; `code` is translated by the interface. */

@@ -25,6 +25,8 @@ async function request(method, url, body) {
 }
 
 /** Failed calls throw an Error whose message is a code with a translation in "errors". */
+let places = null;
+
 export const api = {
   state: () => request('GET', '/api/state'),
   year: (year) => request('GET', `/api/years/${year}`),
@@ -43,6 +45,10 @@ export const api = {
   updateReading: (meter, id, reading) => request('PUT', `/api/readings/${meter}/${id}`, reading),
   removeReading: (meter, id) => request('DELETE', `/api/readings/${meter}/${id}`),
   catalog: () => request('GET', '/api/catalog'),
+  places: () => { // they never change, so they are only asked for once
+    places ??= request('GET', '/api/places').catch((error) => { places = null; throw error; });
+    return places;
+  },
   addToHousehold: (list, item) => request('POST', `/api/household/${list}`, item),
   updateInHousehold: (list, id, item) => request('PUT', `/api/household/${list}/${id}`, item),
   removeFromHousehold: (list, id) => request('DELETE', `/api/household/${list}/${id}`),

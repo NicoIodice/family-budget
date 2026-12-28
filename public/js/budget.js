@@ -164,23 +164,22 @@ export function billMonth(meter, date) {
   return `${Math.floor(index / 12)}-${String((index % 12) + 1).padStart(2, '0')}`;
 }
 
+const NOTICE_DAYS = 15;
+
 /**
  * The year whose end needs attention, or null. A year can be closed after it ends. Only the first half of the next
- * year asks for it, so that old years added later do not. In December the year can only be checked.
+ * year asks for it, so that old years added later do not. In its last 15 days the year can only be checked.
  */
 export function yearEnd({ years, expenseYears, config }, now) {
   const year = now.getFullYear();
   const hasData = (item) => years.includes(item) || expenseYears.includes(item);
   if (now.getMonth() < 6 && hasData(year - 1) && !config.closedYears.includes(year - 1)) return { year: year - 1, canClose: true };
-  if (now.getMonth() === 11 && hasData(year)) return { year, canClose: false };
+  if (now.getMonth() === 11 && now.getDate() > 31 - NOTICE_DAYS && hasData(year)) return { year, canClose: false };
   return null;
 }
 
-/** How many months of a year should be filled in: all of a past year, and those before the current month. */
-export function monthsToCheck(year, now) {
-  if (year < now.getFullYear()) return 12;
-  return year === now.getFullYear() ? now.getMonth() : 0;
-}
+/** How many months of a year should be filled in: those before the month being managed, so December counts from the 25th. */
+export const monthsToCheck = (year, now) => (managedMonth(year, now) ?? monthsSoFar(year, now));
 
 /**
  * What is missing in the first months of a year, for food and for each bill (see billSlots() in household.js):

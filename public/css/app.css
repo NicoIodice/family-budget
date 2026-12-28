@@ -176,6 +176,9 @@ tbody tr > th:first-child { min-width: 190px; max-width: 250px; white-space: nor
 /* End of the year */
 .notice { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 24px; padding: 10px 28px; background: var(--warning-soft); color: var(--text); }
 .notice a { color: var(--text); }
+.notice ul { display: flex; flex-wrap: wrap; gap: 4px 18px; margin-top: 4px; list-style: none; }
+.notice .link { color: var(--text); }
+.no-car { display: flex; align-items: center; gap: 8px; margin-block: 10px; }
 .missing-list { display: grid; gap: 6px; margin-top: 8px; list-style: none; }
 #close .actions { margin-top: 14px; }
 .notice .actions, #close .actions { flex-wrap: wrap; align-items: center; }

@@ -5,7 +5,7 @@ import { h, svg } from './dom.js';
 import { errorText, setLanguage, t } from './i18n.js';
 import { installPopups } from './popups.js';
 import { carView } from './views/car.js';
-import { closedNotice, closingView, yearEndNotice } from './views/closing.js';
+import { closedNotice, closingView, notices } from './views/closing.js';
 import { expensesView } from './views/expenses.js';
 import { homeView } from './views/home.js';
 import { overviewView } from './views/overview.js';
@@ -29,7 +29,7 @@ const YEAR_PAGES = ['home', 'overview', 'monthly', 'car', 'closing']; // the yea
 const UNDO_TIME = 15_000;
 
 // The year is the one in the header. Without a houseId, the expenses show every house together.
-const state = { config: null, household: null, years: [], expenseYears: [], year: null, compareYear: null, expensesAs: 'tables', houseId: null, tariffHouse: null, carId: null, today: null, noticeHidden: false };
+const state = { config: null, household: null, years: [], expenseYears: [], year: null, compareYear: null, expensesAs: 'tables', houseId: null, tariffHouse: null, carId: null, today: null, noticeHidden: false, lastPurchase: null };
 let section = null; // the part of the next page to scroll to
 let renderCount = 0;
 let shownPage = null;
@@ -183,6 +183,13 @@ function openExpenses(year, table) {
   location.hash = '#/monthly';
 }
 
+/** Opens a page on one of its cards. */
+function openCard(page, id) {
+  section = id;
+  if (currentPage() === page) scrollToSection();
+  else location.hash = `#/${page}`;
+}
+
 /** Closes a year and shows the expenses of the next one, ready to be filled in. */
 async function closeYear(year) {
   if (!await change(() => api.closeYear(year))) return;
@@ -218,17 +225,18 @@ export async function render() {
     selectYear,
     show,
     openExpenses,
+    openCard,
     closeYear,
     reopenYear: (year) => change(() => api.reopenYear(year)),
     hideNotice: () => show({ noticeHidden: true }),
   };
-  const [content, notice] = await Promise.all([PAGES[page](context), yearEndNotice(context)]);
+  const [content, shownNotices] = await Promise.all([PAGES[page](context), notices(context)]);
   if (thisRender !== renderCount) return false; // the user already moved on
   document.title = `${t(`tabs.${page}`)} · ${t('appName')}`;
   const choosingYear = document.activeElement?.id === 'year';
   document.getElementById('header').replaceChildren(...header(page));
   if (choosingYear) document.getElementById('year')?.focus();
-  document.getElementById('notice').replaceChildren(...[notice, closing && page !== 'closing' && closedNotice(context)].filter(Boolean));
+  document.getElementById('notice').replaceChildren(...[...shownNotices, closing && page !== 'closing' && closedNotice(context)].filter(Boolean));
   const current = document.querySelector('nav [aria-current]');
   if (current) current.parentElement.scrollLeft = current.offsetLeft - (current.parentElement.clientWidth - current.offsetWidth) / 2;
   if (page !== 'closing') {
@@ -249,6 +257,7 @@ function scrollToSection() {
 
 export async function start() {
   installPopups();
+  state.lastPurchase = null;
   try {
     Object.assign(state, await api.state());
     // Until it is closed, last year is still the one in use.

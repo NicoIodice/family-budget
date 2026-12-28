@@ -1,8 +1,9 @@
-// The end of a year: the notice at the top of every page, and the page that lists what is missing and closes the year.
+// The notices at the top of every page (what must be added first, the end of a year, and the tariffs of a new one), and
+// the page that lists what is missing and closes the year.
 import { api } from '../api.js';
 import { missingData, monthsToCheck, yearEnd } from '../budget.js';
 import { h } from '../dom.js';
-import { billSlots } from '../household.js';
+import { billSlots, missingSetup, oldTariffs, servicesWithout } from '../household.js';
 import { monthName, t } from '../i18n.js';
 import { slotName } from './expenses.js';
 import { button } from './forms.js';
@@ -30,19 +31,64 @@ async function findMissing(year, now, { household }) {
 const closeButton = (year, key, { closeYear }) =>
   h('button', { type: 'button', class: 'primary', id: 'close-year', onclick: () => closeYear(year) }, t(key, { year, next: year + 1 }));
 
-/** From January there is a notice until the year is closed. In December there is one only when data is missing. */
-export async function yearEndNotice(context) {
+const dateText = (date) => [date.getFullYear(), date.getMonth() + 1, date.getDate()].map((part) => String(part).padStart(2, '0')).join('-');
+
+/** Where each thing that must exist is added. */
+const SETUP_CARDS = { members: ['profile', 'members'], houses: ['profile', 'houses'], contracts: ['profile', 'houses'], tariffs: ['tariffs', null], cars: ['profile', 'cars'] };
+
+/** What the bills depend on comes first: without a house, for example, no bill can be missing. */
+function setupNotice(setup, { change, openCard }) {
+  return h('section', { class: 'notice setup', 'aria-label': t('setupTitle') },
+    h('div', {},
+      h('p', {}, h('strong', {}, t('setupTitle')), ' ', t('setupHint')),
+      h('ul', {}, setup.map((name) => h('li', {}, button(`setup.${name}`, () => openCard(...SETUP_CARDS[name]), 'link'))))),
+    setup.includes('cars') && button('noCar', () => change(() => api.savePreferences({ noCar: true }))));
+}
+
+/** After a year is closed, the prices of the new one are confirmed or updated, until the summer. */
+function tariffsNotice(household, { state, now, change, openCard }) {
+  const year = now.getFullYear();
+  const { closedYears, preferences } = state.config;
+  if (now.getMonth() >= 6 || !closedYears.includes(year - 1) || preferences.tariffsChecked === year) return null;
+  const old = oldTariffs(year, household, dateText(now));
+  return old.length > 0 && h('section', { class: 'notice tariffs-notice', 'aria-label': t('tabs.tariffs') },
+    h('p', {}, h('strong', {}, t('checkTariffs', { year })), ' ',
+      t('oldTariffs', { year, supplies: old.map((supply) => t(`supplies.${supply}`)).join(', ') }), ' ',
+      button('seeTariffs', () => openCard('tariffs', null), 'link')),
+    button('tariffsUnchanged', () => change(() => api.savePreferences({ tariffsChecked: year }))));
+}
+
+/** The members, houses, contracts, cars and tariffs, and which of them are still missing. */
+async function readSetup({ state, now }) {
+  const { members, preferences } = state.config;
+  const all = { ...state.household, members, noCar: preferences.noCar, tariffs: await api.tariffs() };
+  return { all, setup: missingSetup(all, dateText(now)) };
+}
+
+/** The notices of a page, by order of importance. */
+export async function notices(context) {
+  // A notice must never stop the page from opening.
+  const { all, setup } = await readSetup(context).catch(() => ({ all: null, setup: [] }));
+  return [
+    setup.length > 0 && setupNotice(setup, context),
+    await yearEndNotice(context, setup),
+    all && tariffsNotice(all, context),
+  ].filter(Boolean);
+}
+
+/** In the last 15 days of a year there is always a notice, and from January until the year is closed. */
+async function yearEndNotice(context, setup) {
   const { state, now, page, hideNotice } = context;
   const end = yearEnd(state, now);
   if (!end || page === 'closing' || (!end.canClose && state.noticeHidden)) return null;
-  // The notice must never stop the page from opening.
   const missing = await findMissing(end.year, now, state).catch(() => null);
-  if (!end.canClose && !missing?.total) return null;
+  let status = missing && [missing.total > 0 ? `${t('incomplete')} ${missing.text}` : t('nothingMissing')];
+  if (setup.length > 0) status = [t('checkedAfterSetup')]; // a count would leave out what does not exist yet
   const details = h('a', { href: '#/closing', onclick: () => { state.year = end.year; } }, t('seeMissing'));
   return h('section', { class: 'notice', 'aria-label': t('tabs.closing') },
     h('p', {},
       h('strong', {}, t(end.canClose ? 'yearOver' : 'yearEnding', { year: end.year, next: end.year + 1 })), ' ',
-      missing?.total > 0 && [missing.text, ' ', details]),
+      status, ' ', details),
     end.canClose ? closeButton(end.year, 'closeYear', context) : button('hide', hideNotice));
 }
 
@@ -75,7 +121,8 @@ export async function closingView(context) {
   }
 
   const canClose = year < now.getFullYear();
-  const missing = await findMissing(year, now, state);
+  const [missing, { setup }] = await Promise.all([findMissing(year, now, state), readSetup(context)]);
+  const unchecked = servicesWithout(year, state.household);
   const list = (title, rows, name) => rows.length > 0 && [
     h('h3', {}, t(title)),
     h('ul', { class: 'missing-list' }, rows.map(({ table, months }) => h('li', {},
@@ -87,14 +134,21 @@ export async function closingView(context) {
   return page(
     h('section', { class: 'card', id: 'missing' },
       h('h2', {}, t('missingTitle', { year })),
-      h('p', { class: 'muted' }, missing.total ? missing.text : t('nothingMissing')),
+      setup.length > 0 && h('p', { class: 'needs' }, t('checkedAfterSetup')),
+      (missing.total > 0 || !setup.length) && h('p', { class: 'muted' }, missing.total ? missing.text : t('nothingMissing')),
       list('withoutAmount', missing.amounts, tableName),
       list('withoutReading', missing.readings, tableName),
-      list('unpaidBills', missing.unpaid, tableName)),
+      list('unpaidBills', missing.unpaid, tableName),
+      unchecked.length > 0 && [
+        h('h3', {}, t('notChecked')),
+        h('p', { class: 'muted' }, t('notCheckedHint', { year })),
+        h('ul', { class: 'missing-list' }, unchecked.map(({ house, service, months }) => h('li', {},
+          `${house.name} · ${t(`billKinds.${service}`)} ${monthList(months)}`))),
+      ]),
     h('section', { class: 'card', id: 'close' },
       h('h2', {}, t('closeYear', { year, next: year + 1 })),
       h('p', { class: 'muted' }, t('closeHint', { year, next: year + 1 })),
       canClose
-        ? h('div', { class: 'actions' }, closeButton(year, missing.total ? 'closeAnyway' : 'closeYear', context))
+        ? h('div', { class: 'actions' }, closeButton(year, missing.total || setup.length ? 'closeAnyway' : 'closeYear', context))
         : h('p', {}, t('closeFrom', { next: year + 1 }))));
 }

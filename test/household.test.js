@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { missingSetup, oldTariffs, servicesWithout } from '../public/js/household.js';
 import { mkdtemp, readdir } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
@@ -172,4 +173,37 @@ test('a new data folder gets the lists of companies and vehicles', async () => {
   const dataDir = await mkdtemp(path.join(tmpdir(), 'family-budget-'));
   await openStore(dataDir);
   assert.deepEqual(await readdir(dataDir, { recursive: true }), ['catalog', path.join('catalog', 'providers.json'), path.join('catalog', 'vehicles.json')]);
+});
+
+test('what the bills depend on is checked in order, for rented and owned houses', () => {
+  const today = '2030-12-28';
+  const none = { water: [], electricity: [], gas: [] };
+  const base = { members: [], houses: [], contracts: [], cars: [], tariffs: none, noCar: false };
+  const check = (change) => missingSetup({ ...base, ...change }, today);
+  assert.deepEqual(check({}), ['members', 'houses', 'tariffs', 'cars']);
+  assert.deepEqual(check({ members: [{}], tariffs: { ...none, water: [{ houseId: null }] }, noCar: true }), ['houses']);
+
+  const house = { id: 'a', from: null, to: null };
+  const contract = { houseId: 'a', kind: 'water', from: '2029-01-01', to: null };
+  const ready = { members: [{}], houses: [house], contracts: [contract], cars: [{}], tariffs: { ...none, water: [{ houseId: 'a', from: '2029-01-01' }] } };
+  assert.deepEqual(check(ready), []);
+  assert.deepEqual(check({ ...ready, tariffs: none }), ['tariffs']);
+  // A contract that ended is not enough. A house that was left needs nothing.
+  assert.deepEqual(check({ ...ready, contracts: [{ ...contract, to: '2030-06-30' }] }), ['contracts']);
+  assert.deepEqual(check({ ...ready, houses: [house, { id: 'b', to: '2030-01-31' }] }), []);
+  for (const ownership of ['rented', 'owned']) {
+    assert.deepEqual(check({ ...ready, houses: [house, { id: 'b', to: null, ownership }] }), ['contracts']);
+  }
+
+  assert.deepEqual(oldTariffs(2031, ready, '2031-01-05'), ['water']);
+  assert.deepEqual(oldTariffs(2029, ready, '2029-01-05'), []);
+});
+
+test('services without a contract are known month by month', () => {
+  const contracts = [
+    { houseId: 'a', kind: 'energy', from: '2029-01-01', to: '2030-10-31' }, { houseId: 'a', kind: 'water', from: '2029-01-01', to: null },
+    { houseId: 'a', kind: 'telecom', from: '2029-01-01', to: null }, { houseId: 'a', kind: 'mobile', from: '2029-01-01', to: null },
+  ];
+  const without = servicesWithout(2030, { houses: [{ id: 'a', from: null, to: '2030-11-30' }], contracts });
+  assert.deepEqual(without.map(({ service, months }) => [service, months]), [['electricity', [10]], ['gas', [10]]]);
 });

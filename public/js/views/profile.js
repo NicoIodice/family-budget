@@ -2,7 +2,7 @@
 import { api } from '../api.js';
 import { FUELS, OLDEST_CAR, carProblem, powertrain } from '../car.js';
 import { h } from '../dom.js';
-import { CONTRACT_KINDS } from '../household.js';
+import { CONTRACT_KINDS, servicesWithout } from '../household.js';
 import { formatShortDate, t } from '../i18n.js';
 import { comboInput, dateInput } from '../popups.js';
 import { carDetails } from './car.js';
@@ -107,7 +107,8 @@ function designCard({ state, change }) {
 /** "since 01/01/2030", "until ...", or both. */
 const period = ({ from, to }) => [from && t('since', { date: formatShortDate(from) }), to && t('until', { date: formatShortDate(to) })].filter(Boolean).join(' ');
 
-function contractsOf(house, { state, change }, catalog) {
+function contractsOf(house, { state, change, now }, catalog) {
+  const without = servicesWithout(now.getFullYear(), { houses: [house], contracts: state.household.contracts }).filter(({ months }) => months.includes(now.getMonth()));
   const contracts = state.household.contracts.filter((contract) => contract.houseId === house.id)
     .toSorted((a, b) => CONTRACT_KINDS.indexOf(a.kind) - CONTRACT_KINDS.indexOf(b.kind) || a.from.localeCompare(b.from));
   const { form, show } = itemForm({
@@ -139,6 +140,7 @@ function contractsOf(house, { state, change }, catalog) {
         h('span', { class: 'grow' }, h('span', { class: 'muted' }, `${t(`billKinds.${contract.kind}`)}: `), contract.provider, h('span', { class: 'muted' }, ` ${period(contract)}`)),
         textButton('edit', () => show(contract)))))
       : h('p', { class: 'muted' }, t('noContracts')),
+    without.length > 0 && h('p', { class: 'muted without-contract' }, t('withoutContract', { services: without.map(({ service }) => t(`billKinds.${service}`)).join(', ') })),
     form,
   ];
 }
@@ -273,6 +275,9 @@ function carsCard(context, catalog) {
       h('div', { class: 'grow' }, h('strong', {}, car.name), h('div', { class: 'muted' }, carDetails(car)),
         h('div', {}, h('span', { class: 'muted' }, `${t('owner')}: `), members.find(({ id }) => id === car.ownerId)?.name ?? t('noOwner'))),
       textButton('edit', () => show(car))))),
+    !cars.length && h('label', { class: 'no-car' }, h('input', {
+      type: 'checkbox', id: 'no-car', checked: state.config.preferences.noCar, onchange: ({ target }) => change(() => api.savePreferences({ noCar: target.checked })),
+    }), t('noCarHint')),
     members.length ? form : needs('errors.needMember'));
 }
 

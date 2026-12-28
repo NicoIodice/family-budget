@@ -7,7 +7,7 @@ export const DEFAULT_CONFIG = Object.freeze({
   schemaVersion: 2,
   owners: {},
   closedYears: [],
-  preferences: { language: 'pt-PT', theme: 'system', accent: 'teal', cards: {} },
+  preferences: { language: 'pt-PT', theme: 'system', accent: 'teal', cards: {}, noCar: false, tariffsChecked: null },
 });
 
 const PREFERENCE_VALUES = {
@@ -45,6 +45,8 @@ export function validatePreferences(input) {
   if (!isObject(input)) throw new ValidationError('invalidPreferences');
   for (const [key, value] of Object.entries(input)) {
     if (key === 'cards' && isCardOrder(value)) continue;
+    if (key === 'noCar' && typeof value === 'boolean') continue; // the family has no car
+    if (key === 'tariffsChecked' && Number.isInteger(value)) continue; // the last year whose tariffs were confirmed
     if (!Object.hasOwn(PREFERENCE_VALUES, key) || !PREFERENCE_VALUES[key].includes(value)) {
       throw new ValidationError('invalidPreferences');
     }

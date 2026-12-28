@@ -143,7 +143,7 @@ test('the interface works from the landing page to the settings', async (t) => {
     await until(() => document.documentElement.dataset.theme === 'dark');
     $('[name="accent"][value="violet"]').click();
     await until(() => document.documentElement.dataset.accent === 'violet');
-    assert.deepEqual((await store.getConfig()).preferences, { language: 'en', theme: 'dark', accent: 'violet', cards: {} });
+    assert.deepEqual((await store.getConfig()).preferences, { language: 'en', theme: 'dark', accent: 'violet', cards: {}, noCar: false, tariffsChecked: null });
   });
 });
 
@@ -451,12 +451,16 @@ test('full receipts and the search for an ingredient', async (t) => {
 
 test('the end of a year', async (t) => {
   let water;
-  const open = async (today) => {
+  const open = async (today, { complete = true } = {}) => {
     const { url, store } = await startApp(t, { years: [dummyYear(YEAR)], today });
     baseUrl = url;
     await addDummyExpenses(store, YEAR, { months: 12 });
     water = `water-${(await dummyHouse(store)).id}`;
     await store.updateBill(YEAR, 'water', water.slice(6), 4, { amount: null });
+    if (complete) {
+      await store.updatePreferences({ noCar: true });
+      for (const supply of ['water', 'electricity', 'gas']) await store.addTariff(supply, { houseId: water.slice(6), ...dummyTariff(supply, `${YEAR - 1}-01-01`) });
+    }
     window.location.hash = '#/home';
     await main.start();
     return store;
@@ -468,13 +472,38 @@ test('the end of a year', async (t) => {
   };
   window.HTMLElement.prototype.scrollIntoView = function scrollIntoView() { window.scrolledTo = this.id; };
 
-  await t.test('there is no notice before December', async () => {
-    await open(`${YEAR}-11-30`);
+  await t.test('there is no notice until 15 days before the end', async () => {
+    await open(`${YEAR}-12-16`);
     assert.equal($('.notice'), null);
   });
 
+  await t.test('what the bills depend on comes first, and a family can say it has no car', async () => {
+    const store = await open(`${YEAR}-12-17`, { complete: false });
+    assert.deepEqual(texts('.notice.setup li'), ['Tarifas', 'Veículo']);
+    assert.equal(document.querySelectorAll('.notice').length, 2);
+    assert.match(texts('.notice')[1], new RegExp(`${YEAR} está a acabar.*depois de completar`));
+    assert.doesNotMatch(texts('.notice')[1], /Valores em falta/);
+    [...document.querySelectorAll('.notice.setup button')].at(-1).click();
+    await until(() => texts('.notice.setup li').join() === 'Tarifas');
+    assert.equal((await store.getConfig()).preferences.noCar, true);
+    $('.notice.setup .link').click();
+    await until(() => $('h1').textContent === 'Tarifas');
+    await go('profile');
+    assert.ok($('#no-car').checked);
+    assert.match($('.without-contract').textContent, /Telemóvel\.$/);
+    $('#no-car').click();
+    await until(() => texts('.notice.setup li').length === 2);
+  });
+
+  await t.test('the last 15 days always have a notice, even with nothing missing', async () => {
+    const store = await open(`${YEAR}-12-17`);
+    await store.updateBill(YEAR, 'water', water.slice(6), 4, { amount: 1, paid: true });
+    await main.render();
+    assert.match($('.notice').textContent, /está a acabar.*Está tudo preenchido e pago/);
+  });
+
   await t.test('December says what is missing, without closing, and can be hidden', async () => {
-    await open(`${YEAR}-12-10`);
+    await open(`${YEAR}-12-20`);
     assert.match($('.notice').textContent, /Valores em falta: 1. Contas por pagar: 0/);
     assert.equal($('#close-year'), null);
     await goToClosing();
@@ -497,7 +526,7 @@ test('the end of a year', async (t) => {
 
   await t.test('the missing data is listed, with links to each table', async () => {
     await goToClosing();
-    assert.deepEqual(texts('#missing h3'), ['Meses sem valor', 'Contas por pagar']);
+    assert.deepEqual(texts('#missing h3'), ['Meses sem valor', 'Contas por pagar', 'Serviços não verificados']);
     assert.match($('.missing-list li').textContent, /Água · Águas Exemplo mai/);
     assert.equal(document.querySelectorAll('nav a[href="#/closing"]').length, 0);
     $('.missing-list button').click();
@@ -508,7 +537,10 @@ test('the end of a year', async (t) => {
     await goToClosing();
     $('#close-year').click();
     await until(() => $('#year')?.value === String(YEAR + 1));
-    assert.equal($('.notice'), null);
+    // The new year asks to confirm the prices, once.
+    assert.match($('.tariffs-notice').textContent, new RegExp(`Confirme as tarifas de ${YEAR + 1}.*Água, Luz, Gás`));
+    [...document.querySelectorAll('.tariffs-notice button')].at(-1).click();
+    await until(() => !$('.notice'));
     assert.equal(document.querySelectorAll(`#${water} input.cell`).length, 12);
     assert.equal($(`#${water}-11`).value, '');
     assert.equal($('#food-form [name="month"]').value, '0');
@@ -534,11 +566,32 @@ test('the end of a year', async (t) => {
     assert.equal(document.querySelectorAll(`#${water} input.cell`).length, 12);
   });
 
+  await t.test('the new year shows the estimate of last year\'s readings, and the car starts without costs but keeps its alerts', async () => {
+    const store = await open(`${YEAR + 1}-01-01`);
+    const houseId = water.slice(6);
+    for (const [month, used] of [['10', 100], ['11', 112]]) {
+      await store.addReading('water', { houseId, date: `${YEAR}-${month}-20`, billMonth: month === '10' ? `${YEAR}-12` : `${YEAR + 1}-01`, values: { water: used } });
+    }
+    const car = await dummyCar(store);
+    await store.addCarEntry('maintenance', { carId: car.id, type: 'service', date: `${YEAR}-03-01`, month: `${YEAR}-03`, amount: 90, km: 1000, title: '', notes: '', parts: ['oil'] });
+    await store.addCarEntry('refuels', { carId: car.id, fuel: 'petrol', date: `${YEAR}-11-01`, month: `${YEAR}-11`, km: 15_000, price: 1, amount: 10 });
+    await store.closeYear(YEAR);
+    await main.start();
+    await go('monthly');
+    assert.equal($('#year').value, String(YEAR + 1));
+    assert.equal($(`#${water}-0`).value, '');
+    const estimated = [...document.querySelectorAll(`#${water} tbody tr`)].find((row) => /estimad/i.test(row.querySelector('th').textContent));
+    assert.match(estimated.querySelector('td').textContent, /\d,\d{2}/);
+    await go('car');
+    assert.match($('#refuels .found').textContent, new RegExp(String(YEAR + 1)));
+    assert.match($('#alerts [data-part="oil"]').textContent, /14\s?000/);
+  });
+
   await t.test('it can also be closed from the notice, on the expenses page', async () => {
     await open(`${YEAR + 1}-01-01`);
     await go('monthly');
     $('.notice #close-year').click();
-    await until(() => $('#year').value === String(YEAR + 1) && !$('.notice'));
+    await until(() => $('#year').value === String(YEAR + 1) && !$('.notice #close-year'));
   });
 });
 

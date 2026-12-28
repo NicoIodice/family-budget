@@ -107,7 +107,8 @@ test('what belongs to a year is in its folder, with one file per kind of data', 
   const added = await send(`${url}/api/expenses/2030/food`, 'POST', { month: 0, amount: 12.345, date: '2029-12-30', description: ' Loja ' });
   assert.equal(added.status, 201);
   const { id, ...entry } = await added.json();
-  assert.deepEqual(entry, { month: 0, amount: 12.35, date: '2029-12-30', description: 'Loja', houseId: null, items: [] });
+  const [ana] = await store.getMembers();
+  assert.deepEqual(entry, { month: 0, amount: 12.35, date: '2029-12-30', description: 'Loja', houseId: null, payerId: ana.id, items: [] });
   await send(`${url}/api/expenses/2030/bills/water/${houseId}/12`, 'PUT', { amount: 40 });
   await send(`${url}/api/readings/water`, 'POST', { houseId, date: '2030-11-20', billMonth: '2031-01', values: { water: 7 } });
   assert.deepEqual((await readdir(path.join(dataDir, 'years', '2030'))).sort(), ['bills-water.json', 'food.json']);

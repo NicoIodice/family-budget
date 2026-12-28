@@ -78,16 +78,17 @@ test('tariffs belong to a house, and the first house gets those saved before it'
 
 test('two contracts of the same service cannot be valid on the same day', async () => {
   const store = newStore();
-  const { id: houseId } = await dummyHouse(store); // energy, water and telecom since 2000
-  const contract = { houseId, kind: 'mobile', provider: 'A', from: '2030-01-01', to: '2030-06-30' };
+  const { id: houseId, residents: [holderId] } = await dummyHouse(store); // energy, water and telecom since 2000
+  const contract = { houseId, memberId: holderId, kind: 'mobile', provider: 'A', holderId, from: '2030-01-01', to: '2030-06-30' };
   await store.addHouseholdItem('contracts', contract);
   await store.addHouseholdItem('contracts', { ...contract, provider: 'B', from: '2030-07-01', to: null });
   await refuses([
-    [() => store.addHouseholdItem('contracts', { ...contract, from: '2030-06-30' }), 'duplicateContract'],
+    [() => store.addHouseholdItem('contracts', { ...contract, from: '2030-06-30' }), 'duplicatePhone'],
     [() => store.addHouseholdItem('contracts', { ...contract, kind: 'gas' }), 'duplicateContract'], // already in the joint one
     [() => store.addHouseholdItem('contracts', { ...contract, kind: 'other' }), 'invalidContract'],
     [() => store.addHouseholdItem('contracts', { ...contract, provider: ' ' }), 'invalidContract'],
     [() => store.addHouseholdItem('contracts', { ...contract, from: null }), 'invalidDate'],
+    [() => store.addHouseholdItem('contracts', { ...contract, holderId: undefined }), 'holderMissing'],
   ]);
   assert.deepEqual([kindsClash('energy', 'gas'), kindsClash('gas', 'electricity'), kindsClash('water', 'water')], [true, false, true]);
 });
@@ -277,7 +278,8 @@ test('a folder where the settings were together is converted, with its closed ye
       [['car', 'none', 'petrol,lpg'], ['car', 'hev', 'petrol'], ['car', 'phev', 'diesel,electric'], ['car', 'bev', 'electric']]);
     assert.ok(list.every((item) => !('plugIn' in item)));
   }
-  assert.deepEqual([closing.schemaVersion, closing.amounts, closing.houses[0].type, closing.members[0].taxRole], [2, [], null, null]);
+  assert.deepEqual([closing.schemaVersion, closing.amounts, closing.houses[0].type, closing.members[0].taxRole], [3, [], null, null]);
+  assert.deepEqual(closing.charges, []);
   assert.deepEqual((await store.getHousehold()).houses, [{ owners: [], mainHome: false, address: emptyAddress(), taxRecord: emptyTaxRecord(), type: null, ...house }]);
   assert.equal((await store.getMembers())[0].nif, null);
   assert.equal(await migrate(storage), null);

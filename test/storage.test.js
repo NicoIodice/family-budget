@@ -39,7 +39,7 @@ for (const [name, create] of Object.entries(ADAPTERS)) {
     const { id } = await store.addFood(2030, { month: 0, amount: 5 });
     await store.updateFood(2030, id, { month: 1, amount: 6 });
     await store.addMember({ name: 'Ana' });
-    assert.deepEqual((await store.getExpenses(2030)).food.entries, [{ id, month: 1, amount: 6, date: null, description: '', houseId: null, items: [] }]);
+    assert.deepEqual((await store.getExpenses(2030)).food.entries, [{ id, month: 1, amount: 6, date: null, description: '', houseId: null, payerId: null, items: [] }]);
     assert.deepEqual(await store.listExpenseYears(), [2030]);
     assert.equal((await store.getConfig()).members.length, 1);
   });
@@ -60,10 +60,10 @@ test('food saved before receipts had lines is converted', async () => {
   const old = { id: 'a', month: 0, amount: 5, date: null, description: '' };
   await storage.write('years/2030/food', { schemaVersion: 1, year: 2030, table: 'food', entries: [old] });
   const store = createStore(storage);
-  assert.deepEqual((await store.getExpenses(2030)).food.entries, [{ ...old, items: [] }]);
+  assert.deepEqual((await store.getExpenses(2030)).food.entries, [{ ...old, items: [], payerId: null }]);
   await store.addFood(2030, { month: 1, amount: 1 });
   const saved = await storage.read('years/2030/food');
-  assert.deepEqual([saved.schemaVersion, saved.entries[0]], [2, { ...old, items: [] }]);
+  assert.deepEqual([saved.schemaVersion, saved.entries[0]], [3, { ...old, items: [], payerId: null }]);
 });
 
 test('receipts read from email are added once, and complete purchases typed before', async () => {

@@ -1,8 +1,11 @@
 // Properties (called houses in the code), their contracts, what they cost, and the bills they give. No DOM and no server code.
 import { METERS, MONTHS } from './budget.js';
 
-/** Services with a contract. "energy" is electricity and gas from the same company, in one bill. */
-export const CONTRACT_KINDS = ['energy', 'electricity', 'gas', 'water', 'telecom', 'mobile'];
+/** Services of a house. "energy" is electricity and gas from the same company, in one bill. */
+export const HOUSE_CONTRACTS = ['energy', 'electricity', 'gas', 'water', 'telecom'];
+/** Services of a person, that stay the same in another house. They can be related to the contract of a house with the same company. */
+export const MEMBER_CONTRACTS = ['mobile', 'phoneinsurance'];
+export const CONTRACT_KINDS = [...HOUSE_CONTRACTS, ...MEMBER_CONTRACTS];
 /** Every kind of bill. The rent and the condominium have no contract: they follow from the house and its amounts. */
 export const BILL_KINDS = [...CONTRACT_KINDS, 'rent', 'condominium'];
 
@@ -70,8 +73,27 @@ export function kindsClash(a, b) {
   return covers(a).some((service) => covers(b).includes(service));
 }
 
-/** Bills belong to a house and a kind, not to a company, so that a year can be compared after changing company. */
-export const slotKey = (kind, houseId) => `${kind}-${houseId}`;
+/**
+ * What the bills of a contract belong to: a house or, for a phone, a member. Another phone of the same member has a "lineId",
+ * which stays the same when the company changes. Before, a phone belonged to a house, and those stay there until they end.
+ */
+export const placeOf = ({ houseId, lineId, memberId }) => houseId ?? lineId ?? memberId;
+/**
+ * The phones a member has on a day: [{ contract, insurance }]. An insurance is of the phone with the same name. With only one
+ * phone, the name does not matter.
+ */
+export function phonesOf(contracts, memberId, day) {
+  const current = (kind) => contracts.filter((item) => item.memberId === memberId && item.kind === kind && item.from <= day && (!item.to || item.to >= day));
+  const [phones, insurances] = [current('mobile'), current('phoneinsurance')];
+  return phones.map((contract) => ({
+    contract,
+    insurance: insurances.find(({ phone }) => phone.toLowerCase() === contract.phone.toLowerCase()) ?? (phones.length === 1 ? insurances[0] : null) ?? null,
+  }));
+}
+export const isSameCompany = (a, b) => a.provider.trim().toLowerCase() === b.provider.trim().toLowerCase();
+
+/** Bills belong to a house (or a member) and a kind, not to a company, so that a year can be compared after changing company. */
+export const slotKey = (kind, placeId) => `${kind}-${placeId}`;
 
 /** Which months of a year are between two dates. An empty date has no limit. */
 export const monthsBetween = (year, { from, to }) => MONTHS.map((_, month) => {
@@ -110,11 +132,11 @@ const hasData = (data, key) => Boolean(data.bills[key]?.months.some((month) => m
 
 /**
  * The bills to show for a year: those with a contract in it, or with amounts in the data of the years given.
- * { key, kind, house, providers, active, expected }, where "active" says which months have a contract, and "expected"
+ * { key, kind, placeId, house, member, providers, active, expected }, with the house or the member (and the name of the phone) it belongs to, where "active" says which months have a contract, and "expected"
  * the rent or condominium defined for each month.
  */
-export function billSlots(year, { houses, contracts, amounts = [] }, ...years) {
-  return houses.flatMap((house) => BILL_KINDS.flatMap((kind) => {
+export function billSlots(year, { houses, contracts, amounts = [], members = [] }, ...years) {
+  const ofHouses = houses.flatMap((house) => BILL_KINDS.flatMap((kind) => {
     const key = slotKey(kind, house.id);
     const own = contracts.filter((contract) => contract.houseId === house.id && contract.kind === kind).toSorted((a, b) => a.from.localeCompare(b.from));
     const defined = amountPeriods(amounts, house.id, kind);
@@ -129,11 +151,25 @@ export function billSlots(year, { houses, contracts, amounts = [] }, ...years) {
     if (!valid.length && !years.some((data) => hasData(data, key))) return [];
     const active = MONTHS.map((_, month) => inUse[month] && valid.some((period) => monthsBetween(year, period)[month]));
     return [{
-      key, kind, house, active,
+      key, kind, placeId: house.id, house, member: null, active,
       expected: expectedAmounts(year, defined).map((amount, month) => (active[month] ? amount : null)),
       providers: !CONTRACT_KINDS.includes(kind) ? [] : [...new Set((valid.length ? valid : own.slice(-1)).map((contract) => contract.provider))],
     }];
   }));
+  const linesOf = (member, kind) => Object.entries(Object.groupBy(contracts.filter((contract) => contract.memberId === member.id && contract.kind === kind), placeOf));
+  const ofMembers = members.flatMap((member) => MEMBER_CONTRACTS.flatMap((kind) => linesOf(member, kind).flatMap(([placeId, line]) => {
+    const key = slotKey(kind, placeId);
+    const own = line.toSorted((a, b) => a.from.localeCompare(b.from));
+    const valid = own.filter((contract) => monthsBetween(year, contract).includes(true));
+    if (!valid.length && !years.some((data) => hasData(data, key))) return [];
+    return [{
+      key, kind, placeId, house: null, member, phone: own.at(-1).phone,
+      active: MONTHS.map((_, month) => valid.some((contract) => monthsBetween(year, contract)[month])),
+      expected: MONTHS.map(() => null),
+      providers: [...new Set((valid.length ? valid : own.slice(-1)).map((contract) => contract.provider))],
+    }];
+  })));
+  return [...ofHouses, ...ofMembers];
 }
 
 /** The rent received from each house in a year, as lines of revenue: { id, house, values }. It stops when the house is sold. */
@@ -182,7 +218,7 @@ export function oldTariffs(year, { houses, contracts, tariffs }, today) {
 /** The months of a year in which each house, rented or owned, has no contract for a service. Its bills are not checked then. */
 export const servicesWithout = (year, { houses, contracts }) => houses.filter(isHome).flatMap((house) => {
   const lived = monthsBetween(year, house);
-  return CONTRACT_KINDS.filter((kind) => kind !== 'energy').map((service) => {
+  return HOUSE_CONTRACTS.filter((kind) => kind !== 'energy').map((service) => {
     const own = contracts.filter((contract) => contract.houseId === house.id && covers(contract.kind).includes(service)).map((contract) => monthsBetween(year, contract));
     return { house, service, months: MONTHS.map((_, month) => month).filter((month) => lived[month] && !own.some((active) => active[month])) };
   }).filter(({ months }) => months.length > 0);

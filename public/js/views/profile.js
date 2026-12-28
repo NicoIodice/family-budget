@@ -7,12 +7,13 @@ import {
 } from '../car.js';
 import { h } from '../dom.js';
 import {
-  ADDRESS_TEXTS, AMOUNT_KINDS, BUILDING_TYPES, CONTRACT_KINDS, OLDEST_MATRIX_YEAR, OWNERSHIPS, PROPERTY_TYPES, TAX_TEXTS, TAX_VALUES, amountKindsOf, amountPeriods, houseStatus, isHome, isInPortugal, placeOptions, servicesWithout,
+  ADDRESS_TEXTS, AMOUNT_KINDS, BUILDING_TYPES, OLDEST_MATRIX_YEAR, OWNERSHIPS, PROPERTY_TYPES, TAX_TEXTS, TAX_VALUES, amountKindsOf, amountPeriods, houseStatus, isHome, isInPortugal, placeOptions,
 } from '../household.js';
 import { formatMoney, formatNumber, formatPlain, formatShortDate, t } from '../i18n.js';
 import { GENDERS, GENDER_SYMBOLS, TAX_ROLES, formatNif, savedNif } from '../members.js';
 import { comboInput, dateInput } from '../popups.js';
 import { houseIcon, vehicleIcon } from '../icons.js';
+import { contractsOf, goTo, memberCharges, payersOf, period, phoneBadges, unassignedNote, vehiclePayers } from './charges.js';
 import { endText, powertrainName, powertrainText } from './car.js';
 import { button as textButton, field, itemForm, markSent, options, section, star } from './forms.js';
 
@@ -39,18 +40,8 @@ const memberBadges = ({ gender, taxRole }) => [
 /** Those in use come first. */
 const inUseFirst = (cars) => cars.toSorted((a, b) => Boolean(a.endedOn) - Boolean(b.endedOn));
 
-/** Shows the card of a vehicle or of a property, and marks it for a moment. */
-function goTo(id) {
-  const card = document.getElementById(id);
-  card.scrollIntoView?.({ block: 'center' });
-  card.focus({ preventScroll: true });
-  card.classList.remove('found-here');
-  card.getBoundingClientRect(); // so that the mark starts again when the same one is chosen twice
-  card.classList.add('found-here');
-}
-
 const vehicleBadge = (car) => h('button', {
-  type: 'button', class: car.endedOn ? 'badge link-badge vehicle-badge ended' : 'badge link-badge vehicle-badge', 'aria-label': t('seeVehicle', { name: car.name }), 'data-tip': endText(car), onclick: () => goTo(`vehicle-${car.id}`),
+  type: 'button', class: car.endedOn ? 'badge link-badge vehicle-badge ended' : 'badge link-badge vehicle-badge', 'aria-label': t('seeVehicle', { name: car.name }), 'data-tip': endText(car), onclick: () => goTo(document.getElementById(`vehicle-${car.id}`)),
 }, vehicleIcon(car.kind, 18), car.name);
 
 const isGone = (house, now) => Boolean(house.to) && house.to < `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
@@ -61,18 +52,19 @@ function houseBadge(house, member, now) {
   const about = [t(`houseStatuses.${houseStatus(house)}`), house.owners.includes(member.id) && t('ownsIt'), house.residents.includes(member.id) && t(isHome(house) ? 'livesThere' : 'usesIt'),
     house.to && t(house.ownership === 'rented' ? 'until' : 'soldSince', { date: formatShortDate(house.to) })].filter(Boolean).join(' · ');
   return h('button', {
-    type: 'button', class: `badge link-badge house-badge ${houseClass(house, now)}`, 'aria-label': `${t('seeHouse', { name: house.name })}: ${about}`, 'data-tip': about, onclick: () => goTo(`house-${house.id}`),
+    type: 'button', class: `badge link-badge house-badge ${houseClass(house, now)}`, 'aria-label': `${t('seeHouse', { name: house.name })}: ${about}`, 'data-tip': about, onclick: () => goTo(document.getElementById(`house-${house.id}`)),
   }, houseIcon(houseStatus(house), 18), house.name);
 }
 
-function memberRow(member, badges, change, edit) {
-  const row = h('li', { 'data-member': member.id });
+function memberRow(member, badges, change, edit, charges) {
+  const row = h('li', { class: 'member', 'data-member': member.id });
   const button = (key, onclick, className) => h('button', { type: 'button', class: className, onclick }, t(key));
 
   const view = () => row.replaceChildren(
     h('div', { class: 'grow' }, member.name, member.nif && h('div', { class: 'muted' }, `${t('nif')}: ${formatNif(member.nif)}`), badges.length > 0 && h('div', { class: 'link-badges' }, badges)),
     ...memberBadges(member).filter(Boolean),
-    h('span', { class: 'actions' }, button('edit', () => edit(member, row)), button('remove', askRemove, 'danger')));
+    h('span', { class: 'actions' }, button('edit', () => edit(member, row)), button('remove', askRemove, 'danger')),
+    charges);
 
   const askRemove = () => {
     const cancel = button('cancel', view);
@@ -87,13 +79,15 @@ function memberRow(member, badges, change, edit) {
   return row;
 }
 
-function membersCard({ state, change, now }) {
+function membersCard(context, catalog) {
+  const { state, change, now } = context;
   const { members } = state.config;
   const { cars, houses } = state.household;
   const badgesOf = (member) => [
     ...inUseFirst(cars.filter(({ ownerId }) => ownerId === member.id)).map(vehicleBadge),
     ...houses.filter(({ owners, residents }) => owners.includes(member.id) || residents.includes(member.id))
       .toSorted((a, b) => isGone(a, now) - isGone(b, now)).map((house) => houseBadge(house, member, now)),
+    ...phoneBadges(member, context),
   ];
   const { form, show } = itemForm({
     id: 'member',
@@ -110,54 +104,15 @@ function membersCard({ state, change, now }) {
     h('h2', {}, t('members')),
     h('p', { class: 'muted' }, t('membersHint')),
     members.length
-      ? h('ul', { class: 'rows' }, members.map((member) => memberRow(member, badgesOf(member), change, show)))
+      ? h('ul', { class: 'rows' }, members.map((member) => memberRow(member, badgesOf(member), change, show, memberCharges(member, context, catalog))))
       : h('p', {}, t('noMembers')),
-    form);
-}
-
-/** "since 01/01/2030", "until ...", or both. */
-const period = ({ from, to }) => [from && t('since', { date: formatShortDate(from) }), to && t('until', { date: formatShortDate(to) })].filter(Boolean).join(' ');
-
-function contractsOf(house, { state, change, now }, catalog) {
-  const without = servicesWithout(now.getFullYear(), { houses: [house], contracts: state.household.contracts }).filter(({ months }) => months.includes(now.getMonth()));
-  const contracts = state.household.contracts.filter((contract) => contract.houseId === house.id)
-    .toSorted((a, b) => CONTRACT_KINDS.indexOf(a.kind) - CONTRACT_KINDS.indexOf(b.kind) || a.from.localeCompare(b.from));
-  const { form, show } = itemForm({
-    id: `contract-${house.id}`,
-    addLabel: 'addContract',
-    collapsed: true,
-    build: (contract) => {
-      const kind = h('select', { name: 'kind', onchange: () => { provider.querySelector('input').value = ''; } },
-        options(CONTRACT_KINDS, contract?.kind, (item) => t(`billKinds.${item}`)));
-      const provider = comboInput({ name: 'provider', required: true, maxlength: 100, value: contract?.provider, placeholder: t('typeToSearch') },
-        () => catalog.providers.filter((item) => item.kinds.includes(kind.value)).map(({ name, place }) => ({ value: name, detail: place })));
-      return [
-        field(t('service'), kind, 'wide'), field(t('provider'), provider, 'wide'),
-        field(t('startDate'), dateInput({ type: 'date', name: 'from', required: true, value: contract?.from })),
-        field(t('endDate'), dateInput({ type: 'date', name: 'to', value: contract?.to })),
-        h('p', { class: 'muted form-hint' }, t('contractHint')),
-      ];
-    },
-    save: (contract, { elements }) => change(() => {
-      const input = { houseId: house.id, kind: elements.kind.value, provider: elements.provider.value, from: elements.from.value || null, to: elements.to.value || null };
-      markSent(form);
-      return contract ? api.updateInHousehold('contracts', contract.id, input) : api.addToHousehold('contracts', input);
-    }),
-    remove: (contract) => change(() => api.removeFromHousehold('contracts', contract.id)),
-  });
-  return [
-    contracts.length > 0
-      ? h('ul', { class: 'rows' }, contracts.map((contract) => h('li', { 'data-contract': contract.id },
-        h('span', { class: 'grow' }, h('span', { class: 'muted' }, `${t(`billKinds.${contract.kind}`)}: `), contract.provider, h('span', { class: 'muted' }, ` ${period(contract)}`)),
-        h('button', { type: 'button', onclick: ({ target }) => show(contract, target.closest('li')) }, t('edit')))))
-      : h('p', { class: 'muted' }, t('noContracts')),
-    without.length > 0 && h('p', { class: 'muted without-contract' }, t('withoutContract', { services: without.map(({ service }) => t(`billKinds.${service}`)).join(', ') })),
     form,
-  ];
+    members.length > 0 && unassignedNote(context));
 }
 
 /** One kind of amount of a property: every value it had, with the current one first, and a form for the next one. */
-function amountsOf(house, kind, { state, change }) {
+function amountsOf(house, kind, context) {
+  const { state, change } = context;
   const periods = amountPeriods(state.household.amounts, house.id, kind).reverse();
   const { form, show } = itemForm({
     id: `${kind}-${house.id}`,
@@ -183,7 +138,8 @@ function amountsOf(house, kind, { state, change }) {
         h('span', { class: 'grow' }, t('perMonth', { amount: formatMoney(item.amount) }), h('span', { class: 'muted' }, ` ${period({ from: item.from, to: [item.to, house.to].filter(Boolean).sort()[0] })}`)),
         h('button', { type: 'button', onclick: ({ target }) => show(item.item, target.closest('li')) }, t('edit')))))
       : h('p', { class: 'muted' }, t('noAmounts')),
-    form);
+    form,
+    kind !== 'rentIncome' && payersOf({ kind, placeId: house.id }, context));
 }
 
 /** The amounts a property has now, and those it had before. */
@@ -351,7 +307,7 @@ function housesCard(context, catalog, districts) {
         taxFacts(house.taxRecord)),
       amountKindsShown(house, context).map((kind) => amountsOf(house, kind, context)),
       h('h4', {}, t('contracts')),
-      contractsOf(house, context, catalog))),
+      contractsOf({ houseId: house.id }, context, catalog))),
     members.length ? form : needs('errors.needMember'));
 }
 
@@ -502,7 +458,7 @@ function readCar(form) {
 }
 
 /** A vehicle: what it is, whether it is still used, and what is known about it. */
-function vehicleCard(car, members, edit) {
+function vehicleCard(car, members, edit, context) {
   const { registration } = car;
   const engine = [registration?.engineSize && `${formatPlain(registration.engineSize)} cm³`, registration?.power && `${formatPlain(registration.power)} kW`].filter(Boolean).join(' · ');
   const facts = [
@@ -530,7 +486,8 @@ function vehicleCard(car, members, edit) {
       h('span', { class: car.endedOn ? 'status neutral' : 'status good' }, endText(car) ?? t('vehicleActive')),
       h('button', { type: 'button', onclick: ({ target }) => edit(car, target.closest('li')) }, t('edit'))),
     factList(facts),
-    others.length > 0 && h('details', { class: 'all-data' }, h('summary', {}, t('seeAllData')), factList(others)));
+    others.length > 0 && h('details', { class: 'all-data' }, h('summary', {}, t('seeAllData')), factList(others)),
+    vehiclePayers(car, context));
 }
 
 function carsCard(context, catalog) {
@@ -555,18 +512,19 @@ function carsCard(context, catalog) {
   return h('section', { class: 'card', id: 'cars' },
     h('h2', {}, t('cars')),
     h('p', { class: 'muted' }, t('carsHint')),
-    cars.length > 0 && h('ul', { class: 'vehicles' }, inUseFirst(cars).map((car) => vehicleCard(car, members, show))),
+    cars.length > 0 && h('ul', { class: 'vehicles' }, inUseFirst(cars).map((car) => vehicleCard(car, members, show, context))),
     members.length > 0 && !cars.length && h('label', { class: 'no-car' }, h('input', {
       type: 'checkbox', id: 'no-car', checked: state.config.preferences.noCar, onchange: ({ target }) => change(() => api.savePreferences({ noCar: target.checked })),
     }), t('noCarHint')),
     members.length ? form : needs('errors.needMember'));
 }
 
-export async function profileView(context) {
-  const [catalog, districts] = await Promise.all([api.catalog(), api.places()]);
+export async function profileView(shared) {
+  const [catalog, districts, contributions] = await Promise.all([api.catalog(), api.places(), api.contributions()]);
+  const context = { ...shared, contributions };
   return h('div', { class: 'narrow' },
     h('h1', {}, t('tabs.profile')),
-    membersCard(context),
+    membersCard(context, catalog),
     carsCard(context, catalog),
     housesCard(context, catalog, districts));
 }

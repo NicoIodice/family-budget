@@ -7,6 +7,8 @@ export const GENDER_SYMBOLS = { female: '♀', male: '♂', other: '⚧' };
 export const TAX_ROLES = ['taxpayerA', 'taxpayerB', 'dependent', 'sharedDependent', 'civilGodchild', 'ascendant', 'none'];
 /** Only one member can be each of these. */
 export const UNIQUE_TAX_ROLES = ['taxpayerA', 'taxpayerB'];
+/** Who paid a purchase, unless another member is chosen: taxpayer A or, without one, the first member. */
+export const usualPayer = (members) => (members.find(({ taxRole }) => taxRole === 'taxpayerA') ?? members[0])?.id ?? null;
 
 /** The Portuguese tax number (NIF) as it is saved, only with digits. Null when it is empty. */
 export const savedNif = (text) => (text ?? '').replace(/\s/g, '') || null;

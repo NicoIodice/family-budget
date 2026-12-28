@@ -1,10 +1,12 @@
-import { METERS, UNITS } from '../public/js/budget.js';
+import { randomUUID } from 'node:crypto';
+import { METERS, UNITS, sum } from '../public/js/budget.js';
 import {
   CATEGORIES, CO2_METHODS, COST_TYPES, END_REASONS, FUELS, PARTS, REGISTRATION_NUMBERS, VEHICLE_KINDS, canHaveNoFuel, carProblem, electrificationsOf, emptyRegistration, fuelsInYear,
   fuelsOf, hasRegistration, registrationProblem, savedChassis, savedPlate, vehicleYear,
 } from '../public/js/car.js';
+import { CHARGE_KINDS } from '../public/js/charges.js';
 import {
-  ADDRESS_TEXTS, AMOUNT_KINDS, BUILDING_TYPES, CONTRACT_KINDS, OLDEST_MATRIX_YEAR, OWNERSHIPS, PROPERTY_TYPES, TAX_TEXTS, TAX_VALUES, emptyTaxRecord, isHome, isPostalCode, kindsClash, savedPostalCode,
+  ADDRESS_TEXTS, AMOUNT_KINDS, BUILDING_TYPES, HOUSE_CONTRACTS, MEMBER_CONTRACTS, OLDEST_MATRIX_YEAR, OWNERSHIPS, PROPERTY_TYPES, TAX_TEXTS, TAX_VALUES, emptyTaxRecord, isHome, isPostalCode, isSameCompany, kindsClash, placeOf, savedPostalCode,
 } from '../public/js/household.js';
 import { GENDERS, TAX_ROLES, UNIQUE_TAX_ROLES, isNif, savedNif } from '../public/js/members.js';
 import { PERCENT_FIELDS, SUPPLIES } from '../public/js/tariffs.js';
@@ -233,26 +235,82 @@ export function validateHouseAmount(input, houses, others) {
   return { houseId, kind, amount, ...period };
 }
 
-function validatePeriod(input) {
+export function validatePeriod(input) {
   const [from, to] = [validateDate(input.from), validateDate(input.to)];
   if (from && to && to < from) throw new ValidationError('invalidPeriod');
   return { from, to };
 }
 
-/** The company that provides a service to a house. Two contracts of the same service cannot be valid on the same day. */
-export function validateContract(input, houses, others) {
+/**
+ * The company that provides a service to a house or to a member, and in whose name it is. Two contracts of the same service
+ * cannot be valid on the same day. "saved" is the contract being changed: a mobile phone of a house, from before phones
+ * belonged to members, can stay there.
+ * A member can have several phones, each with a name: a contract with the same name is of the same phone.
+ */
+export function validateContract(input, { members, houses }, others, saved = null) {
   if (!isObject(input)) throw new ValidationError('invalidRequest');
-  if (!houses.length) throw new ValidationError('needHouse', 409);
-  if (!houses.some((house) => house.id === input.houseId)) throw new ValidationError('houseNotFound', 404);
-  if (!CONTRACT_KINDS.includes(input.kind)) throw new ValidationError('invalidContract');
+  const { kind } = input;
+  const stays = saved?.houseId && saved.kind === kind;
+  const ofMember = MEMBER_CONTRACTS.includes(kind) && !stays;
+  if (!ofMember && !stays && !HOUSE_CONTRACTS.includes(kind)) throw new ValidationError('invalidContract');
+  const isMember = (id) => members.some((member) => member.id === id);
+  if (ofMember) {
+    if (!members.length) throw new ValidationError('needMember', 409);
+    if (!isMember(input.memberId)) throw new ValidationError('memberNotFound', 404);
+  } else {
+    if (!houses.length) throw new ValidationError('needHouse', 409);
+    if (!houses.some((house) => house.id === input.houseId)) throw new ValidationError('houseNotFound', 404);
+  }
+  const phone = ofMember ? validateText(input.phone, 40, 'invalidText') : '';
+  const place = { houseId: ofMember ? null : input.houseId, memberId: ofMember ? input.memberId : null, lineId: null, phone };
+  if (ofMember) {
+    const siblings = others.filter((other) => other.memberId === place.memberId && other.kind === kind);
+    const named = siblings.find((other) => other.phone.toLowerCase() === phone.toLowerCase());
+    if (saved?.memberId === place.memberId && saved.kind === kind) {
+      place.lineId = saved.lineId;
+      if (named && named.lineId !== saved.lineId) throw new ValidationError('duplicatePhone', 409);
+    } else if (siblings.length) place.lineId = named ? named.lineId : randomUUID();
+  }
   const provider = validateText(input.provider, 100, 'invalidContract', { required: true });
+  if (!isMember(input.holderId)) throw new ValidationError('holderMissing');
   const period = validatePeriod(input);
   if (!period.from) throw new ValidationError('invalidDate');
   const overlaps = (other) => (other.to === null || other.to >= period.from) && (period.to === null || other.from <= period.to);
-  if (others.some((other) => other.houseId === input.houseId && kindsClash(other.kind, input.kind) && overlaps(other))) {
-    throw new ValidationError('duplicateContract', 409);
+  if (others.some((other) => placeOf(other) === placeOf(place) && kindsClash(other.kind, kind) && overlaps(other))) {
+    throw new ValidationError(ofMember ? 'duplicatePhone' : 'duplicateContract', 409);
   }
-  return { houseId: input.houseId, kind: input.kind, provider, ...period };
+  const linkedTo = (ofMember && input.linkedTo) || null;
+  if (linkedTo) {
+    const linked = others.find((other) => other.id === linkedTo);
+    if (linked?.kind !== 'telecom' || !isSameCompany(linked, { provider })) throw new ValidationError('invalidLink');
+  }
+  return { ...place, kind, provider, holderId: input.holderId, linkedTo, ...period };
+}
+
+/** How something is divided by the members, in percentages that add up to 100. */
+export function validateShares(input, members) {
+  if (!Array.isArray(input) || !input.length) throw new ValidationError('invalidShares');
+  const shares = input.map((share) => ({ memberId: share?.memberId, percent: share?.percent }));
+  if (shares.some(({ memberId }) => !members.some((member) => member.id === memberId))) throw new ValidationError('memberNotFound', 404);
+  const isValid = ({ percent }) => Number.isFinite(percent) && percent > 0 && percent <= 100 && sum([percent]) === percent;
+  if (!shares.every(isValid) || sum(shares.map(({ percent }) => percent)) !== 100 || new Set(shares.map(({ memberId }) => memberId)).size !== shares.length) {
+    throw new ValidationError('invalidShares');
+  }
+  return shares;
+}
+
+/** Who pays a bill or a vehicle from a day on. The one before ends on the day before. */
+export function validateCharge(input, { members, houses, cars, contracts }, others) {
+  if (!isObject(input) || !CHARGE_KINDS.includes(input.kind)) throw new ValidationError('invalidRequest');
+  const { kind, placeId } = input;
+  const phones = contracts.filter((contract) => contract.memberId && contract.kind === kind).map((contract) => ({ id: placeOf(contract) }));
+  const places = { vehicle: cars, mobile: [...members, ...houses, ...phones], phoneinsurance: [...members, ...phones] }[kind] ?? houses;
+  if (!places.some((place) => place.id === placeId)) throw new ValidationError('entryNotFound', 404);
+  const shares = validateShares(input.shares, members);
+  const from = validateDate(input.from);
+  if (!from) throw new ValidationError('invalidDate');
+  if (others.some((other) => other.kind === kind && other.placeId === placeId && other.from === from)) throw new ValidationError('duplicateCharge', 409);
+  return { kind, placeId, from, shares };
 }
 
 /** What the registration certificate says. Only vehicles that go on the road have one, and everything in it is optional. */

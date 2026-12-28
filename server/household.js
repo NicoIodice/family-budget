@@ -1,19 +1,23 @@
-// Who lives where, and what belongs to whom: members, properties, the contracts and amounts of each one, and vehicles.
-// A property or a vehicle needs a member, and a contract or an amount needs a property.
+// Who lives where, what belongs to whom and who pays for it: members, properties, contracts, amounts, vehicles and charges.
+// A property or a vehicle needs a member, an amount needs a property, and a contract needs a property or a member.
 import { createCatalog } from './catalog.js';
 import { fuelsInYear } from '../public/js/car.js';
-import { itemList } from './documents.js';
-import { isHome } from '../public/js/household.js';
-import { ValidationError, validateCar, validateContract, validateHouse, validateHouseAmount, validateMember } from './schema.js';
+import { find, itemList } from './documents.js';
+import { chargeOn, isSameCharge, sameShares } from '../public/js/charges.js';
+import { isHome, isSameCompany, placeOf } from '../public/js/household.js';
+import { ValidationError, validateCar, validateCharge, validateContract, validateHouse, validateHouseAmount, validateMember, validatePeriod, validateShares } from './schema.js';
 
 /** Where each list is kept. In the code a property is a "house" and a vehicle is a "car". */
-const DOCUMENTS = { members: 'members', houses: 'properties', contracts: 'contracts', amounts: 'amounts', cars: 'vehicles' };
+const DOCUMENTS = { members: 'members', houses: 'properties', contracts: 'contracts', amounts: 'amounts', cars: 'vehicles', charges: 'charges' };
 export const MEMBERS_VERSION = 3; // version 2 added the gender and the place in the tax return, and version 3 the tax number
 export const PROPERTIES_VERSION = 3; // version 2 added the owners, the main home, the address and the tax record, and version 3 the codes of the places
 export const VEHICLES_VERSION = 2; // version 2 added the registration certificate and when the vehicle left the family
-const VERSIONS = { members: MEMBERS_VERSION, houses: PROPERTIES_VERSION, cars: VEHICLES_VERSION };
+export const CONTRACTS_VERSION = 2; // version 2 added in whose name it is, the contracts of members with the name of the phone, and the relation between contracts
+const VERSIONS = { members: MEMBERS_VERSION, houses: PROPERTIES_VERSION, contracts: CONTRACTS_VERSION, cars: VEHICLES_VERSION };
 
 /** usage tells what already depends on a house or a vehicle: { carEntries(id), houseHasData(id), contractHasData(contract) }.
+ * paidFood(memberId) says whether a member paid any food.
+ * pendingBills(contract) gives the bills that have to be paid before a contract ends.
  * forgetMember(memberId) gives the budget lines of a removed member back to the family.
  * hasTariffs(houseId) and moveTariffs(from, to) keep the tariffs, which belong to a house. */
 export function createHousehold(storage, exclusive, usage) {
@@ -25,11 +29,76 @@ export function createHousehold(storage, exclusive, usage) {
     if (!(await lists[list].all()).some((item) => item.id === id)) throw new ValidationError(code, 404);
   };
 
+  /** A contract only ends when every bill until then is paid. */
+  async function checkPaid(contract) {
+    if ((await usage.pendingBills(contract)).unpaid.length > 0) throw new ValidationError('unpaidBills', 409);
+  }
+
+  /** Contracts related to one that was removed, or that changed company, are no longer related to it. */
+  async function unlink(id) {
+    const contracts = await lists.contracts.all();
+    const target = contracts.find((contract) => contract.id === id);
+    for (const contract of contracts.filter(({ linkedTo }) => linkedTo === id)) {
+      if (target?.kind !== 'telecom' || !isSameCompany(target, contract)) await lists.contracts.update(contract.id, { linkedTo: null });
+    }
+  }
+
+  /** The contracts of a phone all have its name. */
+  async function renamePhone({ id, kind, phone, ...contract }) {
+    const others = (await lists.contracts.all()).filter((other) => other.memberId && other.id !== id && other.kind === kind && placeOf(other) === placeOf(contract) && other.phone !== phone);
+    for (const other of others) await lists.contracts.update(other.id, { phone });
+  }
+
+  /** The insurance of a phone has the name of the phone, so it follows a new one. */
+  async function renameInsurance(before, { kind, memberId, phone }) {
+    if (before.kind !== 'mobile' || kind !== 'mobile' || before.memberId !== memberId || before.phone === phone) return;
+    const insurances = (await lists.contracts.all()).filter((item) => item.kind === 'phoneinsurance' && item.memberId === memberId);
+    if (insurances.some((item) => item.phone.toLowerCase() === phone.toLowerCase())) return; // another one has that name
+    for (const item of insurances.filter((insurance) => insurance.phone.toLowerCase() === before.phone.toLowerCase())) await lists.contracts.update(item.id, { phone });
+  }
+
+  /** What has nothing to pay any more needs no one in charge. */
+  async function dropCharges(isGone) {
+    for (const charge of (await lists.charges.all()).filter(isGone)) await lists.charges.remove(charge.id);
+  }
+
+  /** Who pays from the day a contract starts, unless it stays the same. */
+  async function saveShares({ kind, from, ...contract }, shares) {
+    const target = { kind, placeId: placeOf(contract) };
+    const charges = await lists.charges.all();
+    const current = chargeOn(charges, target, from);
+    if (current && sameShares(current.shares, shares)) return;
+    if (current?.from === from) await lists.charges.update(current.id, { shares });
+    else await lists.charges.add({ ...target, from, shares });
+  }
+
+  /** Checks everything before anything is saved. Without shares, who pays stays as it was. */
+  async function addContract({ shares, ...input }, check = checks.contracts) {
+    const values = await check(input);
+    const checkedShares = shares === undefined ? null : validateShares(shares, await lists.members.all());
+    return async () => {
+      const contract = await lists.contracts.add(values);
+      if (checkedShares) await saveShares(contract, checkedShares);
+      await learn.contracts(values);
+      return contract;
+    };
+  }
+
   /** Checks a new item, or the new values of the item with this id. */
   const checks = {
     houses: async (input, id) => validateHouse(input, await lists.members.all(), await without('houses', id)),
-    contracts: async (input, id) => validateContract(input, await lists.houses.all(), await without('contracts', id)),
+    async contracts(input, id) {
+      const [members, houses, contracts] = await Promise.all([lists.members.all(), lists.houses.all(), lists.contracts.all()]);
+      const saved = contracts.find((contract) => contract.id === id);
+      const contract = validateContract(input, { members, houses }, contracts.filter((other) => other !== saved), saved);
+      if (saved && contract.to && contract.to !== saved.to) await checkPaid({ ...saved, to: contract.to });
+      return contract;
+    },
     amounts: async (input, id) => validateHouseAmount(input, await lists.houses.all(), await without('amounts', id)),
+    charges: async (input, id) => {
+      const [members, houses, cars, contracts] = await Promise.all(['members', 'houses', 'cars', 'contracts'].map((list) => lists[list].all()));
+      return validateCharge(input, { members, houses, cars, contracts }, await without('charges', id));
+    },
     cars: async (input, id) => {
       const car = validateCar(input, await lists.members.all(), await without('cars', id));
       const entries = await usage.carEntries(id);
@@ -48,6 +117,11 @@ export function createHousehold(storage, exclusive, usage) {
     return checks[list];
   };
 
+  async function getHousehold() {
+    const [houses, contracts, amounts, cars, charges] = await Promise.all(['houses', 'contracts', 'amounts', 'cars', 'charges'].map((list) => lists[list].all()));
+    return { houses, contracts, amounts, cars, charges };
+  }
+
   /** Refuses to remove what something else needs. */
   const inUse = {
     async houses(id) {
@@ -58,10 +132,11 @@ export function createHousehold(storage, exclusive, usage) {
     async contracts(id) {
       const contracts = await lists.contracts.all();
       const contract = contracts.find((item) => item.id === id);
-      const others = contracts.some((item) => item.id !== id && item.houseId === contract?.houseId && item.kind === contract.kind);
+      const others = contracts.some((item) => item.id !== id && item.kind === contract?.kind && placeOf(item) === placeOf(contract));
       if (contract && !others && await usage.contractHasData(contract)) throw new ValidationError('contractInUse', 409);
     },
     async amounts() {}, // the one before it is valid again
+    async charges() {}, // here too
     async cars(id) {
       if ((await usage.carEntries(id)).length > 0) throw new ValidationError('carInUse', 409);
     },
@@ -71,12 +146,10 @@ export function createHousehold(storage, exclusive, usage) {
     getCatalog: catalog.getCatalog,
     getMembers: () => lists.members.all(),
 
-    async getHousehold() {
-      const [houses, contracts, amounts, cars] = await Promise.all(['houses', 'contracts', 'amounts', 'cars'].map((list) => lists[list].all()));
-      return { houses, contracts, amounts, cars };
-    },
+    getHousehold,
 
     addHouseholdItem: (list, input) => exclusive(async () => {
+      if (list === 'contracts') return (await addContract(input ?? {}))();
       const values = await checked(list)(input);
       const item = await lists[list].add(values);
       await learn[list]?.(values);
@@ -89,17 +162,50 @@ export function createHousehold(storage, exclusive, usage) {
       const check = checked(list);
       await exists(list, id, 'entryNotFound');
       const values = await check(input, id);
+      const before = list === 'contracts' && find(await lists.contracts.all(), id);
       const item = await lists[list].update(id, values);
+      if (list === 'contracts') {
+        await unlink(id);
+        await renamePhone(item);
+        await renameInsurance(before, item);
+      }
       await learn[list]?.(values);
       return item;
+    }),
+
+    /** The bills to pay, or without an amount, until a contract ends. */
+    getPendingBills: async (id) => usage.pendingBills({ ...find(await lists.contracts.all(), id), to: null }),
+
+    /** Ends a contract whose bills are paid and, with "next", starts one of the same service: { provider, holderId, from, to, shares }. */
+    endContract: (id, input) => exclusive(async () => {
+      const contracts = await lists.contracts.all();
+      const contract = find(contracts, id);
+      if (!input?.to) throw new ValidationError('endDateMissing');
+      const { to } = validatePeriod({ from: contract.from, to: input.to });
+      if (contract.to && to > contract.to) throw new ValidationError('invalidEnd');
+      await checkPaid({ ...contract, to });
+      const { kind, houseId, memberId, phone } = contract;
+      const others = contracts.map((other) => (other.id === id ? { ...other, to } : other));
+      const places = { members: await lists.members.all(), houses: await lists.houses.all() };
+      const start = input.next && await addContract({ ...input.next, kind, houseId, memberId, phone }, (next) => validateContract(next, places, others, contract));
+      const ended = await lists.contracts.update(id, { to });
+      return { ended, next: start ? await start() : null };
     }),
 
     removeHouseholdItem: (list, id) => exclusive(async () => {
       checked(list);
       await exists(list, id, 'entryNotFound');
       await inUse[list](id);
+      const removed = find(await lists[list].all(), id);
       await lists[list].remove(id);
       if (list === 'houses') await usage.moveTariffs(id, null); // they wait for the next house
+      if (list === 'houses' || list === 'cars') await dropCharges(({ placeId }) => placeId === id);
+      if (list === 'contracts') {
+        await unlink(id);
+        const contracts = await lists.contracts.all();
+        await dropCharges((charge) => isSameCharge(charge, { kind: removed.kind, placeId: placeOf(removed) })
+          && !contracts.some((other) => other.kind === removed.kind && placeOf(other) === placeOf(removed)));
+      }
     }),
 
     addMember: (input) => exclusive(async () => lists.members.add(validateMember(input, await lists.members.all()))),
@@ -112,8 +218,11 @@ export function createHousehold(storage, exclusive, usage) {
     /** Removes the member; lines they owned go back to being shared. Who has a house or a vehicle stays. */
     removeMember: (id) => exclusive(async () => {
       await exists('members', id, 'memberNotFound');
-      const [houses, cars] = await Promise.all([lists.houses.all(), lists.cars.all()]);
+      const { houses, cars, contracts, charges } = await getHousehold();
       if (houses.some((house) => house.residents.includes(id) || house.owners.includes(id)) || cars.some((car) => car.ownerId === id)) throw new ValidationError('memberInUse', 409);
+      if (contracts.some((contract) => contract.holderId === id || contract.memberId === id) || charges.some(({ shares }) => shares.some(({ memberId }) => memberId === id)) || await usage.paidFood(id)) {
+        throw new ValidationError('memberHasCharges', 409);
+      }
       await lists.members.remove(id);
       await usage.forgetMember(id);
     }),

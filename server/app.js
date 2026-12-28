@@ -66,6 +66,8 @@ async function handleApi(store, today, request, response, pathname) {
   const tariff = /^(POST|PUT|DELETE) \/api\/tariffs\/([a-z]+)(?:\/([\w-]+))?$/.exec(route);
   const car = /^(POST|PUT|DELETE) \/api\/car\/([a-z]+)(?:\/([\w-]+))?$/.exec(route);
   const item = /^(POST|PUT|DELETE) \/api\/household\/([a-z]+)(?:\/([\w-]+))?$/.exec(route);
+  const end = /^POST \/api\/household\/contracts\/([\w-]+)\/end$/.exec(route);
+  const pending = /^GET \/api\/household\/contracts\/([\w-]+)\/pending$/.exec(route);
   const member = /^(PUT|DELETE) \/api\/members\/([\w-]+)$/.exec(route);
 
   if (route === 'GET /api/state') {
@@ -128,6 +130,15 @@ async function handleApi(store, today, request, response, pathname) {
   }
   if (route === 'GET /api/places') {
     return send(response, 200, DISTRICTS);
+  }
+  if (end) {
+    return send(response, 200, await store.endContract(end[1], await readBody(request)));
+  }
+  if (pending) {
+    return send(response, 200, await store.getPendingBills(pending[1]));
+  }
+  if (route === 'GET /api/contributions') {
+    return send(response, 200, await store.getContributions());
   }
   if (item) {
     const [, method, list, id] = item;

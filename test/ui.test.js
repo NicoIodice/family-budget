@@ -90,18 +90,18 @@ test('the interface works from the landing page to the settings', async (t) => {
     await until(() => texts('#members .grow').includes('<b>Eva</b>'));
     assert.equal($('#members b'), null);
 
-    const row = () => [...document.querySelectorAll('#members li')].at(-1);
+    const row = () => [...document.querySelectorAll('#members .member')].at(-1);
     row().querySelector('button').click();
     assert.deepEqual(texts('#member-form button'), ['Guardar', 'Cancelar']);
-    row().querySelector('input').value = 'Eva';
-    fire(row().querySelector('form'), 'submit');
+    $('#member-form input').value = 'Eva';
+    fire($('#member-form'), 'submit');
     await until(() => texts('#members .grow').includes('Eva'));
 
     row().querySelector('.danger').click();
     assert.match(row().textContent, /Remover Eva\?/);
     assert.equal((await store.getConfig()).members.length, 3);
     row().querySelector('.danger').click();
-    await until(() => document.querySelectorAll('#members li').length === 2);
+    await until(() => document.querySelectorAll('#members .member').length === 2);
   });
 
   await t.test('a refused change shows a message', async () => {
@@ -226,7 +226,7 @@ test('the expenses page', async (t) => {
 
   await t.test('shows every table of the current year, empty', () => {
     assert.equal($('#year').value, String(YEAR));
-    assert.deepEqual(texts('#view .card h2'), ['Imóvel', 'Resumo', 'Comida', 'Pesquisar nos talões', 'Luz e gás · Energia Exemplo', 'Água · Águas Exemplo', 'Net, TV e telefone · Rede Exemplo', 'Condomínio']);
+    assert.deepEqual(texts('#view .card h2'), ['Imóvel', 'Resumo', 'Comida', 'Pesquisar nos talões', 'Luz e gás · Energia Exemplo', 'Água · Águas Exemplo', 'TV/NET/VOZ · Rede Exemplo', 'Condomínio']);
     assert.equal(document.querySelectorAll('#food tbody tr').length, 1);
     assert.equal(foodTotal().at(-1), 'Sem dados');
   });
@@ -240,6 +240,7 @@ test('the expenses page', async (t) => {
     }
     assert.equal(foodTotal()[1], '30,00');
     assert.equal($('#food-form [name="amount"]').value, '');
+    assert.equal($('#food-form [name="payerId"]').selectedOptions[0].textContent, 'Ana');
     assert.equal($('#food-form [name="month"]').value, '0');
     assert.equal($('#food .status').className, 'status good');
 
@@ -508,6 +509,7 @@ test('full receipts and the search for an ingredient', async (t) => {
 });
 
 test('the end of a year', async (t) => {
+  let store;
   let water;
   const open = async (today, { complete = true } = {}) => {
     const { url, store } = await startApp(t, { years: [dummyYear(YEAR)], today });
@@ -550,7 +552,7 @@ test('the end of a year', async (t) => {
     await until(() => texts('.notice.setup li').join() === 'Tarifas');
     assert.equal((await store.getConfig()).preferences.noCar, true);
     assert.ok($('#no-car').checked);
-    assert.match($('.without-contract').textContent, /Telemóvel\.$/);
+    assert.equal($('.without-contract'), null); // a phone belongs to a member, so the house does not need it
     $('#no-car').click();
     await until(() => texts('.notice.setup li').length === 2);
   });
@@ -587,7 +589,7 @@ test('the end of a year', async (t) => {
   });
 
   await t.test('from 1 January the notice stays, and last year is still the one in use', async () => {
-    await open(`${YEAR + 1}-01-01`);
+    store = await open(`${YEAR + 1}-01-01`);
     assert.match($('.notice').textContent, new RegExp(`${YEAR} terminou.*Valores em falta: 1. Contas por pagar: 4`));
     await go('monthly');
     assert.equal($('#year').value, String(YEAR));
@@ -596,9 +598,14 @@ test('the end of a year', async (t) => {
   });
 
   await t.test('the missing data is listed, with links to each table', async () => {
+    // The bill of December has no contract, so it is not checked.
+    const telecom = (await store.getHousehold()).contracts.find(({ kind }) => kind === 'telecom');
+    await store.updateHouseholdItem('contracts', telecom.id, { ...telecom, to: `${YEAR}-11-30` });
+    await main.start();
     await goToClosing();
     assert.deepEqual(texts('#missing h3'), ['Meses sem valor', 'Contas por pagar', 'Serviços não verificados']);
     assert.match($('.missing-list li').textContent, /Água · Águas Exemplo mai/);
+    assert.match(texts('.missing-list li').at(-1), /TV\/NET\/VOZ dez$/);
     assert.equal(document.querySelectorAll('nav a[href="#/closing"]').length, 0);
     $('.missing-list button').click();
     await until(() => window.scrolledTo === water);
@@ -915,7 +922,7 @@ test('the profile: members, houses, contracts and cars', async (t) => {
   await t.test('without members there are no houses and no cars to add', async () => {
     assert.equal($('#house-form'), null);
     assert.equal($('#vehicle-form'), null);
-    assert.deepEqual(texts('.needs'), ['Primeiro adicione um membro da família.', 'Primeiro adicione um membro da família.']);
+    assert.deepEqual(texts('.needs'), Array(2).fill('Primeiro adicione um membro da família.'));
     for (const name of ['Ana', 'Rui']) {
       open('member');
       $('#member-form input').value = name;
@@ -928,9 +935,9 @@ test('the profile: members, houses, contracts and cars', async (t) => {
   await t.test('a member has a gender and a place in the tax return, shown as badges', async () => {
     const row = () => $('#members li');
     row().querySelector('button').click();
-    const { elements } = row().querySelector('form');
+    const { elements } = $('#member-form');
     [elements.gender.value, elements.taxRole.value] = ['female', 'taxpayerA'];
-    fire(row().querySelector('form'), 'submit');
+    fire($('#member-form'), 'submit');
     await until(() => row().querySelectorAll('.badge').length === 2);
     assert.equal(row().querySelector('.gender').getAttribute('aria-label'), 'Feminino');
     assert.ok(row().querySelector('.gender').classList.contains('female')); // gives the colour
@@ -961,8 +968,8 @@ test('the profile: members, houses, contracts and cars', async (t) => {
   await t.test('the tax number of a member and the tax document of a property can be read without editing', async () => {
     const row = () => $('#members li');
     row().querySelector('.actions button').click();
-    row().querySelector('form').elements.nif.value = '123456789';
-    fire(row().querySelector('form'), 'submit');
+    $('#member-form').elements.nif.value = '123456789';
+    fire($('#member-form'), 'submit');
     await until(() => /NIF: 123 456 789/.test(row().textContent));
     assert.equal($('#houses .about details'), null); // nothing is known yet
     $('#houses .about button').click();
@@ -1049,9 +1056,11 @@ test('the profile: members, houses, contracts and cars', async (t) => {
   });
 
   await t.test('the company comes from a list that is searched while typing', async () => {
+    const [ana] = await store.getMembers();
     const form = `contract-${house.id}`;
     open(form);
-    type(form, { kind: 'water', from: `${YEAR}-01-01` });
+    type(form, { kind: 'water', holderId: ana.id, from: `${YEAR}-01-01` });
+    assert.equal(input(form, 'payer').value, ana.id); // who has the contract pays it, until someone else is chosen
     input(form, 'provider').value = 'aguas coimbra';
     fire(input(form, 'provider'), 'input');
     const options = [...document.querySelectorAll('.options [role="option"]')];
@@ -1064,13 +1073,91 @@ test('the profile: members, houses, contracts and cars', async (t) => {
     await until(() => $('[data-contract]'));
     // What is not in the list can be used, and is there the next time.
     open(form);
-    type(form, { kind: 'telecom', provider: 'Rede Nova', from: `${YEAR}-01-01` });
+    type(form, { kind: 'telecom', provider: 'Rede Nova', holderId: ana.id, from: `${YEAR}-01-01` });
     submit(form);
     await until(() => document.querySelectorAll('[data-contract]').length === 2);
     assert.ok((await store.getCatalog()).providers.some(({ name }) => name === 'Rede Nova'));
     await go('monthly');
-    assert.deepEqual(texts('#view .card h2').slice(-3), ['Água · Águas de Coimbra', 'Net, TV e telefone · Rede Nova', 'Renda']);
+    assert.deepEqual(texts('#view .card h2').slice(-3), ['Água · Águas de Coimbra', 'TV/NET/VOZ · Rede Nova', 'Renda']);
     await go('profile');
+  });
+
+  await t.test('a contract ends after its bills are paid, and the next one can be paid by two people', async () => {
+    const [ana, rui] = await store.getMembers();
+    const row = () => $('[data-service="water"] [data-contract]');
+    const press = (element, text) => [...element.querySelectorAll('button')].find((button) => button.textContent === text).click();
+    const form = `end-contract-${house.id}`;
+    await store.updateBill(YEAR, 'water', house.id, 0, { amount: 20 });
+    assert.match(row().textContent, /em nome de Ana/);
+    press(row(), 'Terminar contrato');
+    await until(() => $('.billsToPay'));
+    assert.match($('.billsToPay').textContent, new RegExp(`janeiro de ${YEAR}`));
+    type(form, { to: `${YEAR}-03-31` });
+    submit(form);
+    await until(() => /tem contas por pagar/.test($('.toast')?.textContent));
+    await store.updateBill(YEAR, 'water', house.id, 0, { paid: true });
+    assert.equal($('.next-contract').hidden, true);
+    tick(form, 'startsNext');
+    assert.equal(input(form, 'nextFrom').value, `${YEAR}-04-01`);
+    assert.equal(input(form, 'payer').value, ana.id);
+    type(form, { provider: 'Outra Água', payer: 'several' });
+    assert.equal($('.next-contract .shares').hidden, false);
+    type(form, { [`share-${ana.id}`]: '25', [`share-${rui.id}`]: '75' });
+    submit(form);
+    await until(() => document.querySelectorAll('[data-service="water"] [data-contract]').length === 2);
+    assert.match(row().textContent, /^Outra Água/);
+    assert.deepEqual(texts('[data-service="water"] [data-charge] .grow').map((text) => text.split(' desde')[0]), ['Ana 25% · Rui 75%', 'Ana']);
+    assert.match(texts('[data-service="water"] [data-charge]')[1], /Contas até agora: 20,00/);
+    // Each member has their charges in the row, closed until they are wanted.
+    const charges = $(`#members [data-contracts-of="${ana.id}"]`);
+    assert.equal(charges.open, false);
+    assert.match(charges.querySelector('summary').textContent, new RegExp(`^Encargos · 20,00.* em ${YEAR} \\(100%\\)`));
+    assert.match(charges.querySelector('.charge-names').textContent, /TV\/NET\/VOZ · Casa/);
+    assert.equal($('#charges, #member-contracts'), null);
+  });
+
+  await t.test('a member has a phone of the same company as the house', async () => {
+    const [, rui] = await store.getMembers();
+    const form = `contract-${rui.id}`;
+    open(form);
+    const telecom = (await store.getHousehold()).contracts.find(({ kind }) => kind === 'telecom');
+    type(form, { linkedTo: telecom.id });
+    assert.equal(input(form, 'provider').value, 'Rede Nova');
+    type(form, { holderId: rui.id, from: `${YEAR}-01-01` });
+    submit(form);
+    await until(() => $(`[data-contracts-of="${rui.id}"] [data-contract]`));
+    assert.match($(`[data-contracts-of="${rui.id}"] [data-contract]`).textContent, /em nome de Rui.*relacionado com Rede Nova/);
+    const badge = () => $(`[data-member="${rui.id}"] .phone-badge`);
+    assert.equal(badge().querySelector('svg').dataset.kind, 'phone');
+    assert.equal(badge().dataset.tip, 'Rede Nova · pago por Rui');
+    open(form);
+    type(form, { kind: 'phoneinsurance', provider: 'Seguros Exemplo', holderId: rui.id, from: `${YEAR}-01-01` });
+    submit(form);
+    await until(() => badge().querySelector('svg').dataset.kind === 'insured');
+    assert.match(badge().dataset.tip, /com seguro \(Seguros Exemplo\)$/);
+    const details = $(`[data-contracts-of="${rui.id}"]`);
+    details.open = false;
+    badge().click();
+    assert.equal(details.open, true);
+    assert.match(document.activeElement.textContent, /^Telemóvel.*Rede Nova/);
+    await go('monthly');
+    assert.ok(texts('#view .card h2').includes('Telemóvel · Rede Nova · Rui'));
+    await go('profile');
+  });
+
+  await t.test('what nobody was chosen to pay is shown under the members, until someone is', async () => {
+    const [ana] = await store.getMembers();
+    const items = () => texts('#members .unassigned li');
+    const rent = () => [...document.querySelectorAll('#members .unassigned button')].find((button) => button.textContent.startsWith('Renda'));
+    assert.ok(rent(), items().join());
+    rent().click();
+    assert.equal(document.activeElement.dataset.payers, `rent-${house.id}`);
+    const charge = await store.addHouseholdItem('charges', { kind: 'rent', placeId: house.id, from: `${YEAR}-01-01`, shares: [{ memberId: ana.id, percent: 100 }] });
+    await main.start();
+    await until(() => !rent());
+    await store.removeHouseholdItem('charges', charge.id);
+    await main.start();
+    await until(rent);
   });
 
   await t.test('the form of a vehicle follows its kind and powertrain, and mistakes are shown at once', async () => {
@@ -1148,7 +1235,7 @@ test('the profile: members, houses, contracts and cars', async (t) => {
   await t.test('what is edited opens in its place, and goes back when it is cancelled', async () => {
     const cancel = (form) => [...document.querySelectorAll(`#${form}-form .actions button`)].find((button) => button.textContent === 'Cancelar').click();
     const edit = (selector) => [...document.querySelectorAll(`${selector} button`)].find((button) => button.textContent === 'Editar').click();
-    for (const [form, item, place] of [['vehicle', '[data-car]', '[data-car]'], ['house', '#houses .about', '.about'], [`contract-${house.id}`, '[data-contract]', '[data-contract]']]) {
+    for (const [form, item, place] of [['vehicle', '[data-car]', '[data-car]'], ['house', '#houses .about', '.about'], [`contract-${house.id}`, '#houses [data-contract]', '[data-contract]']]) {
       edit(item);
       assert.ok($(`#${form}-form`).closest(place).classList.contains('in-place'));
       assert.equal(document.querySelectorAll(`#${form}-form`).length, 1);
@@ -1217,7 +1304,7 @@ test('the profile: members, houses, contracts and cars', async (t) => {
     const [ana, rui] = await store.getMembers();
     const flat = await store.addHouseholdItem('houses', { name: 'Casa B', type: 'apartment', ownership: 'owned', paysCondominium: true, residents: [rui.id] });
     await store.updateHouseholdItem('houses', house.id, { ...house, residents: [ana.id] });
-    await store.addHouseholdItem('contracts', { houseId: flat.id, kind: 'water', provider: 'Outra', from: `${YEAR}-01-01` });
+    await store.addHouseholdItem('contracts', { houseId: flat.id, kind: 'water', provider: 'Outra', holderId: rui.id, from: `${YEAR}-01-01` });
     await store.updateBill(YEAR, 'water', house.id, 0, { amount: 10 });
     await store.updateBill(YEAR, 'water', flat.id, 0, { amount: 5 });
     await store.addFood(YEAR, { month: 0, amount: 7 }); // without a house, it is for the first one

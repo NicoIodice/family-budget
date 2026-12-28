@@ -2,7 +2,7 @@
 import { randomUUID } from 'node:crypto';
 import { withPlaceCodes } from './catalog.js';
 import { CLOSING_VERSION } from './closing.js';
-import { MEMBERS_VERSION, PROPERTIES_VERSION, VEHICLES_VERSION } from './household.js';
+import { CONTRACTS_VERSION, MEMBERS_VERSION, PROPERTIES_VERSION, VEHICLES_VERSION } from './household.js';
 import { emptyRegistration } from '../public/js/car.js';
 import { emptyAddress, emptyTaxRecord } from '../public/js/household.js';
 
@@ -31,6 +31,8 @@ const completeMember = (member) => ({ nif: null, ...convertMember(member) });
 const completeProperty = (house) => ({
   owners: [], mainHome: false, taxRecord: emptyTaxRecord(), ...convertProperty(house), address: withPlaceCodes(house.address ?? emptyAddress()),
 });
+/** In whose name a contract is was not kept before: it is asked for when the contract is edited. */
+const completeContract = (contract) => ({ memberId: null, lineId: null, phone: '', holderId: null, linkedTo: null, ...contract });
 const completeVehicle = (car) => ({ endedOn: null, endReason: null, registration: emptyRegistration(), ...car });
 
 /** Until version 1, each year was one file and everything else was apart. */
@@ -88,8 +90,10 @@ const SEPARATE = [
   }],
   [/^household\/members$/, (storage, key, saved) =>
     storage.write(key, { ...saved, schemaVersion: MEMBERS_VERSION, members: saved.members.map(completeMember) }), MEMBERS_VERSION],
+  [/^household\/contracts$/, (storage, key, saved) =>
+    storage.write(key, { ...saved, schemaVersion: CONTRACTS_VERSION, contracts: saved.contracts.map(completeContract) }), CONTRACTS_VERSION],
   [/^years\/\d{4}\/closing$/, (storage, key, saved) => storage.write(key, {
-    ...saved, schemaVersion: CLOSING_VERSION, amounts: saved.amounts ?? [],
+    ...saved, schemaVersion: CLOSING_VERSION, amounts: saved.amounts ?? [], charges: saved.charges ?? [], contracts: saved.contracts.map(completeContract),
     members: saved.members.map(convertMember), houses: saved.houses.map(convertProperty), cars: saved.cars.map(convertVehicle),
   }), CLOSING_VERSION],
 ];

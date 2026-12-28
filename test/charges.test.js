@@ -1,0 +1,231 @@
+// Contracts of properties and members, who pays each bill, and how much each one paid.
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { contributions, divide, monthlyCharges, chargePeriods } from '../public/js/charges.js';
+import { billSlots, phonesOf } from '../public/js/household.js';
+import { migrate } from '../server/migrate.js';
+import { createStore } from '../server/store.js';
+import { createMemoryStorage, dummyCar, dummyHouse } from './helpers/dummy.js';
+
+const refuses = async (cases) => {
+  for (const [action, code] of cases) await assert.rejects(action(), (error) => error.message === code, code);
+};
+const only = (memberId) => [{ memberId, percent: 100 }];
+
+/** A store with two members and a house with energy, water and telecom. */
+async function family() {
+  const store = createStore(createMemoryStorage());
+  const [ana, rui] = [await store.addMember({ name: 'Ana' }), await store.addMember({ name: 'Rui' })];
+  const house = await dummyHouse(store);
+  const contractOf = async (kind) => (await store.getHousehold()).contracts.find((contract) => contract.kind === kind);
+  return { store, ana: ana.id, rui: rui.id, house, contractOf };
+}
+
+test('an amount is divided to the cent', () => {
+  const shares = [{ memberId: 'a', percent: 33.33 }, { memberId: 'b', percent: 33.33 }, { memberId: 'c', percent: 33.34 }];
+  assert.deepEqual(divide(10, shares).map(({ amount }) => amount), [3.33, 3.33, 3.34]);
+  assert.deepEqual(divide(0.01, shares).reduce((total, { amount }) => total + amount, 0), 0.01);
+});
+
+test('each month counts for who pays on its first day', () => {
+  const target = { kind: 'water', placeId: 'h' };
+  const charges = [{ id: '2', ...target, from: '2030-06-15', shares: only('b') }, { id: '1', ...target, from: '2030-03-10', shares: only('a') }, { id: 'x', kind: 'gas', placeId: 'h', from: '2030-01-01', shares: only('c') }];
+  const periods = chargePeriods(charges, target);
+  assert.deepEqual(periods.map(({ id, to }) => [id, to]), [['1', '2030-06-14'], ['2', null]]);
+  assert.deepEqual(monthlyCharges(2030, periods).map((charge) => charge?.id ?? '-').join(''), '--1111222222');
+});
+
+test('bills and vehicles count for who pays them, and what has nobody is kept apart', () => {
+  const months = (amount) => ({ months: Array.from({ length: 12 }, () => ({ amount, paid: false })) });
+  const charges = [
+    { id: 'w', kind: 'water', placeId: 'h-1', from: '2030-01-01', shares: [{ memberId: 'a', percent: 70 }, { memberId: 'b', percent: 30 }] },
+    { id: 'v', kind: 'vehicle', placeId: 'car', from: '2030-07-01', shares: only('b') },
+  ];
+  const result = contributions(2030, {
+    bills: { 'water-h-1': months(10), 'rent-h-1': months(1) }, charges, cars: [{ id: 'car', ownerId: 'a' }],
+    entries: [{ carId: 'car', month: '2030-06', amount: 50 }, { carId: 'car', month: '2030-07', amount: 20 }, { carId: 'car', month: '2031-01', amount: 99 }, { carId: 'other', month: '2030-01', amount: 99 }],
+  });
+  assert.deepEqual(result, { members: { a: 134, b: 56 }, unassigned: 12, total: 202, charges: { w: { a: 84, b: 36 }, v: { b: 20 } }, missing: { 'rent-h-1': 12 } });
+});
+
+test('a phone belongs to a member, and can be related to a contract of the same company', async () => {
+  const { store, ana, rui, house, contractOf } = await family();
+  const line = await contractOf('telecom');
+  const phone = { kind: 'mobile', provider: line.provider, holderId: ana, from: '2030-01-01', to: null };
+  const first = await store.addHouseholdItem('contracts', { ...phone, memberId: ana, linkedTo: line.id });
+  assert.equal(first.houseId, null);
+  await store.addHouseholdItem('contracts', { ...phone, memberId: rui }); // the same company, for someone else
+  await store.addHouseholdItem('contracts', { ...phone, memberId: ana, kind: 'phoneinsurance', linkedTo: line.id });
+  await refuses([
+    [() => store.addHouseholdItem('contracts', { ...phone, memberId: ana }), 'duplicatePhone'],
+    [() => store.addHouseholdItem('contracts', { ...phone, houseId: house.id }), 'memberNotFound'],
+    [() => store.addHouseholdItem('contracts', { ...phone, memberId: rui, from: '2029-01-01', to: '2029-02-01', provider: 'Outra', linkedTo: line.id }), 'invalidLink'],
+    [() => store.updateBill(2030, 'water', ana, 0, { amount: 1 }), 'houseNotFound'],
+  ]);
+  await store.updateBill(2030, 'mobile', rui, 0, { amount: 12 });
+  const [household, members, data] = [await store.getHousehold(), await store.getMembers(), await store.getExpenses(2030)];
+  const slots = billSlots(2030, { ...household, members }, data).filter(({ member }) => member);
+  assert.deepEqual(slots.map(({ key, house: place }) => [key, place]), [[`mobile-${ana}`, null], [`phoneinsurance-${ana}`, null], [`mobile-${rui}`, null]]);
+  // The other company is no longer related.
+  await store.updateHouseholdItem('contracts', line.id, { ...line, provider: 'Outra' });
+  assert.ok((await store.getHousehold()).contracts.every(({ linkedTo }) => linkedTo === null));
+});
+
+test('a member can have several phones, each with its bills, its payer and its name', async () => {
+  const { store, ana, rui } = await family();
+  const phone = { memberId: ana, kind: 'mobile', provider: 'A', holderId: ana, from: '2030-01-01' };
+  const first = await store.addHouseholdItem('contracts', { ...phone, shares: only(ana) });
+  const work = await store.addHouseholdItem('contracts', { ...phone, phone: 'Trabalho', shares: only(rui) });
+  assert.equal(first.lineId, null);
+  assert.ok(work.lineId);
+  await store.updateBill(2030, 'mobile', ana, 0, { amount: 10 });
+  await store.updateBill(2030, 'mobile', work.lineId, 0, { amount: 7, paid: true });
+  await refuses([
+    [() => store.addHouseholdItem('contracts', { ...phone, phone: 'trabalho' }), 'duplicatePhone'],
+    [() => store.updateHouseholdItem('contracts', first.id, { ...first, phone: 'Trabalho' }), 'duplicatePhone'],
+    [() => store.updateBill(2030, 'mobile', 'x', 0, { amount: 1 }), 'houseNotFound'],
+    [() => store.removeHouseholdItem('contracts', work.id), 'contractInUse'],
+  ]);
+  assert.deepEqual((await store.getContributions())[0].members, { [ana]: 10, [rui]: 7 });
+  // Another company for the same phone, which keeps its bills. A new name is for all its contracts.
+  const { next } = await store.endContract(work.id, { to: '2030-01-31', next: { provider: 'B', holderId: ana, from: '2030-02-01', to: null, shares: only(rui) } });
+  assert.equal(next.lineId, work.lineId);
+  await store.updateHouseholdItem('contracts', next.id, { ...next, phone: 'Empresa' });
+  const [{ contracts }, members] = [await store.getHousehold(), await store.getMembers()];
+  assert.deepEqual(contracts.filter(({ memberId }) => memberId).map((contract) => contract.phone), ['', 'Empresa', 'Empresa']);
+  const slots = billSlots(2030, { houses: [], contracts, members });
+  assert.deepEqual(slots.map(({ placeId, phone: name, providers }) => [placeId, name, providers.join()]), [[ana, '', 'A'], [work.lineId, 'Empresa', 'A,B']]);
+});
+
+test('an insurance is of the phone with the same name, and follows a new name', async () => {
+  const { store, ana, rui } = await family();
+  const add = (values) => store.addHouseholdItem('contracts', { memberId: ana, kind: 'mobile', provider: 'A', holderId: ana, from: '2030-01-01', shares: only(ana), ...values });
+  const insured = async (day = '2030-06-01') => phonesOf((await store.getHousehold()).contracts, ana, day).map(({ contract, insurance }) => [contract.phone, insurance?.provider ?? null]);
+  await add({});
+  await add({ memberId: rui, kind: 'phoneinsurance', provider: 'De outro' });
+  assert.deepEqual(await insured(), [['', null]]);
+  const insurance = await add({ kind: 'phoneinsurance', provider: 'Seguro', phone: 'Trabalho', to: '2030-08-31' });
+  assert.deepEqual(await insured(), [['', 'Seguro']]); // the only phone, so the name does not matter
+  assert.deepEqual(await insured('2030-09-01'), [['', null]]);
+  assert.deepEqual(await insured('2029-12-31'), []);
+  const work = await add({ phone: 'trabalho' });
+  assert.deepEqual(await insured(), [['', null], ['trabalho', 'Seguro']]);
+  await store.updateHouseholdItem('contracts', work.id, { ...work, phone: 'Trabalho' });
+  await store.updateHouseholdItem('contracts', work.id, { ...work, phone: 'Empresa' });
+  assert.deepEqual(await insured(), [['', null], ['Empresa', 'Seguro']]);
+  assert.equal((await store.getHousehold()).contracts.find(({ id }) => id === insurance.id).phone, 'Empresa');
+});
+
+test('food is paid by taxpayer A, unless another member is chosen', async () => {
+  const { store, ana, rui } = await family();
+  const entry = { month: 0, amount: 10 };
+  assert.equal((await store.addFood(2030, entry)).payerId, ana); // without taxpayers it is the first member
+  await store.updateMember(rui, { name: 'Rui', taxRole: 'taxpayerA' });
+  const second = await store.addFood(2030, entry);
+  assert.equal(second.payerId, rui);
+  assert.equal((await store.updateFood(2030, second.id, { ...entry, payerId: ana })).payerId, ana);
+  await store.addFood(2030, { ...entry, payerId: null });
+  await refuses([[() => store.addFood(2030, { ...entry, payerId: 'x' }), 'memberNotFound']]);
+  const [{ members, unassigned, missing }] = await store.getContributions();
+  assert.deepEqual([members, unassigned, missing], [{ [ana]: 20 }, 10, { food: 10 }]);
+});
+
+test('who pays can change, be divided, and must add up to 100', async () => {
+  const { store, ana, rui, house } = await family();
+  const charge = { kind: 'condominium', placeId: house.id, from: '2030-01-01' };
+  const add = (change) => () => store.addHouseholdItem('charges', { ...charge, ...change });
+  await add({ shares: only(ana) })();
+  await add({ from: '2030-07-01', shares: [{ memberId: ana, percent: 60 }, { memberId: rui, percent: 40 }] })();
+  await refuses([
+    [add({ shares: only(rui) }), 'duplicateCharge'],
+    [add({ from: null, shares: only(rui) }), 'invalidDate'],
+    [add({ from: '2031-01-01', shares: [{ memberId: ana, percent: 60 }] }), 'invalidShares'],
+    [add({ from: '2031-01-01', shares: [{ memberId: ana, percent: 50 }, { memberId: ana, percent: 50 }] }), 'invalidShares'],
+    [add({ from: '2031-01-01', shares: [] }), 'invalidShares'],
+    [add({ from: '2031-01-01', shares: only('x') }), 'memberNotFound'],
+    [add({ kind: 'vehicle', shares: only(ana) }), 'entryNotFound'],
+    [add({ kind: 'rentIncome', shares: only(ana) }), 'invalidRequest'],
+  ]);
+  for (let month = 0; month < 12; month += 1) await store.updateBill(2030, 'condominium', house.id, month, { amount: 10 });
+  assert.deepEqual((await store.getContributions())[0].members, { [ana]: 96, [rui]: 24 });
+});
+
+test('a contract only ends when its bills are paid, and the next one can have someone else paying', async () => {
+  const { store, ana, rui, house, contractOf } = await family();
+  const water = await contractOf('water');
+  await store.addHouseholdItem('charges', { kind: 'water', placeId: house.id, from: '2030-01-01', shares: only(ana) });
+  for (const month of [0, 1, 6]) await store.updateBill(2030, 'water', house.id, month, { amount: 10 });
+  await store.updateBill(2030, 'water', house.id, 0, { paid: true });
+  const pending = await store.getPendingBills(water.id);
+  assert.deepEqual(pending.unpaid, [{ year: 2030, month: 1, amount: 10 }, { year: 2030, month: 6, amount: 10 }]);
+  assert.equal(pending.empty.length, 9);
+  const next = { provider: 'Nova', holderId: rui, from: '2030-06-01', to: null, shares: only(rui) };
+  await refuses([
+    [() => store.endContract(water.id, {}), 'endDateMissing'],
+    [() => store.endContract(water.id, { to: '2030-05-31', next }), 'unpaidBills'],
+    [() => store.updateHouseholdItem('contracts', water.id, { ...water, to: '2030-05-31' }), 'unpaidBills'],
+  ]);
+  await store.updateBill(2030, 'water', house.id, 1, { paid: true }); // July is after the end, so it does not matter
+  await refuses([
+    [() => store.endContract(water.id, { to: '2030-05-31', next: { ...next, from: '2030-05-31' } }), 'duplicateContract'],
+    [() => store.endContract(water.id, { to: '2030-05-31', next: { ...next, shares: [] } }), 'invalidShares'],
+  ]);
+  assert.equal((await contractOf('water')).to, null); // nothing is saved when something is wrong
+  const result = await store.endContract(water.id, { to: '2030-05-31', next });
+  assert.deepEqual([result.ended.to, result.next.provider, result.next.houseId, result.next.kind], ['2030-05-31', 'Nova', house.id, 'water']);
+  const { charges } = await store.getHousehold();
+  assert.deepEqual(chargePeriods(charges, { kind: 'water', placeId: house.id }).map(({ from, to, shares }) => [from, to, shares[0].memberId]), [['2030-01-01', '2030-05-31', ana], ['2030-06-01', null, rui]]);
+  assert.deepEqual((await store.getContributions())[0].members, { [ana]: 20, [rui]: 10 });
+  await refuses([[() => store.endContract(water.id, { to: '2030-12-31' }), 'invalidEnd']]);
+});
+
+test('the same person going on paying does not repeat the charge, and it leaves with the contract', async () => {
+  const { store, ana } = await family();
+  const phone = { memberId: ana, kind: 'mobile', provider: 'A', holderId: ana, shares: only(ana) };
+  const first = await store.addHouseholdItem('contracts', { ...phone, from: '2030-01-01', to: '2030-05-31' });
+  const second = await store.addHouseholdItem('contracts', { ...phone, provider: 'B', from: '2030-06-01' });
+  const count = async () => (await store.getHousehold()).charges.length;
+  assert.equal(await count(), 1);
+  await store.removeHouseholdItem('contracts', second.id);
+  assert.equal(await count(), 1);
+  await store.removeHouseholdItem('contracts', first.id);
+  assert.equal(await count(), 0);
+});
+
+test('who has a contract or pays a bill is not removed', async () => {
+  const { store, rui, house, contractOf } = await family();
+  await store.updateHouseholdItem('houses', house.id, { ...house, residents: house.residents.filter((id) => id !== rui) });
+  const charge = await store.addHouseholdItem('charges', { kind: 'water', placeId: house.id, from: '2030-01-01', shares: only(rui) });
+  await refuses([[() => store.removeMember(rui), 'memberHasCharges']]);
+  await store.removeHouseholdItem('charges', charge.id);
+  const water = await contractOf('water');
+  await store.updateHouseholdItem('contracts', water.id, { ...water, holderId: rui });
+  await refuses([[() => store.removeMember(rui), 'memberHasCharges']]);
+});
+
+test('a closed year keeps who paid it', async () => {
+  const { store, ana, rui, house } = await family();
+  const car = await dummyCar(store);
+  await store.addCarEntry('refuels', { carId: car.id, fuel: 'petrol', date: '2020-01-01', month: '2020-01', km: 1, price: null, amount: 5 });
+  const charge = await store.addHouseholdItem('charges', { kind: 'water', placeId: house.id, from: '2020-01-01', shares: only(ana) });
+  await store.updateBill(2020, 'water', house.id, 0, { amount: 10 });
+  await store.closeYear(2020);
+  await store.updateHouseholdItem('charges', charge.id, { ...charge, shares: only(rui) });
+  assert.deepEqual((await store.getContributions()).find(({ year }) => year === 2020).members, { [ana]: 15 });
+});
+
+test('contracts saved before are converted, and the phone of a house stays until it ends', async () => {
+  const storage = createMemoryStorage();
+  const contract = { id: 'c', houseId: 'h', kind: 'mobile', provider: 'A', from: '2020-01-01', to: null };
+  await storage.write('household/members', { schemaVersion: 3, members: [{ id: 'm', name: 'Ana', nif: null, gender: null, taxRole: null }] });
+  await storage.write('household/properties', { schemaVersion: 3, properties: [{ id: 'h', name: 'Casa', residents: ['m'], owners: [] }] });
+  await storage.write('household/contracts', { schemaVersion: 1, contracts: [contract] });
+  await migrate(storage);
+  assert.equal(await migrate(storage), null);
+  const store = createStore(storage);
+  assert.deepEqual((await store.getHousehold()).contracts, [{ memberId: null, lineId: null, phone: '', holderId: null, linkedTo: null, ...contract }]);
+  await store.updateBill(2030, 'mobile', 'h', 0, { amount: 10, paid: true });
+  await store.updateHouseholdItem('contracts', 'c', { ...contract, holderId: 'm' });
+  await store.endContract('c', { to: '2030-01-31' });
+  await store.addHouseholdItem('contracts', { memberId: 'm', kind: 'mobile', provider: 'A', holderId: 'm', from: '2030-02-01', shares: only('m') });
+});

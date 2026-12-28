@@ -1,4 +1,4 @@
-// Drawings of the vehicles and of the properties, in the colour of the text around them.
+// Drawings of the vehicles, of the properties and of the phones, in the colour of the text around them.
 import { svg } from './dom.js';
 
 const wheels = (left, right, y, r) => [[left, y, r], [right, y, r]];
@@ -24,8 +24,16 @@ const HOUSES = {
   rented: { lines: ['M11.6 12H21v3.5', 'M17 12v2.8'], circles: [[8, 12, 3.8]] },
 };
 
+const PHONE = ['M8.5 2.8h7A1.7 1.7 0 0 1 17.2 4.5v15a1.7 1.7 0 0 1-1.7 1.7h-7a1.7 1.7 0 0 1-1.7-1.7v-15a1.7 1.7 0 0 1 1.7-1.7z', 'M11 18.4h2'];
+/** A phone and, with a plus on it, one that is insured. */
+const PHONES = {
+  phone: { lines: PHONE, circles: [] },
+  insured: { lines: [...PHONE, 'M12 7.4v6.4', 'M8.8 10.6h6.4'], circles: [] },
+};
+
 export const vehicleIcon = (kind, size) => draw(DRAWINGS[kind] ?? DRAWINGS.other, kind, size);
 export const houseIcon = (status, size) => draw(HOUSES[status], status, size);
+export const phoneIcon = (isInsured, size) => draw(PHONES[isInsured ? 'insured' : 'phone'], isInsured ? 'insured' : 'phone', size);
 
 function draw({ lines, circles }, kind, size) {
   return svg('svg', { class: 'drawing', 'data-kind': kind, viewBox: '0 0 24 24', width: size, height: size, 'aria-hidden': 'true', fill: 'none', stroke: 'currentColor',

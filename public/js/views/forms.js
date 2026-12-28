@@ -67,9 +67,10 @@ function putInPlace(form, target) {
 
 /**
  * A form that adds an item, or edits the one passed to show(item, target). With a target, such as its row in a list,
- * the form opens in its place. A collapsed form starts as a button. Without "remove", the form cannot remove the item.
+ * the form opens in its place. A collapsed form starts as a button or, without "addLabel", empty, because it only changes
+ * items. Without "remove", the form cannot remove the item.
  */
-export function itemForm({ id, build, save, remove, addLabel, collapsed = false }) {
+export function itemForm({ id, build, save, remove, addLabel, saveLabel = 'save', collapsed = false }) {
   const form = h('form', { class: 'entry-form', id: `${id}-form` });
   let putBack = null;
   const show = (item, target = null, open = !collapsed) => {
@@ -81,13 +82,13 @@ export function itemForm({ id, build, save, remove, addLabel, collapsed = false 
     };
     form.classList.toggle('editing', Boolean(item) || (collapsed && open));
     if (!item && !open) {
-      form.replaceChildren(button(addLabel, () => show(undefined, null, true)));
+      form.replaceChildren(...(addLabel ? [button(addLabel, () => show(undefined, null, true))] : []));
       return;
     }
     // The note about the mark comes after the fields that have it.
     form.replaceChildren(...build(item, form).flat().filter(Boolean));
     form.append(...[h('div', { class: 'actions' },
-      h('button', { class: 'primary' }, t(item ? 'save' : addLabel)),
+      h('button', { class: 'primary' }, t(item ? saveLabel : addLabel)),
       (item || collapsed) && button('cancel', () => show()),
       item && remove && button('remove', () => remove(item), 'danger')),
     form.querySelector('.star') && requiredNote()].filter(Boolean));

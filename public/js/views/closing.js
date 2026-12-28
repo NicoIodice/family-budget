@@ -20,9 +20,9 @@ function monthList(months) {
   return groups.map((group) => [...new Set([group[0], group.at(-1)])].map((month) => monthName(month)).join(' – ')).join(', ');
 }
 
-async function findMissing(year, now, { household }) {
+async function findMissing(year, now, { household, config }) {
   const data = await api.expenses(year);
-  const slots = billSlots(year, household, data);
+  const slots = billSlots(year, { ...household, members: config.members }, data);
   const missing = missingData(data, slots, monthsToCheck(year, now));
   const [empty, unpaid] = [count(missing.amounts) + count(missing.readings), count(missing.unpaid)];
   return { ...missing, slots, total: empty + unpaid, text: t('missingCount', { empty, unpaid }) };

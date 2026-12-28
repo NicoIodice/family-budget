@@ -2,7 +2,15 @@ import { api } from '../api.js';
 import { MONTHS, average, forMember, managedMonth, sum, summarise } from '../budget.js';
 import { trendChart } from '../chart.js';
 import { h } from '../dom.js';
+import { rentIncomeLines } from '../household.js';
 import { formatDate, formatNumber, monthName, t } from '../i18n.js';
+
+/** The overview of a year, with the rents received, which are defined in the profile. */
+export async function readOverview(year, household) {
+  const data = await api.year(year);
+  const rents = rentIncomeLines(year, household).map(({ id, house, values }) => ({ id, name: t('rentFrom', { name: house.name }), values }));
+  return { ...data, revenues: [...data.revenues, ...rents] };
+}
 
 function budgetTable(title, data, currentMonth) {
   const summary = summarise(data);
@@ -40,7 +48,7 @@ function memberCard(member, owners, data, currentMonth) {
   return h('section', { class: 'card', id: `member-${member.id}`, 'data-member': member.id },
     h('h2', {}, member.name),
     h('p', { class: 'muted' }, t(hasLines ? 'memberHint' : 'noLines', { name: member.name, year: data.year }),
-      ' ', h('a', { href: '#/profile' }, t('assignLink'))),
+      ' ', h('a', { href: '#/settings' }, t('assignLink'))),
     hasLines && budgetTable(member.name, own, currentMonth));
 }
 
@@ -50,7 +58,7 @@ export async function overviewView({ state, now, closing }) {
       state.years.length ? h('p', {}, t('noOverview', { year: state.year })) : [h('p', {}, t('noData')), h('p', { class: 'muted' }, t('noDataHint'))]));
   }
   const { members, owners } = closing ?? state.config;
-  const data = await api.year(state.year);
+  const data = await readOverview(state.year, closing ?? state.household);
   const currentMonth = managedMonth(state.year, now);
   return h('div', {},
     h('div', { class: 'page-head' },

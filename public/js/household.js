@@ -1,10 +1,23 @@
-// Houses, their contracts and the bills they give. No DOM and no server code.
+// Properties (called houses in the code), their contracts, what they cost, and the bills they give. No DOM and no server code.
 import { METERS, MONTHS } from './budget.js';
 
 /** Services with a contract. "energy" is electricity and gas from the same company, in one bill. */
 export const CONTRACT_KINDS = ['energy', 'electricity', 'gas', 'water', 'telecom', 'mobile'];
-/** Every kind of bill. The condominium has no contract: the house says whether it is paid. */
-export const BILL_KINDS = [...CONTRACT_KINDS, 'condominium'];
+/** Every kind of bill. The rent and the condominium have no contract: they follow from the house and its amounts. */
+export const BILL_KINDS = [...CONTRACT_KINDS, 'rent', 'condominium'];
+
+export const PROPERTY_TYPES = ['apartment', 'villa', 'house', 'garage', 'storage', 'shop', 'land', 'other'];
+/** Bought, rented from someone, or bought and rented to someone else. */
+export const OWNERSHIPS = ['owned', 'rented', 'letOut'];
+/** What is paid or received every month: the rent paid, the rent received and the condominium. */
+export const AMOUNT_KINDS = ['rent', 'rentIncome', 'condominium'];
+
+/** Whether the family lives there, so it needs residents and contracts. A garage or a house rented to others does not. */
+export const isHome = ({ type, ownership }) => !['garage', 'storage', 'shop', 'land', 'other'].includes(type) && ownership !== 'letOut';
+/** Which amounts a house has now. */
+export const amountKindsOf = ({ ownership, paysCondominium }) => [
+  ownership === 'rented' && 'rent', ownership === 'letOut' && 'rentIncome', paysCondominium && 'condominium',
+].filter(Boolean);
 
 /** The services that a contract pays for. */
 const covers = (kind) => (kind === 'energy' ? ['electricity', 'gas'] : [kind]);
@@ -23,6 +36,30 @@ export const monthsBetween = (year, { from, to }) => MONTHS.map((_, month) => {
   return (!from || from.slice(0, 7) <= text) && (!to || to.slice(0, 7) >= text);
 });
 
+const dayBefore = (date) => new Date(Date.parse(`${date}T00:00:00Z`) - 86_400_000).toISOString().slice(0, 10);
+
+/**
+ * The amounts of one kind of a house, from the oldest, with the period of each one: { item, amount, from, to }. A new
+ * amount ends the one before it, on the day before.
+ */
+export function amountPeriods(amounts, houseId, kind) {
+  const own = amounts.filter((item) => item.houseId === houseId && item.kind === kind).toSorted((a, b) => a.from.localeCompare(b.from));
+  return own.map((item, index) => {
+    const ends = [item.to, own[index + 1] && dayBefore(own[index + 1].from)].filter(Boolean).sort();
+    return { item, amount: item.amount, from: item.from, to: ends[0] ?? null };
+  });
+}
+
+/** The amount of each month of a year: the one valid on its first day or, when there is none, the first that starts in it. */
+export function expectedAmounts(year, periods) {
+  const active = periods.map((period) => monthsBetween(year, period));
+  return MONTHS.map((_, month) => {
+    const first = `${year}-${String(month + 1).padStart(2, '0')}-01`;
+    const valid = periods.filter((_period, index) => active[index][month]);
+    return (valid.find(({ from }) => from <= first) ?? valid[0])?.amount ?? null;
+  });
+}
+
 /** A year of bills without any value. */
 export const emptyBills = () => ({ months: MONTHS.map(() => ({ amount: null, paid: false })) });
 
@@ -30,22 +67,38 @@ const hasData = (data, key) => Boolean(data.bills[key]?.months.some((month) => m
 
 /**
  * The bills to show for a year: those with a contract in it, or with amounts in the data of the years given.
- * { key, kind, house, providers, active }, where "active" says which months have a contract.
+ * { key, kind, house, providers, active, expected }, where "active" says which months have a contract, and "expected"
+ * the rent or condominium defined for each month.
  */
-export function billSlots(year, { houses, contracts }, ...years) {
+export function billSlots(year, { houses, contracts, amounts = [] }, ...years) {
   return houses.flatMap((house) => BILL_KINDS.flatMap((kind) => {
     const key = slotKey(kind, house.id);
     const own = contracts.filter((contract) => contract.houseId === house.id && contract.kind === kind).toSorted((a, b) => a.from.localeCompare(b.from));
-    const periods = kind === 'condominium' ? [house].filter((item) => item.paysCondominium) : own;
-    const valid = periods.filter((period) => monthsBetween(year, period).includes(true));
+    const defined = amountPeriods(amounts, house.id, kind);
+    const periods = {
+      condominium: [house].filter((item) => item.paysCondominium),
+      // After the house is bought, only the rents that ended count.
+      rent: defined.filter(({ to }) => house.ownership === 'rented' || to),
+    }[kind] ?? own;
+    // Nothing is paid after a house is left or sold. The rent also needs the house to be there already.
+    const inUse = monthsBetween(year, kind === 'rent' ? house : { to: house.to });
+    const valid = periods.filter((period) => monthsBetween(year, period).some((active, month) => active && inUse[month]));
     if (!valid.length && !years.some((data) => hasData(data, key))) return [];
+    const active = MONTHS.map((_, month) => inUse[month] && valid.some((period) => monthsBetween(year, period)[month]));
     return [{
-      key, kind, house,
-      providers: kind === 'condominium' ? [] : [...new Set((valid.length ? valid : own.slice(-1)).map((contract) => contract.provider))],
-      active: MONTHS.map((_, month) => valid.some((period) => monthsBetween(year, period)[month])),
+      key, kind, house, active,
+      expected: expectedAmounts(year, defined).map((amount, month) => (active[month] ? amount : null)),
+      providers: !CONTRACT_KINDS.includes(kind) ? [] : [...new Set((valid.length ? valid : own.slice(-1)).map((contract) => contract.provider))],
     }];
   }));
 }
+
+/** The rent received from each house in a year, as lines of revenue: { id, house, values }. It stops when the house is sold. */
+export const rentIncomeLines = (year, { houses, amounts = [] }) => houses.flatMap((house) => {
+  const owned = monthsBetween(year, { to: house.to });
+  const values = expectedAmounts(year, amountPeriods(amounts, house.id, 'rentIncome')).map((amount, month) => (owned[month] ? amount : null));
+  return values.some((value) => value !== null) ? [{ id: `rent-${house.id}`, house, values }] : [];
+});
 
 const isCurrent = (today) => ({ from, to }) => (!from || from <= today) && (!to || to >= today);
 
@@ -65,7 +118,7 @@ export function missingSetup({ members, houses, contracts, cars, tariffs, noCar 
   const missing = {
     members: !members.length,
     houses: !current.length,
-    contracts: current.some((house) => !contracts.some((contract) => contract.houseId === house.id && isCurrent(today)(contract))),
+    contracts: current.filter(isHome).some((house) => !contracts.some((contract) => contract.houseId === house.id && isCurrent(today)(contract))),
     tariffs: current.length
       ? current.some((house) => suppliesOf(house, contracts, today).some((supply) => !tariffsFor(tariffs, supply, house).length))
       : Object.values(tariffs).every((list) => !list.length),
@@ -83,7 +136,7 @@ export function oldTariffs(year, { houses, contracts, tariffs }, today) {
 }
 
 /** The months of a year in which each house, rented or owned, has no contract for a service. Its bills are not checked then. */
-export const servicesWithout = (year, { houses, contracts }) => houses.flatMap((house) => {
+export const servicesWithout = (year, { houses, contracts }) => houses.filter(isHome).flatMap((house) => {
   const lived = monthsBetween(year, house);
   return CONTRACT_KINDS.filter((kind) => kind !== 'energy').map((service) => {
     const own = contracts.filter((contract) => contract.houseId === house.id && covers(contract.kind).includes(service)).map((contract) => monthsBetween(year, contract));
@@ -94,8 +147,14 @@ export const servicesWithout = (year, { houses, contracts }) => houses.flatMap((
 /** The cars of the people who live in a house. */
 export const carsOf = (house, cars) => cars.filter((car) => house.residents.includes(car.ownerId));
 
-/** The house being shown: the one chosen or, when it does not exist, the first. */
-export const chosenHouse = (houses, id) => houses.find((house) => house.id === id) ?? houses[0] ?? null;
+/** The first house where the family lives or, without one, the first of all. */
+export const mainHouse = (houses) => houses.find(isHome) ?? houses[0] ?? null;
 
-/** The house a purchase is for. The first house gets those that do not say it. */
-export const houseOf = (entry, houses) => entry.houseId ?? houses[0]?.id ?? null;
+/** The house being shown: the one chosen or, when it does not exist, the main one. */
+export const chosenHouse = (houses, id) => houses.find((house) => house.id === id) ?? mainHouse(houses);
+
+/** The main house among those the family had in a month (0 to 11), so that a new home follows one that was sold. */
+export const mainHouseIn = (houses, year, month) => mainHouse(houses.filter((house) => isHome(house) && monthsBetween(year, house)[month])) ?? mainHouse(houses);
+
+/** The house a purchase of a year is for. The main house of its month gets those that do not say it. */
+export const houseOf = (entry, houses, year) => entry.houseId ?? mainHouseIn(houses, year, entry.month)?.id ?? null;

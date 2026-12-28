@@ -1,13 +1,13 @@
-import { api } from '../api.js';
 import { sum, summarise } from '../budget.js';
 import { h } from '../dom.js';
 import { formatDate, formatMoney, t } from '../i18n.js';
+import { readOverview } from './overview.js';
 
-const CARDS = ['overview', 'monthly', 'tariffs', 'car', 'previous', 'profile'];
-const READY = ['overview', 'monthly', 'tariffs', 'car', 'profile'];
+const CARDS = ['overview', 'monthly', 'tariffs', 'car', 'previous', 'profile', 'settings'];
+const READY = ['overview', 'monthly', 'tariffs', 'car', 'profile', 'settings'];
 
-export async function homeView({ state, now }) {
-  const summary = state.years.includes(state.year) && summarise(await api.year(state.year));
+export async function homeView({ state, now, closing }) {
+  const summary = state.years.includes(state.year) && summarise(await readOverview(state.year, closing ?? state.household));
   return h('div', {},
     h('section', { class: 'hero' },
       h('p', { class: 'muted' }, formatDate(now)),

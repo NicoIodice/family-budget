@@ -1,11 +1,13 @@
-// Everything the family has: members, houses with their contracts, and cars. Also the look of the application.
+// Who the family is and what it has: members, properties with their contracts and amounts, and vehicles.
 import { api } from '../api.js';
-import { FUELS, OLDEST_CAR, carProblem, powertrain } from '../car.js';
+import { parseAmount } from '../budget.js';
+import { FUELS, OLDEST_CAR, VEHICLE_KINDS, burnsFuel, canHaveNoFuel, carProblem, electrificationsOf, fuelsOf, savedPlate } from '../car.js';
 import { h } from '../dom.js';
-import { CONTRACT_KINDS, servicesWithout } from '../household.js';
-import { formatShortDate, t } from '../i18n.js';
+import { AMOUNT_KINDS, CONTRACT_KINDS, OWNERSHIPS, PROPERTY_TYPES, amountKindsOf, amountPeriods, isHome, servicesWithout } from '../household.js';
+import { formatMoney, formatNumber, formatShortDate, t } from '../i18n.js';
+import { GENDERS, GENDER_SYMBOLS, TAX_ROLES } from '../members.js';
 import { comboInput, dateInput } from '../popups.js';
-import { carDetails } from './car.js';
+import { carDetails, powertrainName } from './car.js';
 import { button as textButton, field, itemForm, markSent, options } from './forms.js';
 
 const optional = (key) => `${t(key)} (${t('optional')})`;
@@ -15,25 +17,38 @@ const checked = (form, name) => [...form.querySelectorAll(`[name="${name}"]:chec
 /** What must exist first is explained, instead of a form that would be refused. */
 const needs = (key) => h('p', { class: 'needs' }, t(key));
 
+/** The fields of a member. What is not known yet can be left for later. */
+const memberFields = (member) => [
+  h('input', { name: 'name', value: member?.name, maxlength: 40, required: true, placeholder: t('name'), 'aria-label': t('name') }),
+  ...[['gender', GENDERS, 'genders'], ['taxRole', TAX_ROLES, 'taxRoles']].map(([name, values, names]) => field(t(name), h('select', { name },
+    h('option', { value: '' }, t('notDefined')), options(values, member?.[name], (value) => t(`${names}.${value}`))))),
+];
+const readMember = ({ elements }) => ({ name: elements.name.value, gender: elements.gender.value || null, taxRole: elements.taxRole.value || null });
+
+const memberBadges = ({ gender, taxRole }) => [
+  gender && h('span', { class: 'badge gender', role: 'img', tabindex: '0', 'aria-label': t(`genders.${gender}`), 'data-tip': t(`genders.${gender}`) }, `${GENDER_SYMBOLS[gender]}\uFE0E`),
+  taxRole && h('span', { class: 'badge' }, t(`taxRoles.${taxRole}`)),
+];
+
 function memberRow(member, change) {
   const row = h('li', { 'data-member': member.id });
   const button = (key, onclick, className) => h('button', { type: 'button', class: className, onclick }, t(key));
 
   const view = () => row.replaceChildren(
     h('span', { class: 'grow' }, member.name),
-    button('edit', edit),
-    button('remove', askRemove, 'danger'));
+    ...memberBadges(member).filter(Boolean),
+    h('span', { class: 'actions' }, button('edit', edit), button('remove', askRemove, 'danger')));
 
   const edit = () => {
-    const input = h('input', { name: 'name', value: member.name, maxlength: 40, required: true, 'aria-label': t('name') });
-    row.replaceChildren(h('form', {
+    const form = h('form', {
       class: 'inline',
       onsubmit: (event) => {
         event.preventDefault();
-        change(() => api.updateMember(member.id, input.value));
+        change(() => api.updateMember(member.id, readMember(form)));
       },
-    }, input, h('button', { class: 'primary' }, t('save')), button('cancel', view)));
-    input.focus();
+    }, memberFields(member), h('button', { class: 'primary' }, t('save')), button('cancel', view));
+    row.replaceChildren(form);
+    form.elements.name.focus();
   };
 
   const askRemove = () => {
@@ -51,57 +66,21 @@ function memberRow(member, change) {
 
 function membersCard({ state, change }) {
   const { members } = state.config;
-  const input = h('input', { name: 'name', maxlength: 40, required: true, placeholder: t('name'), 'aria-label': t('name') });
+  const form = h('form', {
+    class: 'inline',
+    id: 'add-member',
+    onsubmit: (event) => {
+      event.preventDefault();
+      change(() => api.addMember(readMember(form)));
+    },
+  }, memberFields(), h('button', { class: 'primary' }, t('add')));
   return h('section', { class: 'card', id: 'members' },
     h('h2', {}, t('members')),
     h('p', { class: 'muted' }, t('membersHint')),
     members.length
       ? h('ul', { class: 'rows' }, members.map((member) => memberRow(member, change)))
       : h('p', {}, t('noMembers')),
-    h('form', {
-      class: 'inline',
-      id: 'add-member',
-      onsubmit: (event) => {
-        event.preventDefault();
-        change(() => api.addMember(input.value));
-      },
-    }, input, h('button', { class: 'primary' }, t('add'))));
-}
-
-function ownersCard({ state, change }, years) {
-  const { members, owners } = state.config;
-  const group = (kind) => {
-    // Later years replace earlier ones, so each line shows its most recent name.
-    const lines = new Map(years.flatMap((data) => data[kind].map((line) => [line.id, line.name])));
-    return [h('h3', {}, t(kind)), h('ul', { class: 'rows' }, [...lines].map(([id, name]) => {
-      const key = `${kind}:${id}`;
-      return h('li', {}, h('label', {}, h('span', { class: 'grow' }, name),
-        h('select', { 'data-line': key, onchange: (event) => change(() => api.setOwner(key, event.target.value || null)) },
-          h('option', { value: '' }, t('shared')),
-          members.map((member) => h('option', { value: member.id, selected: owners[key] === member.id }, member.name)))));
-    }))];
-  };
-  return h('section', { class: 'card', id: 'owners' },
-    h('h2', {}, t('owners')),
-    h('p', { class: 'muted' }, t('ownersHint')),
-    group('revenues'), group('expenses'));
-}
-
-function designCard({ state, change }) {
-  const { preferences } = state.config;
-  const choice = (name, values, label) => h('fieldset', {},
-    h('legend', {}, t(name)),
-    h('div', { class: 'choices' }, values.map((value) => h('label', { class: 'choice' },
-      h('input', {
-        type: 'radio', name, value, checked: preferences[name] === value,
-        onchange: () => change(() => api.savePreferences({ [name]: value })),
-      }),
-      name === 'accent' && h('span', { class: `swatch ${value}` }),
-      t(`${label}.${value}`)))));
-  return h('section', { class: 'card', id: 'design' },
-    h('h2', {}, t('design')),
-    choice('theme', ['light', 'dark', 'system'], 'themes'),
-    choice('accent', ['teal', 'blue', 'violet', 'rose'], 'accents'));
+    form);
 }
 
 /** "since 01/01/2030", "until ...", or both. */
@@ -145,6 +124,86 @@ function contractsOf(house, { state, change, now }, catalog) {
   ];
 }
 
+/** One kind of amount of a property: every value it had, with the current one first, and a form for the next one. */
+function amountsOf(house, kind, { state, change }) {
+  const periods = amountPeriods(state.household.amounts, house.id, kind).reverse();
+  const { form, show } = itemForm({
+    id: `${kind}-${house.id}`,
+    addLabel: 'addAmount',
+    collapsed: true,
+    build: (item) => [
+      field(t('monthlyAmount'), h('input', { name: 'amount', required: true, autocomplete: 'off', inputmode: 'decimal', value: item ? formatNumber(item.amount) : null })),
+      field(t('startDate'), dateInput({ type: 'date', name: 'from', required: true, value: item?.from })),
+      field(optional('endDate'), dateInput({ type: 'date', name: 'to', value: item?.to })),
+      h('p', { class: 'muted form-hint' }, t(`amountHints.${kind}`)),
+    ],
+    save: (item, { elements }) => change(() => {
+      const input = { houseId: house.id, kind, amount: parseAmount(elements.amount.value), from: elements.from.value || null, to: elements.to.value || null };
+      markSent(form);
+      return item ? api.updateInHousehold('amounts', item.id, input) : api.addToHousehold('amounts', input);
+    }),
+    remove: (item) => change(() => api.removeFromHousehold('amounts', item.id)),
+  });
+  return h('div', { 'data-amounts': kind },
+    h('h4', {}, t(`amounts.${kind}`)),
+    periods.length > 0
+      ? h('ul', { class: 'rows' }, periods.map((item) => h('li', { 'data-amount': item.item.id },
+        h('span', { class: 'grow' }, t('perMonth', { amount: formatMoney(item.amount) }), h('span', { class: 'muted' }, ` ${period({ from: item.from, to: [item.to, house.to].filter(Boolean).sort()[0] })}`)),
+        textButton('edit', () => show(item.item)))))
+      : h('p', { class: 'muted' }, t('noAmounts')),
+    form);
+}
+
+/** The amounts a property has now, and those it had before. */
+const amountKindsShown = (house, { state }) => AMOUNT_KINDS.filter((kind) =>
+  amountKindsOf(house).includes(kind) || state.household.amounts.some((item) => item.houseId === house.id && item.kind === kind));
+
+const houseDetails = (house) => [
+  house.type ? t(`propertyTypes.${house.type}`) : t('typeMissing'),
+  t(`ownerships.${house.ownership}`), t(house.paysCondominium ? 'withCondominium' : 'withoutCondominium'),
+  ...(house.ownership === 'rented' ? [period(house)] : [
+    house.from && t('boughtSince', { date: formatShortDate(house.from) }), house.to && t('soldSince', { date: formatShortDate(house.to) }),
+  ]),
+].filter(Boolean).join(' · ');
+
+/** The form of a property only asks for what makes sense for its type and situation. */
+function houseFields(house, members) {
+  const select = (name, list, names) => h('select', { name, required: true, onchange: update },
+    name === 'type' && house && !house.type && h('option', { value: '' }, t('notDefined')), options(list, house?.[name], (item) => t(`${names}.${item}`)));
+  const type = select('type', PROPERTY_TYPES, 'propertyTypes');
+  const ownership = select('ownership', OWNERSHIPS, 'ownerships');
+  const pays = h('input', { type: 'checkbox', name: 'paysCondominium', checked: house?.paysCondominium, onchange: () => { chosen = true; } });
+  let chosen = Boolean(house); // until it is chosen, it follows from who owns the property
+  const start = h('span', {});
+  const end = h('span', {});
+  const endInput = dateInput({ type: 'date', name: 'to', value: house?.to });
+  let wasRented = house?.ownership === 'rented';
+  const legend = h('legend', {});
+  const residents = h('fieldset', { class: 'checks' }, legend, members.map((member) =>
+    checkbox(member.name, { name: 'residents', value: member.id, checked: house ? house.residents.includes(member.id) : true })));
+
+  function update() {
+    const values = { type: type.value, ownership: ownership.value };
+    const rented = values.ownership === 'rented';
+    if (!chosen) pays.checked = !rented;
+    start.textContent = optional(rented ? 'startDate' : 'boughtOn');
+    end.textContent = optional(rented ? 'endDate' : 'soldOn');
+    if (rented !== wasRented) endInput.querySelector('input').value = ''; // the end of a rent is not a sale
+    wasRented = rented;
+    legend.textContent = isHome(values) ? t('residents') : optional('users');
+    residents.hidden = values.ownership === 'letOut';
+  }
+  update();
+  return [
+    field(t('houseName'), h('input', { name: 'name', required: true, maxlength: 60, autocomplete: 'off', value: house?.name, placeholder: t('houseExample') })),
+    field(t('propertyType'), type), field(t('ownership'), ownership),
+    field(optional('description'), h('input', { name: 'description', maxlength: 200, autocomplete: 'off', value: house?.description })),
+    field(start, dateInput({ type: 'date', name: 'from', value: house?.from })), field(end, endInput),
+    residents,
+    h('fieldset', { class: 'checks' }, h('label', {}, pays, t('paysCondominium'))),
+  ];
+}
+
 function housesCard(context, catalog) {
   const { state, change } = context;
   const { members } = state.config;
@@ -153,24 +212,10 @@ function housesCard(context, catalog) {
     id: 'house',
     addLabel: 'addHouse',
     collapsed: true,
-    build: (house) => {
-      const pays = h('input', { type: 'checkbox', name: 'paysCondominium', checked: house ? house.paysCondominium : true, onchange: () => { chosen = true; } });
-      let chosen = Boolean(house); // until it is chosen, it follows from who owns the house
-      return [
-        field(t('houseName'), h('input', { name: 'name', required: true, maxlength: 60, autocomplete: 'off', value: house?.name, placeholder: t('houseExample') })),
-        field(optional('description'), h('input', { name: 'description', maxlength: 200, autocomplete: 'off', value: house?.description })),
-        field(t('ownership'), h('select', { name: 'ownership', onchange: ({ target }) => { if (!chosen) pays.checked = target.value === 'owned'; } },
-          options(['owned', 'rented'], house?.ownership, (item) => t(`ownerships.${item}`)))),
-        field(optional('startDate'), dateInput({ type: 'date', name: 'from', value: house?.from })),
-        field(optional('endDate'), dateInput({ type: 'date', name: 'to', value: house?.to })),
-        h('fieldset', { class: 'checks' }, h('legend', {}, t('residents')), members.map((member) =>
-          checkbox(member.name, { name: 'residents', value: member.id, checked: house ? house.residents.includes(member.id) : true }))),
-        h('fieldset', { class: 'checks' }, h('label', {}, pays, t('paysCondominium'))),
-      ];
-    },
+    build: (house) => houseFields(house, members),
     save: (house, { elements }) => change(() => {
       const input = {
-        name: elements.name.value, description: elements.description.value, ownership: elements.ownership.value, paysCondominium: elements.paysCondominium.checked,
+        name: elements.name.value, description: elements.description.value, type: elements.type.value, ownership: elements.ownership.value, paysCondominium: elements.paysCondominium.checked,
         residents: checked(form, 'residents'), from: elements.from.value || null, to: elements.to.value || null,
       };
       markSent(form);
@@ -184,20 +229,25 @@ function housesCard(context, catalog) {
     houses.map((house) => h('article', { class: 'item', 'data-house': house.id },
       h('div', { class: 'item-head' }, h('h3', { class: 'grow' }, house.name), textButton('edit', () => { show(house); form.scrollIntoView?.({ block: 'center' }); })),
       house.description && h('p', {}, house.description),
-      h('p', { class: 'muted' }, [t(`ownerships.${house.ownership}`), t(house.paysCondominium ? 'withCondominium' : 'withoutCondominium'), period(house)].filter(Boolean).join(' · ')),
-      h('p', {}, h('span', { class: 'muted' }, `${t('residents')}: `), members.filter(({ id }) => house.residents.includes(id)).map((member) => member.name).join(', ')),
+      h('p', { class: 'muted' }, houseDetails(house)),
+      house.residents.length > 0 && h('p', {}, h('span', { class: 'muted' }, `${t(isHome(house) ? 'residents' : 'users')}: `), members.filter(({ id }) => house.residents.includes(id)).map((member) => member.name).join(', ')),
+      amountKindsShown(house, context).map((kind) => amountsOf(house, kind, context)),
       h('h4', {}, t('contracts')),
       contractsOf(house, context, catalog))),
     members.length ? form : needs('errors.needMember'));
 }
 
-/** The form of a car says what kind it is, and what makes no sense, while it is being filled in. */
+/** Cars, vans and motorhomes share the makes. The other kinds have their own. */
+const makesOf = (catalog, kind) => (['car', 'van', 'camper'].includes(kind) ? catalog.makes : catalog.others[kind] ?? {});
+
+/** The form of a vehicle only asks for what its kind has, and says what makes no sense while it is being filled in. */
 function carFields(car, form, { state, now }, catalog) {
   const { members } = state.config;
   const newest = now.getFullYear() + 1;
   const years = (from) => Array.from({ length: newest - from + 1 }, (_, index) => newest - index);
+  const kind = h('select', { name: 'vehicleKind', onchange: update }, options(VEHICLE_KINDS, car?.kind ?? 'car', (value) => t(`vehicleKinds.${value}`)));
   const model = comboInput({ name: 'model', required: true, maxlength: 60, value: car?.model, placeholder: t('typeToSearch') },
-    () => (catalog.makes[make.querySelector('input').value] ?? []).map((value) => ({ value })));
+    () => (makesOf(catalog, kind.value)[make.querySelector('input').value] ?? []).map((value) => ({ value })));
   const make = comboInput({
     name: 'make', required: true, maxlength: 40, value: car?.make, placeholder: t('typeToSearch'),
     onchoose: (value) => {
@@ -205,36 +255,51 @@ function carFields(car, form, { state, now }, catalog) {
       if (value !== lastMake) input.value = '';
       lastMake = value;
     },
-  }, () => Object.keys(catalog.makes).map((value) => ({ value })));
+  }, () => Object.keys(makesOf(catalog, kind.value)).map((value) => ({ value })));
   let lastMake = car?.make ?? '';
   const select = (name, list, selected, empty) => h('select', { name, onchange: update },
     empty && h('option', { value: '' }, empty), list.map((value) => h('option', { value, selected: value === selected }, value)));
-  const plugIn = checkbox(t('plugIn'), { name: 'plugIn', checked: car?.plugIn, onchange: update });
+  const electrification = h('select', { name: 'electrification', onchange: update });
+  let listed = null; // the kind whose powertrains are in the list
+  const fuels = h('fieldset', { class: 'checks' }, h('legend', {}, t('carFuels')), FUELS.filter((fuel) => fuel !== 'electric').map((fuel) =>
+    checkbox(t(`fuels.${fuel}`), { name: 'fuels', value: fuel, checked: car?.fuels.includes(fuel), onchange: update })));
   const lpgSince = field(optional('lpgSince'), select('lpgSince', years(OLDEST_CAR), car?.lpgSince, '–'));
   const type = h('p', { class: 'car-type', role: 'status' });
   const plate = h('input', { name: 'plate', maxlength: 12, autocomplete: 'off', placeholder: 'AA-00-AA', value: car?.plate, onchange: update });
 
+  function listElectrifications() {
+    if (listed === kind.value) return;
+    const list = electrificationsOf(kind.value);
+    const selected = listed === null ? car?.electrification : electrification.value;
+    electrification.replaceChildren(...options(list, list.includes(selected) ? selected : 'none', (value) =>
+      t(value === 'none' && !burnsFuel({ kind: kind.value, electrification: value }) ? 'withoutMotor' : `electrifications.${value}`)));
+    listed = kind.value;
+  }
+
   function update() {
+    listElectrifications();
     const values = readCar(form);
     if (!values) return;
-    plugIn.hidden = !(values.fuels.includes('electric') && values.fuels.length > 1);
+    fuels.hidden = !burnsFuel(values);
     lpgSince.hidden = !values.fuels.includes('lpg');
-    const kind = powertrain(values);
-    const problem = values.fuels.length > 0 && carProblem(values, now.getFullYear());
+    const missing = !values.fuels.length && !canHaveNoFuel(values);
+    const problem = !missing && carProblem({ ...values, plate: savedPlate(values.kind, values.plate) }, now.getFullYear());
     type.replaceChildren(
-      ...(kind ? [h('span', { class: 'muted' }, `${t('carType')}: `), h('strong', {}, t(`powertrains.${kind}`))] : [h('span', { class: 'muted' }, t('carTypeHint'))]),
+      ...(missing ? [h('span', { class: 'muted' }, t('carTypeHint'))] : [h('span', { class: 'muted' }, `${t('carType')}: `), h('strong', {}, powertrainName(values))]),
+      ...(fuels.hidden && values.electrification === 'none' ? [] : [h('span', { class: 'muted' }, t(`electrificationHints.${values.electrification}`))]),
       ...(problem ? [h('span', { class: 'status bad' }, t(`errors.${problem}`))] : []));
   }
+  listElectrifications();
   queueMicrotask(update); // the fields are in the form only after this function returns
   return [
+    field(t('vehicleKind'), kind),
     field(t('owner'), h('select', { name: 'ownerId' }, members.map((member) => h('option', { value: member.id, selected: member.id === car?.ownerId }, member.name)))),
     field(t('carMake'), make), field(t('carModel'), model),
     field(optional('carVersion'), h('input', { name: 'version', maxlength: 40, autocomplete: 'off', value: car?.version, placeholder: '1.2 TSI' })),
     field(t('carYear'), select('year', years(OLDEST_CAR), car?.year ?? now.getFullYear())),
     field(optional('plate'), plate),
-    h('fieldset', { class: 'checks' }, h('legend', {}, t('carFuels')),
-      FUELS.map((fuel) => checkbox(t(`fuels.${fuel}`), { name: 'fuels', value: fuel, checked: car?.fuels.includes(fuel), onchange: update })), plugIn),
-    lpgSince,
+    field(t('electrification'), electrification),
+    fuels, lpgSince,
     field(optional('notes'), h('input', { name: 'notes', maxlength: 500, value: car?.notes })),
     type,
   ];
@@ -242,11 +307,13 @@ function carFields(car, form, { state, now }, catalog) {
 
 function readCar(form) {
   const { elements } = form;
-  if (!elements.plugIn) return null;
-  const fuels = checked(form, 'fuels');
+  if (!elements.electrification) return null;
+  const chosen = { kind: elements.vehicleKind.value, electrification: elements.electrification.value };
+  const fuels = fuelsOf(chosen, checked(form, 'fuels'));
   return {
+    ...chosen, fuels,
     ownerId: elements.ownerId.value, make: elements.make.value, model: elements.model.value, version: elements.version.value,
-    year: Number(elements.year.value), fuels, plugIn: elements.plugIn.checked && fuels.includes('electric') && fuels.length > 1,
+    year: Number(elements.year.value),
     lpgSince: fuels.includes('lpg') && elements.lpgSince.value ? Number(elements.lpgSince.value) : null,
     plate: elements.plate.value.trim(), notes: elements.notes.value,
   };
@@ -282,12 +349,10 @@ function carsCard(context, catalog) {
 }
 
 export async function profileView(context) {
-  const [catalog, ...years] = await Promise.all([api.catalog(), ...context.state.years.map(api.year)]);
+  const catalog = await api.catalog();
   return h('div', { class: 'narrow' },
     h('h1', {}, t('tabs.profile')),
     membersCard(context),
     housesCard(context, catalog),
-    carsCard(context, catalog),
-    designCard(context),
-    years.length > 0 && context.state.config.members.length > 0 && ownersCard(context, years));
+    carsCard(context, catalog));
 }

@@ -7,7 +7,7 @@ import { createQueue, edit as editDocument, find, yearlyList, yearsWith } from '
 import { createHistory } from './history.js';
 import { createHousehold } from './household.js';
 import {
-  DEFAULT_CONFIG, ValidationError, checkExpenseYear, validateBill, validateEntry, validateItems, validateMaintenance,
+  DEFAULT_APPLICATION, DEFAULT_BUDGET, ValidationError, checkExpenseYear, validateBill, validateEntry, validateItems, validateMaintenance,
   validatePreferences, validateReading, validateRefuel, validateTariff, validateYear,
 } from './schema.js';
 
@@ -20,16 +20,17 @@ function upgradeFood(saved) {
 /**
  * Everything the application can read and save. It works with any storage adapter (see storage/json-files.js).
  * Each document is kept apart, and what belongs to a year is in the folder of that year:
- *   config                               line ownership, closed years and preferences
- *   household/<list>                     members, houses, contracts and cars
+ *   household/<list>                     what the family has: members, properties, contracts, amounts and vehicles
+ *   settings/budget                      line ownership, closed years and answers to the notices
+ *   settings/application                 language, look and order of the cards
  *   catalog/<list>                       the companies and vehicles offered in the forms
  *   tariffs/<supply>                     the prices of water, electricity or gas, with the date each started
  *   years/<year>/overview                the overview
  *   years/<year>/food                    the purchases
  *   years/<year>/bills-<kind>            one kind of bill (water, telecom, ...), of every house
  *   years/<year>/readings-<kind>         the readings whose bill counts for the year
- *   years/<year>/car-refuels             the refuels that count for the year
- *   years/<year>/car-maintenance         the maintenance and charges that count for the year
+ *   years/<year>/vehicle-refuels         the refuels that count for the year
+ *   years/<year>/vehicle-maintenance     the maintenance and charges that count for the year
  *   years/<year>/closing                 what was calculated when the year was closed (see closing.js)
  */
 export function createStore(adapter) {
@@ -40,11 +41,11 @@ export function createStore(adapter) {
   const yearOfMonth = (field) => (item) => Number(item[field].slice(0, 4));
   /** A closed year only shows what it had. To change it, it is opened again. */
   async function checkOpen(year) {
-    if ((await storage.read('config'))?.closedYears?.includes(year)) throw new ValidationError('yearClosed', 409);
+    if ((await storage.read('settings/budget'))?.closedYears.includes(year)) throw new ValidationError('yearClosed', 409);
   }
   const carLists = {
-    refuels: yearlyList(storage, 'car-refuels', yearOfMonth('month'), checkOpen),
-    maintenance: yearlyList(storage, 'car-maintenance', yearOfMonth('month'), checkOpen),
+    refuels: yearlyList(storage, 'vehicle-refuels', yearOfMonth('month'), checkOpen),
+    maintenance: yearlyList(storage, 'vehicle-maintenance', yearOfMonth('month'), checkOpen),
   };
   const readings = Object.fromEntries(Object.keys(METERS).map((kind) => [kind, yearlyList(storage, `readings-${kind}`, yearOfMonth('billMonth'), checkOpen)]));
   const carEntries = async () => (await Promise.all(Object.values(carLists).map((list) => list.all()))).flat();
@@ -69,6 +70,9 @@ export function createStore(adapter) {
         await updateTariffs(supply, ({ tariffs }) => tariffs.filter(ofHouse(from)).forEach((tariff) => { tariff.houseId = to; }));
       }
     },
+    forgetOwner: (id) => updateBudget((budget) => {
+      budget.owners = Object.fromEntries(Object.entries(budget.owners).filter(([, owner]) => owner !== id));
+    }),
     carEntries: async (id) => (await carEntries()).filter((entry) => entry.carId === id),
     contractHasData: async ({ kind, houseId }) => await hasBills(kind, houseId) || hasReadings(kind, houseId),
     async houseHasData(id) {
@@ -85,18 +89,17 @@ export function createStore(adapter) {
     return houseId;
   }
 
-  /** The configuration, with the members of the household. */
+  const withDefaults = (defaults) => (saved) => ({ ...structuredClone(defaults), ...saved });
+  const [budgetOf, applicationOf] = [withDefaults(DEFAULT_BUDGET), withDefaults(DEFAULT_APPLICATION)];
+  const updateBudget = (change) => edit('settings/budget', budgetOf, change);
+
+  /** The settings of the budget and of the application, with the members of the household. */
   async function getConfig() {
-    return { ...withDefaults((await storage.read('config')) ?? {}), members: await household.getMembers() };
+    const [budget, application, members] = await Promise.all([storage.read('settings/budget'), storage.read('settings/application'), household.getMembers()]);
+    const { owners, closedYears, noCar, tariffsChecked } = budgetOf(budget);
+    const { language, theme, accent, cards } = applicationOf(application);
+    return { members, owners, closedYears, preferences: { language, theme, accent, cards, noCar, tariffsChecked } };
   }
-
-  const withDefaults = (saved) => ({
-    ...structuredClone(DEFAULT_CONFIG),
-    ...saved,
-    preferences: { ...DEFAULT_CONFIG.preferences, ...saved?.preferences },
-  });
-
-  const updateConfig = (change) => edit('config', withDefaults, change);
 
   const updateFood = async (year, change) => {
     checkExpenseYear(year);
@@ -106,7 +109,7 @@ export function createStore(adapter) {
   const readFood = async (year) => upgradeFood(await storage.read(`years/${year}/food`));
 
   /** The years with purchases, bills or costs of a car. */
-  const listExpenseYears = () => yearsWith(storage, /^(food|bills-[a-z]+|car-[a-z]+)$/);
+  const listExpenseYears = () => yearsWith(storage, /^(food|bills-[a-z]+|vehicle-[a-z]+)$/);
 
   /** Every purchase of every year, with the budget year it belongs to. */
   async function listFood() {
@@ -175,7 +178,7 @@ export function createStore(adapter) {
           .map(([houseId, items]) => ({ key: slotKey(kind, houseId), kind, houseId, items }))),
       }));
       history.forget(); // nothing done before can change a closed year
-      return updateConfig((data) => {
+      return updateBudget((data) => {
         data.closedYears = [...data.closedYears, year].sort();
         return { closedYears: data.closedYears };
       });
@@ -184,7 +187,7 @@ export function createStore(adapter) {
     /** Opens a closed year again. What is calculated follows the current tariffs, until it is closed once more. */
     reopenYear: (year) => exclusive(async () => {
       if (!(await getConfig()).closedYears.includes(year)) throw new ValidationError('yearNotFound', 404);
-      const result = await updateConfig((data) => {
+      const result = await updateBudget((data) => {
         data.closedYears = data.closedYears.filter((closed) => closed !== year);
         return { closedYears: data.closedYears };
       });
@@ -322,7 +325,7 @@ export function createStore(adapter) {
     /** Assigns a budget line to a member, or to the whole family with null. */
     setOwner: async (line, memberId) => {
       const members = await household.getMembers();
-      return updateConfig((config) => {
+      return updateBudget((config) => {
         if (!/^(revenues|expenses):[a-z0-9-]+$/.test(line ?? '')) throw new ValidationError('invalidLine');
         if (memberId === null) delete config.owners[line];
         else config.owners[line] = find(members, memberId, 'memberNotFound').id;
@@ -331,11 +334,18 @@ export function createStore(adapter) {
     },
 
     /** Only what is given changes. A page without an order goes back to the normal one. */
-    updatePreferences: (input) => updateConfig(({ preferences }) => {
+    async updatePreferences(input) {
       const { cards, ...others } = validatePreferences(input);
-      Object.assign(preferences, others);
-      preferences.cards = Object.fromEntries(Object.entries({ ...preferences.cards, ...cards }).filter(([, order]) => order.length > 0));
-      return preferences;
-    }),
+      const part = (defaults) => Object.fromEntries(Object.entries(others).filter(([name]) => Object.hasOwn(defaults, name)));
+      const [budget, application] = [part(DEFAULT_BUDGET), part(DEFAULT_APPLICATION)];
+      if (Object.keys(budget).length) await updateBudget((saved) => { Object.assign(saved, budget); });
+      if (cards || Object.keys(application).length) {
+        await edit('settings/application', applicationOf, (saved) => {
+          Object.assign(saved, application);
+          saved.cards = Object.fromEntries(Object.entries({ ...saved.cards, ...cards }).filter(([, order]) => order.length > 0));
+        });
+      }
+      return (await getConfig()).preferences;
+    },
   };
 }

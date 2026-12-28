@@ -3,14 +3,16 @@
 import { withDistances } from '../public/js/car.js';
 import { tariffsOf, withEstimates } from '../public/js/tariffs.js';
 
+export const CLOSING_VERSION = 2; // version 2 has members, properties and vehicles with the fields of household/
+
 export function closingOf(year, { config, household, readings, tariffs, refuels }) {
   const inYear = (text) => text.startsWith(`${year}-`);
   const { members, owners } = config;
-  const { houses, contracts, cars } = household;
+  const { houses, contracts, amounts, cars } = household;
   return {
-    schemaVersion: 1,
+    schemaVersion: CLOSING_VERSION,
     year,
-    members, owners, houses, contracts, cars,
+    members, owners, houses, contracts, amounts, cars,
     // Readings taken this year that count for the next one are mentioned too.
     readings: Object.fromEntries(readings.map(({ key, kind, houseId, items }) => [key,
       withEstimates(kind, items, tariffsOf(tariffs, houseId))

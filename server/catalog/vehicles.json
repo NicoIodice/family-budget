@@ -1,5 +1,5 @@
 {
-  "version": 1,
+  "version": 2,
   "makes": {
     "Abarth": ["124 Spider","500","500e","595","600e","695","Grande Punto","Punto Evo"],
     "Alfa Romeo": ["145","146","147","155","156","159","164","166","4C","Brera","Giulia","Giulietta","GT","GTV","Junior","MiTo","Spider","Stelvio","Tonale"],
@@ -60,5 +60,11 @@
     "Volkswagen": ["Amarok","Arteon","Beetle","Bora","Caddy","California","Caravelle","CC","Corrado","Crafter","Eos","Fox","Golf","Golf Plus","Golf Sportsvan","ID.3","ID.4","ID.5","ID.7","ID. Buzz","Jetta","Lupo","Multivan","New Beetle","Passat","Passat CC","Phaeton","Polo","Scirocco","Sharan","T-Cross","T-Roc","Taigo","Tayron","Tiguan","Tiguan Allspace","Touareg","Touran","Transporter","up!","Vento"],
     "Volvo": ["240","340","440","460","480","740","850","940","C30","C40","C70","EC40","ES90","EX30","EX40","EX90","S40","S60","S70","S80","S90","V40","V50","V60","V70","V90","XC40","XC60","XC70","XC90"],
     "XPeng": ["G6","G9","P7"]
+  },
+  "others": {
+    "motorcycle": {"Aprilia": [], "Benelli": [], "BMW": [], "CFMOTO": [], "Ducati": [], "Harley-Davidson": [], "Honda": [], "Husqvarna": [], "Kawasaki": [], "Keeway": [], "KTM": [], "Kymco": [], "Moto Guzzi": [], "Peugeot": [], "Piaggio": [], "Royal Enfield": [], "Suzuki": [], "SYM": [], "Triumph": [], "Vespa": [], "Yamaha": []},
+    "boat": {"Bayliner": [], "Bavaria": [], "Beneteau": [], "Jeanneau": [], "Quicksilver": [], "Sea Ray": [], "Zodiac": []},
+    "bicycle": {"B'Twin": [], "BH": [], "Cannondale": [], "Cube": [], "Giant": [], "Merida": [], "Orbea": [], "Rockrider": [], "Scott": [], "Specialized": [], "Trek": []},
+    "scooter": {"Ninebot": [], "Segway": [], "Xiaomi": []}
   }
 }

@@ -35,21 +35,24 @@ Data folder, with each kind of data in its own file:
 
 | File | Content |
 | --- | --- |
-| `config.json` | Line ownership, closed years, preferences |
-| `household/<list>.json` | Members, houses, contracts and cars |
-| `catalog/<list>.json` | The companies and car models offered in the forms, with those typed by hand |
+| `household/<list>.json` | Who the family is and what it has: `members`, `properties`, `contracts`, `amounts` (rents and condominiums, with the date each started) and `vehicles` |
+| `settings/budget.json` | How the budget is managed: line ownership, closed years, answers to the notices |
+| `settings/application.json` | Language, look and order of the cards |
+| `catalog/<list>.json` | The companies and vehicle models offered in the forms, with those typed by hand |
 | `years/<year>/overview.json` | The overview of the year |
 | `years/<year>/food.json` | The purchases |
-| `years/<year>/bills-<kind>.json` | One kind of bill (water, telecom, ...), of every house |
+| `years/<year>/bills-<kind>.json` | One kind of bill (water, telecom, rent, ...), of every property |
 | `years/<year>/readings-<kind>.json` | The meter readings whose bill counts for the year |
-| `years/<year>/car-refuels.json`, `car-maintenance.json` | The costs of the cars that count for the year |
+| `years/<year>/vehicle-refuels.json`, `vehicle-maintenance.json` | The costs of the vehicles that count for the year |
 | `years/<year>/closing.json` | What was calculated when the year was closed, which no longer changes |
-| `tariffs/<supply>.json` | The prices of water, electricity and gas of each house, with the date each started |
+| `tariffs/<supply>.json` | The prices of water, electricity and gas of each property, with the date each started |
 | `backup/<date>/` | A copy of everything, made before a folder of an earlier version is converted |
 
 `server/store.js` holds what the application can do with the data. `server/storage/json-files.js` is the adapter that keeps it in files; a database needs another adapter with the same five functions. `server/history.js` remembers the last changes so that they can be undone, until the application stops. `server/migrate.js` converts folders of earlier versions when the application starts.
 
-The lists of companies and car models are in `server/catalog/`. After changing one, increase its `version`: the data folder is then updated, and keeps what was typed by hand.
+In the code a property is a "house" and a vehicle is a "car".
+
+The lists of companies and vehicle models are in `server/catalog/`. After changing one, increase its `version`: the data folder is then updated, and keeps what was typed by hand.
 
 ## Adding receipts
 

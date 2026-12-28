@@ -10,7 +10,8 @@ import { AMOUNT_KINDS, CONTRACT_KINDS, OWNERSHIPS, PROPERTY_TYPES, amountKindsOf
 import { formatMoney, formatNumber, formatPlain, formatShortDate, t } from '../i18n.js';
 import { GENDERS, GENDER_SYMBOLS, TAX_ROLES } from '../members.js';
 import { comboInput, dateInput } from '../popups.js';
-import { carDetails, endText, powertrainName } from './car.js';
+import { vehicleIcon } from '../vehicle-icons.js';
+import { endText, powertrainName, powertrainText } from './car.js';
 import { button as textButton, field, itemForm, markSent, options, requiredNote, section, star } from './forms.js';
 
 const checkbox = (label, attributes) => h('label', {}, h('input', { type: 'checkbox', ...attributes }), label);
@@ -32,12 +33,29 @@ const memberBadges = ({ gender, taxRole }) => [
   taxRole && h('span', { class: 'badge' }, t(`taxRoles.${taxRole}`)),
 ];
 
-function memberRow(member, change) {
+/** Those in use come first. */
+const inUseFirst = (cars) => cars.toSorted((a, b) => Boolean(a.endedOn) - Boolean(b.endedOn));
+
+/** Shows the card of a vehicle, and marks it for a moment. */
+function goToVehicle(id) {
+  const card = document.getElementById(`vehicle-${id}`);
+  card.scrollIntoView?.({ block: 'center' });
+  card.focus({ preventScroll: true });
+  card.classList.remove('found-here');
+  card.getBoundingClientRect(); // so that the mark starts again when the same one is chosen twice
+  card.classList.add('found-here');
+}
+
+const vehicleBadge = (car) => h('button', {
+  type: 'button', class: car.endedOn ? 'badge vehicle-badge ended' : 'badge vehicle-badge', 'aria-label': t('seeVehicle', { name: car.name }), 'data-tip': endText(car), onclick: () => goToVehicle(car.id),
+}, vehicleIcon(car.kind, 18), car.name);
+
+function memberRow(member, cars, change) {
   const row = h('li', { 'data-member': member.id });
   const button = (key, onclick, className) => h('button', { type: 'button', class: className, onclick }, t(key));
 
   const view = () => row.replaceChildren(
-    h('span', { class: 'grow' }, member.name),
+    h('div', { class: 'grow' }, member.name, cars.length > 0 && h('div', { class: 'vehicle-badges' }, inUseFirst(cars).map(vehicleBadge))),
     ...memberBadges(member).filter(Boolean),
     h('span', { class: 'actions' }, button('edit', edit), button('remove', askRemove, 'danger')));
 
@@ -68,6 +86,7 @@ function memberRow(member, change) {
 
 function membersCard({ state, change }) {
   const { members } = state.config;
+  const { cars } = state.household;
   const form = h('form', {
     class: 'entry-form',
     id: 'add-member',
@@ -80,7 +99,7 @@ function membersCard({ state, change }) {
     h('h2', {}, t('members')),
     h('p', { class: 'muted' }, t('membersHint')),
     members.length
-      ? h('ul', { class: 'rows' }, members.map((member) => memberRow(member, change)))
+      ? h('ul', { class: 'rows' }, members.map((member) => memberRow(member, cars.filter(({ ownerId }) => ownerId === member.id), change)))
       : h('p', {}, t('noMembers')),
     form);
 }
@@ -387,6 +406,29 @@ function readCar(form) {
   };
 }
 
+/** A vehicle: what it is, whether it is still used, and what is known about it. */
+function vehicleCard(car, members, edit) {
+  const { registration } = car;
+  const engine = [registration?.engineSize && `${formatPlain(registration.engineSize)} cm³`, registration?.power && `${formatPlain(registration.power)} kW`].filter(Boolean).join(' · ');
+  const facts = [
+    [t('owner'), members.find(({ id }) => id === car.ownerId)?.name ?? t('noOwner')],
+    [t('electrification'), powertrainText(car)],
+    [t('engine'), engine],
+    [t('lpgSince'), car.lpgSince],
+    [t('plate'), car.plate],
+    [t('registration.date'), registration?.date && formatShortDate(registration.date)],
+    [t('registration.color'), registration?.color],
+    [t('remarks'), car.notes],
+  ].filter(([, value]) => value);
+  return h('li', { class: car.endedOn ? 'item vehicle ended' : 'item vehicle', id: `vehicle-${car.id}`, 'data-car': car.id, tabindex: '-1' },
+    h('div', { class: 'item-head' },
+      h('span', { class: 'vehicle-picture' }, vehicleIcon(car.kind, 30)),
+      h('div', { class: 'grow' }, h('h3', {}, car.name), h('div', { class: 'muted' }, `${t(`vehicleKinds.${car.kind}`)} · ${car.year}`)),
+      h('span', { class: car.endedOn ? 'status neutral' : 'status good' }, endText(car) ?? t('vehicleActive')),
+      h('button', { type: 'button', onclick: ({ target }) => edit(car, target.closest('li')) }, t('edit'))),
+    h('dl', { class: 'facts' }, facts.map(([name, value]) => h('div', {}, h('dt', {}, name), h('dd', {}, value)))));
+}
+
 function carsCard(context, catalog) {
   const { state, change } = context;
   const { members } = state.config;
@@ -409,10 +451,7 @@ function carsCard(context, catalog) {
   return h('section', { class: 'card', id: 'cars' },
     h('h2', {}, t('cars')),
     h('p', { class: 'muted' }, t('carsHint')),
-    cars.length > 0 && h('ul', { class: 'rows' }, cars.toSorted((a, b) => Boolean(a.endedOn) - Boolean(b.endedOn)).map((car) => h('li', { 'data-car': car.id },
-      h('div', { class: 'grow' }, h('strong', {}, car.name), car.endedOn && [' ', h('span', { class: 'badge' }, endText(car))], h('div', { class: 'muted' }, carDetails(car)),
-        h('div', {}, h('span', { class: 'muted' }, `${t('owner')}: `), members.find(({ id }) => id === car.ownerId)?.name ?? t('noOwner'))),
-      h('button', { type: 'button', onclick: ({ target }) => show(car, target.closest('li')) }, t('edit'))))),
+    cars.length > 0 && h('ul', { class: 'vehicles' }, inUseFirst(cars).map((car) => vehicleCard(car, members, show))),
     members.length > 0 && !cars.length && h('label', { class: 'no-car' }, h('input', {
       type: 'checkbox', id: 'no-car', checked: state.config.preferences.noCar, onchange: ({ target }) => change(() => api.savePreferences({ noCar: target.checked })),
     }), t('noCarHint')),

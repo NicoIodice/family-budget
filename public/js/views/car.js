@@ -35,13 +35,18 @@ export function powertrainName(car) {
 /** When and why a vehicle left the family, such as "scrapped on 01/02/30". Null while it is used. */
 export const endText = ({ endedOn, endReason }) => (endedOn ? t(`endedSince.${endReason}`, { date: formatShortDate(endedOn) }) : null);
 
-/** What a vehicle is, in one line: Car · 2010 · Bi-fuel: LPG + Petrol · AA-00-AA */
-export function carDetails(car) {
+/** What moves a vehicle, with its fuels: Bi-fuel: LPG + Petrol */
+export function powertrainText(car) {
   const type = powertrainName(car);
   const fuels = FUELS.filter((fuel) => car.fuels.includes(fuel)).map(fuelName).join(' + ');
-  const lpg = car.lpgSince ? t('lpgFrom', { year: car.lpgSince }) : null;
   const known = !fuels || fuels === type || car.electrification === 'bev'; // the type already says the fuel
-  return [t(`vehicleKinds.${car.kind}`), car.year, known ? type : `${type}: ${fuels}`, lpg, car.plate, car.notes].filter(Boolean).join(' · ');
+  return known ? type : `${type}: ${fuels}`;
+}
+
+/** What a vehicle is, in one line: Car · 2010 · Bi-fuel: LPG + Petrol · AA-00-AA */
+export function carDetails(car) {
+  const lpg = car.lpgSince ? t('lpgFrom', { year: car.lpgSince }) : null;
+  return [t(`vehicleKinds.${car.kind}`), car.year, powertrainText(car), lpg, car.plate, car.notes].filter(Boolean).join(' · ');
 }
 
 function carCard(car, data, { members }) {

@@ -988,7 +988,7 @@ test('the profile: members, houses, contracts and cars', async (t) => {
     type('vehicle', { plate: 'aa 00 aa' });
     submit('vehicle');
     await until(() => $('[data-car]'));
-    assert.match($('[data-car]').textContent, /Renault ClioCarro · 2020 · Híbrido plug-in \(PHEV\): Gasolina \+ Eletricidade · AA-00-AA.*Ana/);
+    assert.match($('[data-car]').textContent, /Renault ClioCarro · 2020Ativo.*ProprietárioAna.*Híbrido plug-in \(PHEV\): Gasolina \+ Eletricidade.*AA-00-AA/);
   });
 
   await t.test('the registration certificate of a vehicle can be filled in as it is printed', async () => {
@@ -1045,6 +1045,16 @@ test('the profile: members, houses, contracts and cars', async (t) => {
     [...document.querySelectorAll('#house-form .actions button')][1].click();
   });
 
+  await t.test('each member has a badge for every vehicle, which leads to its card', () => {
+    const badges = [...document.querySelectorAll('#members .vehicle-badge')];
+    assert.deepEqual(badges.map((badge) => badge.textContent), ['Renault Clio']);
+    assert.match(badges[0].closest('li').textContent, /^Ana/);
+    assert.equal(badges[0].querySelector('svg').dataset.kind, 'car');
+    badges[0].click();
+    assert.equal(document.activeElement, $('[data-car]'));
+    assert.ok($('[data-car]').classList.contains('found-here'));
+  });
+
   await t.test('a vehicle can leave the family, and the date is asked for', async () => {
     assert.deepEqual(texts('#view .card h2').slice(0, 3), ['Membros da família', 'Veículos', 'Imóveis']);
     $('[data-car] button').click();
@@ -1056,12 +1066,13 @@ test('the profile: members, houses, contracts and cars', async (t) => {
     assert.match($('.car-type').textContent, /data da baixa/);
     type('vehicle', { endedOn: `${YEAR}-03-04` });
     submit('vehicle');
-    await until(() => $('[data-car] .badge'));
-    assert.match($('[data-car] .badge').textContent, /^vendido em 04\/03/);
+    await until(() => $('[data-car].ended'));
+    assert.match($('[data-car] .status').textContent, /^vendido em 04\/03/);
+    assert.ok($('#members .vehicle-badge.ended'));
     $('[data-car] button').click();
     type('vehicle', { endReason: '' });
     submit('vehicle');
-    await until(() => !$('[data-car] .badge'));
+    await until(() => !$('[data-car].ended'));
     assert.equal((await store.getHousehold()).cars[0].endedOn, null);
   });
 

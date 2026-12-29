@@ -2,8 +2,6 @@
 import { MONTHS, sum } from './budget.js';
 
 export const INCOME_KINDS = ['salary', 'mealAllowance', 'holidayBonus', 'christmasBonus', 'bonus', 'freelance', 'pension', 'benefit', 'other'];
-/** Those that are normally received once a year, and not every month. */
-export const ONCE_KINDS = ['holidayBonus', 'christmasBonus', 'bonus'];
 
 /** The green receipts that are not frequent are one line together, whoever they are for. */
 const isOccasional = ({ kind, once }) => kind === 'freelance' && once;

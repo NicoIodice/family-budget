@@ -456,6 +456,35 @@ select:disabled::picker-icon { display: none; }
 .choices legend { margin-bottom: 6px; }
 .choices label { display: flex; flex-direction: row; align-items: center; gap: 8px; width: auto; }
 #without-revenues { margin-bottom: 14px; }
+.benefit { display: grid; gap: 8px; padding-top: 10px; border-top: 1px solid var(--line); }
+.benefit:first-child { padding-top: 0; border-top: 0; }
+.benefit > .check { font-weight: 600; }
+.benefit > fieldset, fieldset.cards { min-width: 0; margin: 0; }
+.benefit > fieldset:disabled { opacity: 0.6; }
+.benefit .add-part { justify-self: start; }
+.entry-form .check input[type='checkbox'] { flex: none; }
+.pay-summary .rows { margin: 0; }
+.pay-summary .net { white-space: nowrap; }
+.pay-summary > p { margin: 8px 0 0; }
+@media (max-width: 480px) {
+  .salary-fields .fields { grid-template-columns: minmax(0, 1fr); }
+  .salary-fields .wide { grid-column: auto; }
+  .pay-summary .rows > li { flex-direction: column; align-items: flex-start; gap: 2px; }
+}
+.popup .saved { flex: none; margin: 0; padding: 10px var(--side); background: color-mix(in srgb, var(--good) 14%, var(--surface)); font-weight: 600; }
+.popup .saved:empty { display: none; }
+.year-calendar { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 16px; }
+.year-calendar h6 { margin: 0; font-size: 0.9rem; text-transform: capitalize; }
+.year-calendar p { margin: 0; font-size: 0.78rem; }
+.year-calendar :is(button, b) { display: grid; place-items: center; min-height: 32px; padding: 0; border: 1px solid transparent; border-radius: 6px; background: none; font-size: 0.85rem; font-weight: 400; user-select: none; }
+.year-calendar button { background: var(--surface); }
+.year-calendar button:hover { border-color: var(--accent); }
+.year-calendar button[aria-pressed='true'], .calendar-legend .vacation { background: var(--accent); color: var(--on-accent); font-weight: 600; }
+.year-calendar .weekend { color: var(--muted); }
+.year-calendar .holiday, .calendar-legend .holiday { background: var(--warning-soft); }
+.calendar-legend { display: flex; flex-wrap: wrap; gap: 4px 14px; font-size: 0.86rem; }
+.calendar-legend i { display: inline-block; width: 12px; height: 12px; margin-right: 6px; border-radius: 3px; vertical-align: -1px; }
+.calendar-legend .weekend { border: 1px solid var(--line); }
 .pending { background: var(--warning-soft); color: var(--text); }
 .member-group > * { padding-top: 12px; font-weight: 650; }
 .of-member > th:first-child { padding-left: 24px; }

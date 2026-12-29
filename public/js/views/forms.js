@@ -189,7 +189,7 @@ export function itemForm({ id, build, save, remove, addLabel, addIcon, saveLabel
   const show = (item, target = null) => {
     rest();
     open(item, target);
-    if (item || !alwaysOpen) form.querySelector('input:not([type="hidden"]), select').focus();
+    if (item || !alwaysOpen) form.querySelector('input:not([type="hidden"]), select')?.focus();
   };
   rest();
   return { form, show, place };

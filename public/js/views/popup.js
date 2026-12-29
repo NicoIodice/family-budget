@@ -55,14 +55,33 @@ export const askConfirm = ({ title, about, text, action, back = t('cancel'), ico
 
 /**
  * A popup about something that is saved apart, such as a phone, with its lists and forms. draw(context) gives its content,
- * where context.leave() closes it, and a change that is saved closes it.
+ * where context.leave() closes it, and a change that is saved closes it. With "stays" it is drawn again instead, with what was
+ * saved, so that more can be added. It closes when draw() gives nothing, because what it was about is gone.
  */
-export function openPopup(context, { draw, ...frame }) {
+export function openPopup(context, { draw, stays = false, ...frame }) {
+  const saved = h('p', { class: 'saved', role: 'status' });
   const change = async (action, message) => {
-    const saved = await context.change(action, message);
-    if (saved) opened.close();
-    return saved;
+    // Only one form is saved, and what was typed in the others would be lost.
+    if (stays && [...opened.body.querySelectorAll('form')].filter((form) => changed.has(form)).length > 1
+      && !await askConfirm({ title: t('discardOthers'), text: t('discardOthersHint'), action: t('saveAnyway'), back: t('keepEditing'), icon: 'warning' })) return false;
+    const isSaved = await context.change(action, message);
+    if (isSaved && stays) {
+      fill();
+      saved.replaceChildren([message ?? t('saved')].flat().join(' · '));
+    } else if (isSaved) opened.close();
+    return isSaved;
   };
   const opened = openFrame({ id: 'popup', ...frame });
-  opened.body.append(...[draw({ ...context, change, leave: () => opened.leave() })].flat(Infinity).filter(Boolean));
+  function fill() {
+    const parts = [draw({ ...context, change, leave: () => opened.leave() })].flat(Infinity).filter(Boolean);
+    if (!parts.length) return opened.close();
+    const { scrollTop } = opened.body;
+    opened.body.replaceChildren(...parts);
+    opened.body.scrollTop = scrollTop;
+  }
+  if (stays) {
+    opened.dialog.querySelector('.problem').after(saved);
+    opened.body.addEventListener('input', () => saved.replaceChildren());
+  }
+  fill();
 }

@@ -9,6 +9,7 @@ import {
   ADDRESS_TEXTS, AMOUNT_KINDS, BUILDING_TYPES, HOUSE_CONTRACTS, MEMBER_CONTRACTS, OLDEST_MATRIX_YEAR, OWNERSHIPS, PROPERTY_TYPES, TAX_TEXTS, TAX_VALUES, emptyTaxRecord, isHome, isPostalCode, isSameCompany, kindsClash, placeOf, savedPostalCode,
 } from '../public/js/household.js';
 import { INCOME_KINDS, isSameIncome } from '../public/js/incomes.js';
+import { TAX_SITUATIONS } from '../public/js/irs.js';
 import { LONE_OCCUPATIONS, OCCUPATIONS } from '../public/js/work.js';
 import { GENDERS, MEMBER_END_REASONS, TAX_ROLES, UNIQUE_TAX_ROLES, isNif, savedNif } from '../public/js/members.js';
 import { PERCENT_FIELDS, SUPPLIES } from '../public/js/tariffs.js';
@@ -265,23 +266,48 @@ export function validateIncome(input, members, others) {
   return income;
 }
 
+const isMonthNumber = (month) => Number.isInteger(month) && month >= 1 && month <= 12;
+
 /**
- * What a company pays a member from a payslip on, in net amounts: the salary of a month, each bonus with the month of its payslip
- * (1 to 12), the meal allowance of a day, and the day of the month it is paid. Carnival and the holiday of the municipality ("06-24") are only for who has them.
+ * What a company pays a member from a payslip on. "base" is the gross amount of a month, with the discounts: the social security
+ * and the tax, in percentage (no taxRate means the official tables, for the situation and the dependants), and others in euros.
+ * What is not received is null: the meal allowance of a day, each bonus with the month of its payslip (1 to 12; without an amount
+ * it is the same as the salary) and the prize, an amount or a percentage of the year, in equal parts, one in each of its months.
+ * Carnival and the holiday of the municipality ("06-24") are only for who has them.
  */
 export function validateSalary(input, members, others) {
   if (!isObject(input)) throw new ValidationError('invalidRequest');
   if (!members.some(({ id }) => id === input.memberId)) throw new ValidationError('memberNotFound', 404);
+  const isMissing = (value) => value === null || value === undefined;
   const amountOf = (value, code) => {
-    if (value === null || value === undefined) return null;
+    if (isMissing(value)) return null;
     if (!Number.isFinite(value) || value <= 0 || value > 1_000_000) throw new ValidationError(code);
     return Math.round(value * 100) / 100;
   };
+  const percentOf = (value, code) => {
+    if (!Number.isFinite(value) || value < 0 || value > 100) throw new ValidationError(code);
+    return value;
+  };
   const base = amountOf(input.base, 'invalidBase');
   if (base === null) throw new ValidationError('invalidBase');
-  const [holidayMonth, christmasMonth, municipalHoliday] = [input.holidayMonth, input.christmasMonth, input.municipalHoliday || null];
-  if ([holidayMonth, christmasMonth].some((month) => !Number.isInteger(month) || month < 1 || month > 12) || typeof input.carnival !== 'boolean') throw new ValidationError('invalidRequest');
-  if (!Number.isInteger(input.payDay) || input.payDay < 1 || input.payDay > 31) throw new ValidationError('invalidRequest');
+  const bonusOf = (bonus, code) => {
+    if (isMissing(bonus)) return null;
+    if (!isObject(bonus)) throw new ValidationError('invalidRequest');
+    if (!isMonthNumber(bonus.month)) throw new ValidationError(`${code}Month`);
+    return { amount: amountOf(bonus.amount, code), month: bonus.month };
+  };
+  const prizeOf = (prize) => {
+    if (isMissing(prize)) return null;
+    if (!isObject(prize) || !Array.isArray(prize.months) || typeof prize.social !== 'boolean') throw new ValidationError('invalidRequest');
+    const [percent, amount] = [amountOf(prize.percent, 'invalidPrize'), amountOf(prize.amount, 'invalidPrize')];
+    if ((percent === null) === (amount === null) || percent > 1000) throw new ValidationError('invalidPrize');
+    if (!prize.months.length || !prize.months.every(isMonthNumber) || new Set(prize.months).size < prize.months.length) throw new ValidationError('invalidPrizeMonth');
+    return { percent, amount, social: prize.social, months: prize.months.toSorted((one, other) => one - other) };
+  };
+  const { taxSituation, dependants, carnival, payDay } = input;
+  if (!TAX_SITUATIONS.includes(taxSituation) || !Number.isInteger(dependants) || dependants < 0 || dependants > 20 || typeof carnival !== 'boolean') throw new ValidationError('invalidRequest');
+  if (!Number.isInteger(payDay) || payDay < 1 || payDay > 31) throw new ValidationError('invalidRequest');
+  const municipalHoliday = input.municipalHoliday || null;
   if (municipalHoliday) {
     try {
       validateDate(`2030-${municipalHoliday}`); // the 29th of February does not exist in every year
@@ -294,8 +320,10 @@ export function validateSalary(input, members, others) {
   if (others.some((other) => other.memberId === input.memberId && other.from === from)) throw new ValidationError('duplicateSalary', 409);
   return {
     memberId: input.memberId, employer: validateText(input.employer, 60, 'invalidText'), base,
-    holidayBonus: amountOf(input.holidayBonus, 'invalidHolidayBonus'), holidayMonth, christmasBonus: amountOf(input.christmasBonus, 'invalidChristmasBonus'), christmasMonth,
-    mealRate: amountOf(input.mealRate, 'invalidMealRate'), carnival: input.carnival, municipalHoliday, payDay: input.payDay, from, to,
+    socialSecurity: percentOf(input.socialSecurity, 'invalidSocialSecurityRate'), taxSituation, dependants,
+    taxRate: isMissing(input.taxRate) ? null : percentOf(input.taxRate, 'invalidTaxRate'), deductions: amountOf(input.deductions, 'invalidDeductions'),
+    mealRate: amountOf(input.mealRate, 'invalidMealRate'), holidayBonus: bonusOf(input.holidayBonus, 'invalidHolidayBonus'), christmasBonus: bonusOf(input.christmasBonus, 'invalidChristmasBonus'),
+    prize: prizeOf(input.prize), carnival, municipalHoliday, payDay, from, to,
   };
 }
 

@@ -4,10 +4,9 @@ import { budgetMonth, parseAmount, sum } from '../budget.js';
 import { h } from '../dom.js';
 import { formatMoney, formatMonth, formatNumber, t } from '../i18n.js';
 import { actionIcon } from '../icons.js';
-import { INCOME_KINDS, ONCE_KINDS, incomeLines, incomeValues } from '../incomes.js';
-import { SALARY_KINDS } from '../work.js';
+import { incomeLines, incomeValues } from '../incomes.js';
 import { dateInput } from '../popups.js';
-import { dateText, periodSection } from './charges.js';
+import { dateText } from './charges.js';
 import { field, fold, iconButton, itemForm, markSent, options, section } from './forms.js';
 import { related, removedMessage, savedMessage } from './messages.js';
 import { openPopup } from './popup.js';
@@ -29,9 +28,8 @@ const saving = (member, { change }, read) => ({
   remove: (item) => change(() => api.removeFromHousehold('incomes', item.id), removedMessage([incomeName(item), member.name].join(' · '))),
 });
 
-/** The form of an income. With a line, the next amount of that one is added, so its kind and name are already there. */
+/** The form of another income: what it is, how much and when. With a line, the next amount of that one is added, so its name is already there. */
 function incomeForm(member, context, { line, ...settings } = {}) {
-  const { now } = context;
   return itemForm({
     id: `income-${member.id}`,
     icon: actionIcon('money', 22),
@@ -40,37 +38,25 @@ function incomeForm(member, context, { line, ...settings } = {}) {
     about: member.name,
     nameOf: incomeName,
     build: (item) => {
-      const start = item ?? line;
-      // What the company pays is in the salary, and the green receipts have their own place. The others can have a pension with both bonuses.
-      const kinds = INCOME_KINDS.filter((value) => value === start?.kind || !['freelance', ...SALARY_KINDS].includes(value) || (value.endsWith('Bonus') && !member.occupations.includes('employee')));
-      if (member.occupations.includes('employee')) kinds.sort((a, b) => (b === 'bonus') - (a === 'bonus'));
-      const kind = h('select', { name: 'kind', onchange: () => {
-        if (!item) once.value = ONCE_KINDS.includes(kind.value) ? 'yes' : 'no';
-        update();
-      } }, options(kinds, start?.kind ?? kinds[0], (value) => t(`incomeKinds.${value}`)));
-      const isOnce = item ? item.once : ONCE_KINDS.includes(start?.kind ?? kinds[0]);
-      const once = h('select', { name: 'once', onchange: () => update() }, options(['no', 'yes'], isOnce ? 'yes' : 'no', (value) => t(`incomeOnce.${value}`)));
       const end = dateInput({ type: 'month', name: 'to', value: item?.to });
       const [startName, endField] = [h('span', {}), field(t('incomeTo'), end)];
+      const monthly = h('input', { type: 'checkbox', name: 'monthly', checked: !(item ?? line?.items.at(-1).item ?? { once: true }).once, onchange: () => update() });
       const update = () => {
-        const isSingle = once.value === 'yes';
-        startName.textContent = t(isSingle ? 'incomeMonth' : 'incomeFrom');
-        endField.hidden = isSingle;
-        end.querySelector('input').disabled = isSingle;
+        startName.textContent = t(monthly.checked ? 'incomeFrom' : 'incomeMonth');
+        endField.hidden = !monthly.checked;
+        end.querySelector('input').disabled = !monthly.checked;
       };
       update();
-      return [
-        section(t('income'), [
-          field(t('incomeKind'), kind),
-          field(t('description'), h('input', { name: 'name', maxlength: 60, autocomplete: 'off', value: start?.name, placeholder: t('incomeExample') }), 'wide'),
-          amountField(item),
-          field(t('incomeFrequency'), once),
-        ], { icon: actionIcon('money', 20) }),
-        periodSection(field(startName, monthInput(item, now)), endField),
-        h('p', { class: 'muted form-hint' }, t('incomeHint')),
-      ];
+      return [section(t('income'), [
+        field(t('description'), h('input', { name: 'name', required: true, maxlength: 60, autocomplete: 'off', value: item || line ? incomeName(item ?? line) : null }), 'wide'),
+        amountField(item),
+        field(startName, monthInput(item, context.now)),
+        h('label', { class: 'check full' }, monthly, t('everyMonth')),
+        endField,
+        h('p', { class: 'muted full' }, t('incomeHint')),
+      ], { icon: actionIcon('money', 20) })];
     },
-    ...saving(member, context, ({ kind, once, to }) => ({ kind: kind.value, once: once.value === 'yes', to: once.value === 'yes' ? null : to.value || null })),
+    ...saving(member, context, ({ monthly, to }) => ({ kind: line?.kind ?? 'other', once: !monthly.checked, to: monthly.checked ? to.value || null : null })),
     ...settings,
   });
 }
@@ -102,12 +88,17 @@ const periodText = ({ item, from, to }) => (item.once ? formatMonth(from)
 const amountText = ({ amount, once }) => (once ? formatMoney(amount) : t('perMonth', { amount: formatMoney(amount) }));
 
 /** Every amount of an income, which can be corrected, and a form for the next one. */
-function openIncome(member, line, context) {
+function openIncome(member, opened, context) {
+  let ids = opened.items.map(({ item }) => item.id); // its name can change, and what it is made of is known
   openPopup(context, {
-    title: incomeName(line),
+    title: incomeName(opened),
     about: member.name,
     icon: actionIcon('money', 22),
+    stays: true,
     draw: (inside) => {
+      const line = linesOf(member, inside).find(({ items }) => items.some(({ item }) => ids.includes(item.id)));
+      if (!line) return null;
+      ids = line.items.map(({ item }) => item.id);
       const { show, place } = (line.kind === 'freelance' ? receiptForm : incomeForm)(member, inside, { line, id: `income-history-${member.id}`, addLabel: 'addAmount' });
       return [h('div', { class: 'payers' }, h('div', { class: 'payers-head' }, h('h5', {}, t('incomeAmounts')), place),
         h('ul', { class: 'rows' }, line.items.toReversed().map((period) => h('li', { 'data-income': period.item.id },

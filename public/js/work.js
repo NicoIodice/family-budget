@@ -1,6 +1,7 @@
 // How each member earns a living, what the company of an employee pays, and the days that count for it. No DOM and no server code.
 import { MONTHS, sum } from './budget.js';
 import { monthBefore } from './incomes.js';
+import { withheldTax } from './irs.js';
 
 /** What a member lives on. The first one of the list that a member has is the main one, so a job comes before green receipts. */
 export const OCCUPATIONS = ['employee', 'freelancer', 'pensioner', 'unemployed', 'inactive'];
@@ -9,9 +10,11 @@ export const LONE_OCCUPATIONS = ['unemployed', 'inactive'];
 export const mainOccupation = ({ occupations }) => OCCUPATIONS.find((item) => occupations.includes(item)) ?? null;
 
 /** What the company pays, as lines of revenue. The meal allowance is paid for each day of work. */
-export const SALARY_KINDS = ['salary', 'mealAllowance', 'holidayBonus', 'christmasBonus'];
-/** The payslips where the bonuses usually come, and the day it is usually paid. The one of Christmas has to be paid until the 15th of December. */
-export const USUAL_MONTHS = { holidayBonus: 7, christmasBonus: 11 };
+export const SALARY_KINDS = ['salary', 'mealAllowance', 'holidayBonus', 'christmasBonus', 'bonus'];
+/** What an employee pays to the social security, in percentage. */
+export const SOCIAL_SECURITY = 11;
+/** The best known holidays of a municipality, to choose. Any other day can be typed. */
+export const MUNICIPAL_HOLIDAYS = ['06-24', '06-13', '05-12', '06-29', '07-04', '09-07', '09-15'];
 export const USUAL_PAY_DAY = 26;
 
 const DAY = 86_400_000;
@@ -40,7 +43,7 @@ export function holidaysOf(year, { carnival = false, municipalHoliday = null } =
   ].toSorted((a, b) => a.date.localeCompare(b.date));
 }
 
-const isWeekday = (date) => ![0, 6].includes(new Date(`${date}T00:00:00Z`).getUTCDay());
+export const isWeekday = (date) => ![0, 6].includes(new Date(`${date}T00:00:00Z`).getUTCDay());
 export const weekdayHolidays = (year, rules) => holidaysOf(year, rules).filter(({ date }) => isWeekday(date));
 
 /** The days of work that a member is away in a year: those of the vacations that are not a weekend or a holiday. */
@@ -51,6 +54,20 @@ export function daysAway(year, absences, memberId, rules) {
     for (let time = Date.parse(`${from}T00:00:00Z`); textOf(time) <= to; time += DAY) days.add(textOf(time));
   }
   return [...days].filter((date) => isWeekday(date) && !holidays.has(date)).sort();
+}
+
+/** Days of vacations as periods: { from, to }. Two days are together when there is only a weekend or a holiday between them. */
+export function periodsOf(days, rules) {
+  const periods = [];
+  for (const day of days.toSorted()) {
+    const last = periods.at(-1);
+    let next = last && Date.parse(`${last.to}T00:00:00Z`) + DAY;
+    const holidays = new Set(holidaysOf(Number(day.slice(0, 4)), rules).map(({ date }) => date));
+    while (last && textOf(next) < day && (!isWeekday(textOf(next)) || holidays.has(textOf(next)))) next += DAY;
+    if (last && textOf(next) === day) last.to = day;
+    else periods.push({ from: day, to: day });
+  }
+  return periods;
 }
 
 /** The days of work in a month (0 to 11), without weekends, holidays and vacations. */
@@ -84,8 +101,8 @@ export function countedMonth(payslip, { payDay }) {
 }
 
 /**
- * The payslips that count in a year: { item, month, index, mealDays }, with the month of the payslip and the one where it counts
- * (0 to 11). The first one can be of December of the year before. The days of the meal allowance are the days of work of the
+ * The payslips that count in a year: { item, payslip, index, mealDays }, with the month of the payslip ("2026-07") and the one
+ * where it counts (0 to 11). The first one can be of December of the year before. The days of the meal allowance are the days of work of the
  * month of the payslip, without the vacations of that month.
  */
 function payslipsOf(year, { salaries = [], absences = [] }, member) {
@@ -95,7 +112,7 @@ function payslipsOf(year, { salaries = [], absences = [] }, member) {
     const item = member.endedOn && payslip > member.endedOn.slice(0, 7) ? null : salaryIn(periods, payslip);
     const counted = item && countedMonth(payslip, item);
     if (!counted?.startsWith(`${year}-`)) return [];
-    return [{ item, month, index: Number(counted.slice(5)) - 1, mealDays: workDays(payslipYear, month, item, daysAway(payslipYear, absences, member.id, item)) }];
+    return [{ item, payslip, index: Number(counted.slice(5)) - 1, mealDays: workDays(payslipYear, month, item, daysAway(payslipYear, absences, member.id, item)) }];
   });
 }
 
@@ -106,17 +123,48 @@ export function mealDays(year, household, member) {
   return days;
 }
 
-/** What the companies pay in a year, as lines of revenue: { id, memberId, kind, name, values }. */
+const cents = (value) => Math.round(value * 100) / 100;
+
+/** What a prize is worth in a year, before the discounts: an amount, or a percentage of the salaries and bonuses of 12 months. */
+export function prizeTotal({ base, holidayBonus, christmasBonus, prize }) {
+  if (!prize) return null;
+  return prize.amount ?? cents(prize.percent / 100 * sum([base * 12, ...[holidayBonus, christmasBonus].filter(Boolean).map(({ amount }) => amount ?? base)]));
+}
+
+/**
+ * What is received with a payslip: { salary, holidayBonus, christmasBonus, bonus }, each one null or { gross, social, tax, other, net }.
+ * The tax of a holiday or Christmas bonus is apart. A prize is added to the salary, so it pays what the tax goes up.
+ */
+export function payOf(item, payslip) {
+  const { base, socialSecurity, deductions, prize } = item;
+  const month = Number(payslip.slice(5));
+  const paidIn = item.payDay <= LAST_EARLY_DAY ? countedMonth(payslip, item) : payslip;
+  const part = (gross, { tax = withheldTax(gross, item, paidIn), hasSocial = true, other = 0 } = {}) => {
+    const social = hasSocial ? cents(gross * socialSecurity / 100) : 0;
+    return { gross, social, tax, other, net: cents(gross - social - tax - other) };
+  };
+  const extra = (bonus) => (bonus?.month === month ? part(bonus.amount ?? base) : null);
+  const prizePart = () => {
+    const total = prizeTotal(item);
+    const each = cents(total / prize.months.length);
+    const gross = month === Math.max(...prize.months) ? cents(total - each * (prize.months.length - 1)) : each; // the last one has the cents left
+    return part(gross, { tax: withheldTax(cents(base + gross), item, paidIn) - withheldTax(base, item, paidIn), hasSocial: prize.social });
+  };
+  return {
+    salary: part(base, { other: deductions ?? 0 }), holidayBonus: extra(item.holidayBonus), christmasBonus: extra(item.christmasBonus),
+    bonus: prize?.months.includes(month) ? prizePart() : null,
+  };
+}
+
+/** What the companies pay in a year, in net amounts, as lines of revenue: { id, memberId, kind, name, values }. */
 export const salaryLines = (year, household, members) => members.flatMap((member) => {
   const values = Object.fromEntries(SALARY_KINDS.map((kind) => [kind, MONTHS.map(() => null)]));
-  for (const { item, month, index, mealDays: count } of payslipsOf(year, household, member)) {
-    const paid = {
-      salary: item.base,
-      mealAllowance: item.mealRate && item.mealRate * count,
-      holidayBonus: item.holidayMonth === month + 1 ? item.holidayBonus : null,
-      christmasBonus: item.christmasMonth === month + 1 ? item.christmasBonus : null,
-    };
-    for (const kind of SALARY_KINDS) if (paid[kind] !== null) values[kind][index] = sum([values[kind][index] ?? 0, paid[kind]]);
+  for (const { item, payslip, index, mealDays: count } of payslipsOf(year, household, member)) {
+    const pay = payOf(item, payslip);
+    for (const kind of SALARY_KINDS) {
+      const paid = kind === 'mealAllowance' ? item.mealRate && item.mealRate * count : pay[kind]?.net ?? null;
+      if (paid !== null) values[kind][index] = sum([values[kind][index] ?? 0, paid]);
+    }
   }
   return SALARY_KINDS.map((kind) => ({ id: `${kind}-${member.id}`, memberId: member.id, kind, name: '', values: values[kind] }))
     .filter((line) => line.values.some((value) => value !== null));

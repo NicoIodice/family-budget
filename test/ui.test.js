@@ -94,7 +94,7 @@ test('the interface works from the landing page to the settings', async (t) => {
     await until(() => texts('#members .member-name').includes('<b>Eva</b>') && !$('dialog'));
     assert.match($('.toast').textContent, /^Novo membro criado: <b>Eva<\/b>/);
     assert.equal(document.activeElement.id, 'member-add');
-    assert.deepEqual(texts('#members .member:last-child .member-part p'), ['Sem veículos nem imóveis.', 'Ainda sem encargos.']);
+    assert.deepEqual(texts('#members .member:last-child .member-part p'), ['Ainda sem bens.', 'Ainda sem encargos.']);
     assert.equal($('#members b'), null);
 
     const row = () => [...document.querySelectorAll('#members .member')].at(-1);

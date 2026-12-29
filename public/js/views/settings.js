@@ -3,7 +3,7 @@ import { api } from '../api.js';
 import { h } from '../dom.js';
 import { t } from '../i18n.js';
 import { currentMembers } from '../members.js';
-import { readOverview } from './overview.js';
+import { hasLines, readOverview } from './overview.js';
 
 function ownersCard({ state, change }, years) {
   const { members, owners } = state.config;
@@ -43,8 +43,9 @@ function designCard({ state, change }) {
 }
 
 export async function settingsView(context) {
-  const { state } = context;
-  const years = await Promise.all(state.years.map((year) => readOverview(year, state.household)));
+  const { state, now } = context;
+  const all = [...new Set([...state.years, ...state.expenseYears, state.year])].sort((a, b) => a - b);
+  const years = (await Promise.all(all.map((year) => readOverview(year, { state, now })))).filter(hasLines);
   return h('div', { class: 'narrow' },
     h('h1', {}, t('tabs.settings')),
     years.length > 0 && state.config.members.length > 0 && ownersCard(context, years),

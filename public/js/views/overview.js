@@ -1,3 +1,4 @@
+// The overview: the revenues and the expenses of a year, with what is left. A year without anything shows the same, empty.
 import { api } from '../api.js';
 import { MONTHS, average, forMember, managedMonth, sum, summarise } from '../budget.js';
 import { trendChart } from '../chart.js';
@@ -5,11 +6,15 @@ import { h } from '../dom.js';
 import { rentIncomeLines } from '../household.js';
 import { formatDate, formatNumber, monthName, t } from '../i18n.js';
 import { isMemberIn } from '../members.js';
+import { expensesOfYear } from './expenses.js';
 
-/** The overview of a year, with the rents received, which are defined in the profile. */
-export async function readOverview(year, household) {
-  const data = await api.year(year);
-  const rents = rentIncomeLines(year, household).map(({ id, house, values }) => ({ id, name: t('rentFrom', { name: house.name }), values }));
+/**
+ * The overview of a year, with the rents received, which are defined in the profile. A year that came from a workbook
+ * already has its expenses. The others have what is typed in the other pages, so nothing is counted twice.
+ */
+export async function readOverview(year, { state, now, closing }) {
+  const data = state.years.includes(year) ? await api.year(year) : { year, revenues: [], expenses: await expensesOfYear(year, { state, now, closing }) };
+  const rents = rentIncomeLines(year, closing ?? state.household).map(({ id, house, values }) => ({ id, name: t('rentFrom', { name: house.name }), values }));
   return { ...data, revenues: [...data.revenues, ...rents] };
 }
 
@@ -23,8 +28,9 @@ function budgetTable(title, data, currentMonth) {
     values.map((value, month) => amount(value, now(month))),
     amount(values.some((value) => value !== null) ? sum(values) : null, 'total'),
     amount(average(values), 'total'));
-  const group = (name, rows) => rows.length > 0 && h('tbody', {},
-    h('tr', { class: 'group' }, h('th', { scope: 'rowgroup', colspan: MONTHS.length + 3 }, h('span', {}, name))), rows);
+  const group = (name, rows, empty) => h('tbody', {},
+    h('tr', { class: 'group' }, h('th', { scope: 'rowgroup', colspan: MONTHS.length + 3 }, h('span', {}, name))),
+    rows.length ? rows : h('tr', { class: 'no-lines' }, h('th', { scope: 'row', colspan: MONTHS.length + 3 }, h('span', {}, empty))));
   const lines = (list) => list.map((line) => row(line.name, line.values));
 
   return h('div', { class: 'table-scroll', tabindex: '0', role: 'region', 'aria-label': title },
@@ -39,11 +45,22 @@ function budgetTable(title, data, currentMonth) {
         row(t('expenses'), summary.expenses),
         row(t('available'), summary.available, 'result'),
       ]),
-      group(t('revenues'), lines(data.revenues)),
-      group(t('expenses'), lines(data.expenses))));
+      group(t('revenues'), lines(data.revenues), t('noRevenues')),
+      group(t('expenses'), lines(data.expenses), t('noExpenses'))));
 }
 
-const hasLines = ({ revenues, expenses }) => revenues.length + expenses.length > 0;
+export const hasLines = ({ revenues, expenses }) => revenues.length + expenses.length > 0;
+
+/** What is left each month. Without months that have both sides there is no line, so it says what is missing. */
+function trendCard(data, currentMonth) {
+  const { available } = summarise(data);
+  const isEmpty = available.every((value) => value === null);
+  return h('section', { class: 'card', id: 'trend' },
+    h('h2', {}, t('trend')),
+    isEmpty && h('p', { class: 'needs' }, t(hasLines(data) ? 'trendNeedsBoth' : 'trendEmpty', { year: data.year })),
+    h('p', { class: 'muted' }, t('availableHint')),
+    trendChart(available, currentMonth));
+}
 
 function memberCard(member, owners, data, currentMonth) {
   const own = forMember(data, owners, member.id);
@@ -55,25 +72,20 @@ function memberCard(member, owners, data, currentMonth) {
     isFilled && budgetTable(member.name, own, currentMonth));
 }
 
-export async function overviewView({ state, now, closing }) {
-  if (!state.years.includes(state.year)) {
-    return h('div', {}, h('h1', {}, t('tabs.overview')), h('section', { class: 'card empty' },
-      state.years.length ? h('p', {}, t('noOverview', { year: state.year })) : [h('p', {}, t('noData')), h('p', { class: 'muted' }, t('noDataHint'))]));
-  }
+export async function overviewView(context) {
+  const { state, now, closing } = context;
   const { members, owners } = closing ?? state.config;
-  const data = await readOverview(state.year, closing ?? state.household);
+  const data = await readOverview(state.year, context);
   const currentMonth = managedMonth(state.year, now);
   return h('div', {},
     h('div', { class: 'page-head' },
       h('h1', {}, t('tabs.overview')),
       h('p', { class: 'today' }, h('span', { class: 'muted' }, t('today')), formatDate(now)),
       !closing && state.year < now.getFullYear() && h('a', { href: '#/closing' }, t('goToClosing', { year: state.year }))),
-    h('section', { class: 'card', id: 'trend' },
-      h('h2', {}, t('trend')),
-      h('p', { class: 'muted' }, t('availableHint')),
-      trendChart(summarise(data).available, currentMonth)),
+    trendCard(data, currentMonth),
     h('section', { class: 'card', id: 'family' },
       h('h2', {}, t('family')),
+      !state.years.includes(state.year) && h('p', { class: 'muted' }, t('overviewSource'), ' ', ['monthly', 'car', 'profile'].flatMap((page, index) => [index > 0 && ' · ', h('a', { href: `#/${page}` }, t(`tabs.${page}`))])),
       budgetTable(t('family'), data, currentMonth)),
     // Who left the family is only in the years when they were in it, or that have lines of them.
     members.filter((member) => isMemberIn(member, state.year) || hasLines(forMember(data, owners, member.id))).map((member) => memberCard(member, owners, data, currentMonth)));

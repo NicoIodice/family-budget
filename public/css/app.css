@@ -169,7 +169,8 @@ thead th:not(:first-child):not(.total)::first-letter { text-transform: uppercase
 tr > th:first-child { position: sticky; left: 0; background: var(--surface); text-align: left; }
 tbody tr > th:first-child { min-width: 190px; max-width: 250px; white-space: normal; }
 .group th:first-child { max-width: none; padding-top: 20px; color: var(--accent); font-weight: 650; }
-.group span { position: sticky; left: 9px; }
+.group span, .no-lines span { position: sticky; left: 9px; }
+.no-lines th { max-width: none; color: var(--muted); font-weight: 400; }
 .total, .result > * { font-weight: 650; }
 .now { background: var(--soft); }
 .negative { color: var(--danger); }

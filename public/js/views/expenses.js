@@ -93,6 +93,18 @@ function expenseLines(slots, hasCars, car, now) {
     }),
   ];
 }
+
+/** What was typed in a year, as lines of the overview: { id, name, values }. A line without any amount is left out. */
+export async function expensesOfYear(year, { state, now, closing }) {
+  const { houses, contracts, amounts, loans } = closing ?? state.household;
+  const [data, saved] = await Promise.all([api.expenses(year), api.car()]);
+  const car = closing ? { ...saved, cars: closing.cars } : saved;
+  const slots = billSlots(year, { houses, contracts, amounts, loans, members: (closing ?? state.config).members }, data);
+  return expenseLines(slots, true, car, now)
+    .map(({ id, name, valuesOf }) => ({ id, name, values: valuesOf(data).values }))
+    .filter(({ values }) => values.some(Boolean));
+}
+
 const lineCells = ({ values, entries }) => values.map((value, month) => (entries ? amountCell(value, entries[month]) : formatNumber(value)));
 
 function summaryCard(tools, lines, current, before, compareYear) {

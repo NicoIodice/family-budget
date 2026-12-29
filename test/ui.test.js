@@ -255,11 +255,35 @@ test('the rent received is in the overview, and can belong to a member', async (
   assert.match($('#houses .item').textContent, /vendido em 30\/11/);
 });
 
-test('the overview explains what to do when there is no data', async (t) => {
-  baseUrl = (await startApp(t)).url;
+test('the overview is ready without data, and shows what is added in the other pages', async (t) => {
+  const { url, store } = await startApp(t);
+  baseUrl = url;
   await main.start();
   await go('overview');
-  assert.match($('.empty').textContent, /npm run import/);
+  assert.match($('#trend .needs').textContent, new RegExp(`Ainda não há dados de ${YEAR}`));
+  assert.ok($('#trend svg'));
+  assert.deepEqual(texts('#family .group'), ['Resumo', 'Receitas', 'Despesas']);
+  assert.deepEqual(texts('#family .no-lines'), ['Ainda sem receitas.', 'Ainda sem despesas.']);
+  assert.doesNotMatch($('#view').textContent, /import/i);
+
+  const house = await dummyHouse(store);
+  await store.addFood(YEAR, { month: 2, amount: 30, description: 'Loja' });
+  await store.updateBill(YEAR, 'water', house.id, 2, { amount: 20 });
+  await main.start();
+  await go('overview');
+  const line = (name) => [...document.querySelectorAll('#family tbody tr')].find((row) => row.firstChild.textContent.startsWith(name));
+  assert.equal(line('Comida').children[3].textContent, '30,00');
+  assert.equal(line('Água').children[3].textContent, '20,00');
+  assert.deepEqual(texts('#family .no-lines'), ['Ainda sem receitas.']);
+  assert.match($('#trend .needs').textContent, /receitas e despesas no mesmo mês/);
+
+  await store.addHouseholdItem('amounts', { houseId: (await store.addHouseholdItem('houses', { name: 'Garagem', type: 'garage', ownership: 'letOut', paysCondominium: false })).id, kind: 'rentIncome', amount: 80, from: `${YEAR}-03-01` });
+  await main.start();
+  await go('overview');
+  assert.equal($('#trend .needs'), null);
+  assert.equal($('#family .result').children[3].textContent, '30,00');
+  await go('settings');
+  assert.ok($('[data-line="expenses:food"]')); // it can be given to a member
 });
 
 test('the expenses page', async (t) => {

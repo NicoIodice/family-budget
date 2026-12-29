@@ -17,7 +17,7 @@ import { contractsOf, goTo, payersOf, period, vehiclePayers } from './charges.js
 import { endText, powertrainName, powertrainText } from './car.js';
 import { chargeTiles, openNewCharge, tile, unassignedNote, yearPart } from './member-charges.js';
 import { related, removedMessage, savedMessage } from './messages.js';
-import { pictureButton } from './pictures.js';
+import { pictureButton, pictureField } from './pictures.js';
 import { field, iconButton, itemForm, markSent, options, section, star } from './forms.js';
 
 const checkbox = (label, attributes) => h('label', {}, h('input', { type: 'checkbox', ...attributes }), label);
@@ -93,14 +93,18 @@ function membersCard(context, catalog) {
     ...houses.filter(({ owners, residents }) => owners.includes(member.id) || residents.includes(member.id))
       .toSorted((a, b) => isGone(a, now) - isGone(b, now)).map((house) => houseTile(house, member, now)),
   ];
+  let picture = null;
   const { form, show, place } = itemForm({
     id: 'member',
     addLabel: 'addMember',
-    build: memberFields,
+    build: (member) => {
+      picture = pictureField('members', member, () => personIcon(28), context);
+      return [picture.place, ...memberFields(member)];
+    },
     save: (member) => change(() => {
       const input = readMember(form);
       markSent(form);
-      return member ? api.updateMember(member.id, input) : api.addMember(input);
+      return member ? api.updateMember(member.id, input) : api.addMember({ ...input, picture: picture.chosen() });
     }, savedMessage(member, 'member', form.elements.name.value.trim(), form.elements.taxRole.value && related('taxRole', t(`taxRoles.${form.elements.taxRole.value}`)))),
   });
   return h('section', { class: 'card', id: 'members' },
@@ -283,11 +287,20 @@ function housesCard(context, catalog, districts) {
   const { members } = state.config;
   const { houses } = state.household;
   const namesIn = (form, name) => members.filter(({ id }) => checked(form, name).includes(id)).map((member) => member.name).join(', ');
+  let picture = null;
   const { form, show, place } = itemForm({
     id: 'house',
     addLabel: 'addHouse',
     wide: true,
-    build: (house) => houseFields(house, members, context.now, districts),
+    build: (house, target) => {
+      let status = houseStatus(house ?? { ownership: 'owned' });
+      picture = pictureField('houses', house, () => houseIcon(status, 30), context);
+      target.onchange = ({ currentTarget: { elements } }) => { // the drawing follows what is chosen
+        status = houseStatus({ ownership: elements.ownership.value, mainHome: elements.mainHome.checked });
+        picture.refresh();
+      };
+      return [picture.place, ...houseFields(house, members, context.now, districts)];
+    },
     save: (house, { elements }) => change(() => {
       const input = {
         name: elements.name.value, description: elements.description.value, type: elements.type.value, ownership: elements.ownership.value, paysCondominium: elements.paysCondominium.checked,
@@ -295,7 +308,7 @@ function housesCard(context, catalog, districts) {
         address: Object.fromEntries(Object.keys(ADDRESS_TEXTS).map((name) => [name, elements[name].value])), taxRecord: readTaxRecord(elements),
       };
       markSent(form);
-      return house ? api.updateInHousehold('houses', house.id, input) : api.addToHousehold('houses', input);
+      return house ? api.updateInHousehold('houses', house.id, input) : api.addToHousehold('houses', { ...input, picture: picture.chosen() });
     }, savedMessage(house, 'house', elements.name.value.trim(), elements.ownership.value !== 'rented' && related('houseOwners', namesIn(form, 'owners')),
       elements.ownership.value !== 'letOut' && related(isHome({ type: elements.type.value, ownership: elements.ownership.value }) ? 'residents' : 'users', namesIn(form, 'residents')))),
   });
@@ -503,18 +516,27 @@ function carsCard(context, catalog) {
   const { state, change } = context;
   const { members } = state.config;
   const { cars } = state.household;
+  let picture = null;
   const { form, show, place } = itemForm({
     id: 'vehicle',
     addLabel: 'addCar',
     wide: true,
-    build: (car, target) => carFields(car, target, context, catalog),
+    build: (car, target) => {
+      let kind = car?.kind ?? 'car';
+      picture = pictureField('cars', car, () => vehicleIcon(kind, 30), context);
+      target.onchange = ({ currentTarget: { elements } }) => { // the drawing follows what is chosen
+        kind = elements.vehicleKind.value;
+        picture.refresh();
+      };
+      return [picture.place, ...carFields(car, target, context, catalog)];
+    },
     save: (car) => change(() => {
       const input = { ...readCar(form), limits: car?.limits ?? {} };
       // A number that cannot be read would be sent as empty.
       const problem = input.registration && registrationProblem(input.registration, context.now.getFullYear());
       if (problem) throw new Error(problem);
       markSent(form);
-      return car ? api.updateInHousehold('cars', car.id, input) : api.addToHousehold('cars', input);
+      return car ? api.updateInHousehold('cars', car.id, input) : api.addToHousehold('cars', { ...input, picture: picture.chosen() });
     }, savedMessage(car, 'vehicle', [form.elements.make.value, form.elements.model.value, form.elements.version.value].filter(Boolean).join(' '),
       related('owner', form.elements.ownerId.selectedOptions[0]?.textContent))),
   });

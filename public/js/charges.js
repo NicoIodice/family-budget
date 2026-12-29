@@ -53,21 +53,17 @@ export function contributions(year, { bills, cars, entries, charges, food = [] }
     result.unassigned = sum([result.unassigned, amount]);
     add(result.missing, key, amount);
   };
-  const count = (key, amounts, periods) => {
-    const valid = monthlyCharges(year, periods);
-    amounts.forEach((amount, month) => {
-      if (!amount) return;
-      result.total = sum([result.total, amount]);
-      const charge = valid[month];
-      if (!charge) {
-        leaveOut(key, amount);
-        return;
-      }
-      for (const part of divide(amount, charge.shares)) {
-        add(result.members, part.memberId, part.amount);
-        if (charge.id) add(result.charges[charge.id] ??= {}, part.memberId, part.amount);
-      }
-    });
+  const count = (key, amount, charge) => {
+    if (!amount) return;
+    result.total = sum([result.total, amount]);
+    if (!charge) {
+      leaveOut(key, amount);
+      return;
+    }
+    for (const part of divide(amount, charge.shares)) {
+      add(result.members, part.memberId, part.amount);
+      if (charge.id) add(result.charges[charge.id] ??= {}, part.memberId, part.amount);
+    }
   };
   for (const { amount, payerId } of food) {
     result.total = sum([result.total, amount]);
@@ -77,12 +73,17 @@ export function contributions(year, { bills, cars, entries, charges, food = [] }
   for (const [key, { months }] of Object.entries(bills)) {
     const kind = BILL_KINDS.find((name) => key.startsWith(`${name}-`));
     const placeId = key.slice(kind.length + 1);
-    count(key, months.map(({ amount }) => amount), chargePeriods(charges, { kind, placeId }));
+    const valid = monthlyCharges(year, chargePeriods(charges, { kind, placeId }));
+    months.forEach(({ amount }, month) => count(key, amount, valid[month]));
   }
   for (const car of cars) {
-    const own = entries.filter((entry) => entry.carId === car.id);
-    const amounts = MONTHS.map((_, month) => sum(own.filter((entry) => entry.month === `${year}-${String(month + 1).padStart(2, '0')}`).map(({ amount }) => amount)));
-    count(slotKey('vehicle', car.id), amounts, vehiclePeriods(charges, car));
+    const periods = vehiclePeriods(charges, car);
+    const valid = monthlyCharges(year, periods);
+    // A cost has its own day, so it is of who was in charge then.
+    for (const { month, date, amount } of entries.filter((entry) => entry.carId === car.id && entry.month.startsWith(`${year}-`))) {
+      const onDay = date && periods.findLast(({ from }) => !from || from <= date);
+      count(slotKey('vehicle', car.id), amount, onDay || valid[Number(month.slice(5)) - 1]);
+    }
   }
   return result;
 }

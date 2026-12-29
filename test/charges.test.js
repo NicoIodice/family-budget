@@ -48,6 +48,15 @@ test('bills and vehicles count for who pays them, and what has nobody is kept ap
   assert.deepEqual(result, { members: { a: 134, b: 56 }, unassigned: 12, total: 202, charges: { w: { a: 84, b: 36 }, v: { b: 20 } }, missing: { 'rent-h-1': 12 } });
 });
 
+test('a cost of a vehicle is of who was in charge on its day', () => {
+  const charges = [{ id: 'v', kind: 'vehicle', placeId: 'car', from: '2030-06-15', shares: only('b') }];
+  const entry = (date, amount) => ({ carId: 'car', month: '2030-06', date, amount });
+  const entries = [entry('2030-06-14', 10), entry('2030-06-15', 5), entry('2030-06-30', 1)];
+  assert.deepEqual(contributions(2030, { bills: {}, charges, cars: [{ id: 'car', ownerId: 'a' }], entries }).members, { a: 10, b: 6 });
+  // Without an owner, what came before in the month is of the first one in charge.
+  assert.deepEqual(contributions(2030, { bills: {}, charges, cars: [{ id: 'car', ownerId: null }], entries }).members, { b: 16 });
+});
+
 test('a phone belongs to a member, and can be related to a contract of the same company', async () => {
   const { store, ana, rui, house, contractOf } = await family();
   const line = await contractOf('telecom');

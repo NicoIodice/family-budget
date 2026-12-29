@@ -83,6 +83,7 @@ export function createStore(adapter) {
       });
     },
     forgetPictures: pictures.removePictures,
+    preparePicture: pictures.preparePicture,
     carEntries: async (id) => (await carEntries()).filter((entry) => entry.carId === id),
     contractHasData: async (contract) => await hasBills(contract.kind, placeOf(contract)) || hasReadings(contract.kind, placeOf(contract)),
     paidFood: async (id) => (await listFood()).some((entry) => entry.payerId === id),

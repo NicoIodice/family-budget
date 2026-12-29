@@ -33,6 +33,15 @@ export function createPictures(storage) {
     for (const key of await keysOf(list, id)) await storage.remove(key);
   }
 
+  async function savePicture(list, id, image) {
+    const picture = readPicture(image);
+    const before = await keysOf(list, id);
+    const version = randomUUID();
+    await storage.write(`${folderOf(list)}${id}_${version}`, { schemaVersion: 1, ...picture });
+    for (const key of before) await storage.remove(key);
+    return { version };
+  }
+
   return {
     /** The version of the picture of each item that has one: { members: { <id>: <version> }, houses, cars } */
     async getPictures() {
@@ -49,15 +58,14 @@ export function createPictures(storage) {
       return { type: saved.type, bytes: Buffer.from(saved.data, 'base64') };
     },
 
-    async savePicture(list, id, image) {
-      const picture = readPicture(image);
-      const before = await keysOf(list, id);
-      const version = randomUUID();
-      await storage.write(`${folderOf(list)}${id}_${version}`, { schemaVersion: 1, ...picture });
-      for (const key of before) await storage.remove(key);
-      return { version };
+    /** Checks the picture that comes with something new, before anything is saved. Gives what saves it, or null. */
+    preparePicture(image) {
+      if (!image) return null;
+      readPicture(image);
+      return (list, id) => savePicture(list, id, image);
     },
 
+    savePicture,
     removePictures,
   };
 }

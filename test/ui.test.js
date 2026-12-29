@@ -88,7 +88,7 @@ test('the interface works from the landing page to the settings', async (t) => {
     assert.equal($('#member-form'), null); // it is only in a popup, as the others
     openForm('member');
     assert.equal($('dialog h2').textContent, 'Adicionar membro');
-    assert.deepEqual(texts('dialog #member-form button'), ['Adicionar membro', 'Cancelar']);
+    assert.deepEqual(texts('dialog #member-form .actions button'), ['Adicionar membro', 'Cancelar']);
     $('#member-form input').value = '<b>Eva</b>';
     fire($('#member-form'), 'submit');
     await until(() => texts('#members .member-name').includes('<b>Eva</b>') && !$('dialog'));
@@ -100,7 +100,7 @@ test('the interface works from the landing page to the settings', async (t) => {
     const row = () => [...document.querySelectorAll('#members .member')].at(-1);
     const press = (name) => row().querySelector(`[aria-label="${name}"]`).click();
     press('Editar');
-    assert.deepEqual(texts('#member-form button'), ['Guardar', 'Cancelar']);
+    assert.deepEqual(texts('#member-form .actions button'), ['Guardar', 'Cancelar']);
     $('#member-form input').value = 'Eva';
     fire($('#member-form'), 'submit');
     await until(() => texts('#members .member-name').includes('Eva'));
@@ -1425,6 +1425,70 @@ test('the profile: members, houses, contracts and cars', async (t) => {
     $('dialog .danger').click();
     await until(() => !$('dialog') && !picture().querySelector('img'));
     assert.equal(document.querySelectorAll('[data-car] .item-picture, #houses .item-picture').length, 2);
+
+    // It is also in the popup that edits, where what was typed stays.
+    $('#members .member [aria-label="Editar"]').click();
+    input('member', 'name').value = 'Ana Maria';
+    $('#member-form .item-picture').click();
+    choose('image/png');
+    await until(() => $('#member-form .item-picture img') && picture().querySelector('img'));
+    assert.deepEqual([document.querySelectorAll('dialog').length, input('member', 'name').value], [1, 'Ana Maria']);
+    $('#member-form .item-picture').click();
+    [...document.querySelectorAll('dialog')].at(-1).querySelector('.danger').click();
+    await until(() => !$('#member-form .item-picture img') && !picture().querySelector('img'));
+    cancel('member');
+
+    // The picture of a new member is saved with it.
+    open('member');
+    $('#member-form .item-picture').click();
+    choose('image/png');
+    await until(() => $('#member-form .item-picture img'));
+    assert.deepEqual(Object.keys((await store.getPictures()).members), []);
+    type('member', { name: 'Eva' });
+    submit('member');
+    await until(() => texts('#members .member-name').includes('Eva') && !$('dialog'));
+    const eva = (await store.getMembers()).find(({ name }) => name === 'Eva');
+    assert.deepEqual(Object.keys((await store.getPictures()).members), [eva.id]);
+    $('.toast .link, .toast button').click();
+    await until(() => !texts('#members .member-name').includes('Eva'));
+    assert.deepEqual((await store.getPictures()).members, {});
+  });
+
+  await t.test('who is in charge of a vehicle is chosen by picture, confirmed, and stays in the history', async () => {
+    const { id: placeId, ownerId } = (await store.getHousehold()).cars[0];
+    const people = () => [...document.querySelectorAll('[data-car] .person')];
+    const chosen = () => people().filter((person) => person.getAttribute('aria-pressed') === 'true').map((person) => person.textContent);
+    const saved = async () => (await store.getHousehold()).charges.filter((charge) => charge.kind === 'vehicle');
+    const id = `in-charge-${placeId}`;
+    assert.equal($('[data-car] .payers h5').textContent, 'Responsável pelo encargo');
+    assert.deepEqual(chosen(), ['Ana']);
+    people().find((person) => person.textContent === 'Ana').click(); // already in charge
+    assert.equal($('dialog'), null);
+
+    const choose = (name) => people().find((person) => person.textContent === name).click();
+    choose('Rui');
+    assert.match($('dialog').textContent, /Rui passa a ser responsável.*Ana fica no histórico/);
+    const today = input(id, 'from').value;
+    assert.match(today, /^\d{4}-\d\d-\d\d$/);
+    cancel(id);
+    assert.deepEqual([chosen(), await saved()], [['Ana'], []]);
+    choose('Rui');
+    submit(id);
+    await until(() => chosen().join() === 'Rui' && !$('dialog'));
+    assert.match($('.toast').textContent, /^Novo responsável pelo encargo: Renault Clio.*Antes: Ana/);
+    assert.deepEqual((await saved()).map(({ from, shares }) => [from, shares[0].memberId === ownerId]), [[today, false]]);
+    assert.match(texts('[data-car] .payers li')[1], /^Ana .*até/);
+
+    // The date cannot be before the last change, and going back on the same day leaves nothing.
+    choose('Ana');
+    type(id, { from: '2001-01-01' });
+    submit(id);
+    await until(() => /última mudança/.test($('dialog .problem').textContent));
+    await until(() => true);
+    type(id, { from: today });
+    submit(id);
+    await until(() => chosen().join() === 'Ana' && !$('dialog'));
+    assert.deepEqual(await saved(), []);
   });
 
   await t.test('who has a house or a car is not removed', async () => {

@@ -327,6 +327,19 @@ test('the last change can be undone, whatever it was', async (t) => {
   await undo(without.undo);
   assert.equal((await (await fetch(`${url}/api/state`)).json()).pictures.members[rui.id], version);
 
+  // The page can show a picture that was chosen and is not saved yet, and nothing else from outside the server.
+  assert.match((await fetch(url)).headers.get('Content-Security-Policy'), /^default-src 'self'; img-src 'self' data:;/);
+
+  // Something new can come with its picture, and both are undone together. A wrong picture adds nothing.
+  const eva = await change('POST', 'members', { name: 'Eva', picture: image });
+  const pictured = async () => (await (await fetch(`${url}/api/state`)).json()).pictures.members;
+  assert.ok((await pictured())[eva.result.id]);
+  assert.equal('picture' in eva.result, false);
+  await undo(eva.undo);
+  assert.deepEqual([Object.keys(await pictured()), (await store.getMembers()).some(({ name }) => name === 'Eva')], [[rui.id], false]);
+  await assert.rejects(store.addMember({ name: 'Eva', picture: 'data:text/plain;base64,AAAA' }), /invalidPicture/);
+  assert.equal((await store.getMembers()).some(({ name }) => name === 'Eva'), false);
+
   // Something else changed the same file in the meantime, or the year was closed.
   const late = await change('POST', 'expenses/2030/food', { month: 1, amount: 7 });
   await store.addFood(2030, { month: 1, amount: 8 });

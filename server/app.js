@@ -8,6 +8,7 @@ import { ValidationError } from './schema.js';
 
 const PUBLIC_DIR = path.join(ROOT, 'public');
 const MAX_BODY = 100_000;
+const MAX_WITH_PICTURE = MAX_BODY + MAX_PICTURE * 1.4; // in base64 a picture takes a third more
 const TYPES = {
   '.html': 'text/html; charset=utf-8',
   '.css': 'text/css; charset=utf-8',
@@ -15,7 +16,7 @@ const TYPES = {
   '.svg': 'image/svg+xml',
 };
 const HEADERS = {
-  'Content-Security-Policy': "default-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'",
+  'Content-Security-Policy': "default-src 'self'; img-src 'self' data:; frame-ancestors 'none'; base-uri 'none'; form-action 'self'",
   'X-Content-Type-Options': 'nosniff',
   'Referrer-Policy': 'no-referrer',
   'Cache-Control': 'no-cache',
@@ -145,7 +146,7 @@ async function handleApi(store, today, request, response, pathname) {
   }
   if (item) {
     const [, method, list, id] = item;
-    if (method === 'POST' && !id) return send(response, 201, await store.addHouseholdItem(list, await readBody(request)));
+    if (method === 'POST' && !id) return send(response, 201, await store.addHouseholdItem(list, await readBody(request, MAX_WITH_PICTURE)));
     if (method === 'PUT' && id) return send(response, 200, await store.updateHouseholdItem(list, id, await readBody(request)));
     if (method === 'DELETE' && id) {
       await store.removeHouseholdItem(list, id);
@@ -158,8 +159,7 @@ async function handleApi(store, today, request, response, pathname) {
   }
   if (picture) {
     const [, method, list, id] = picture;
-    // In base64 a picture takes a third more.
-    if (method === 'PUT') return send(response, 200, await store.savePicture(list, id, (await readBody(request, MAX_PICTURE * 1.4))?.image));
+    if (method === 'PUT') return send(response, 200, await store.savePicture(list, id, (await readBody(request, MAX_WITH_PICTURE))?.image));
     await store.removePicture(list, id);
     return send(response, 200, {});
   }
@@ -192,7 +192,7 @@ async function handleApi(store, today, request, response, pathname) {
     return send(response, 200, await store.updateBill(Number(billYear), kind, houseId, Number(month) - 1, await readBody(request)));
   }
   if (route === 'POST /api/members') {
-    return send(response, 201, await store.addMember(await readBody(request)));
+    return send(response, 201, await store.addMember(await readBody(request, MAX_WITH_PICTURE)));
   }
   if (member?.[1] === 'PUT') {
     return send(response, 200, await store.updateMember(member[2], await readBody(request)));

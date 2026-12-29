@@ -20,7 +20,8 @@ const VERSIONS = { members: MEMBERS_VERSION, houses: PROPERTIES_VERSION, contrac
  * pendingBills(contract) gives the bills that have to be paid before a contract ends.
  * forgetMember(memberId) gives the budget lines of a removed member back to the family.
  * moveTariffs(from, to) gives tariffs to another house.
- * forgetPictures(list, id) removes the picture of something that is removed. */
+ * forgetPictures(list, id) removes the picture of something that is removed.
+ * preparePicture(image) checks the picture of something new, and gives what saves it. */
 export function createHousehold(storage, exclusive, usage) {
   const lists = Object.fromEntries(Object.entries(DOCUMENTS).map(([list, name]) =>
     [list, itemList(storage, `household/${name}`, VERSIONS[list] ?? 1)]));
@@ -162,7 +163,9 @@ export function createHousehold(storage, exclusive, usage) {
     addHouseholdItem: (list, input) => exclusive(async () => {
       if (list === 'contracts') return input?.insurance ? addPhone(input) : (await addContract(input ?? {}))();
       const values = await checked(list)(input);
+      const addPicture = ['houses', 'cars'].includes(list) ? usage.preparePicture(input.picture) : null;
       const item = await lists[list].add(values);
+      await addPicture?.(list, item.id);
       await learn[list]?.(values);
       // Tariffs saved before there was a house are for the first one where the family lives.
       if (list === 'houses' && isHome(item)) await usage.moveTariffs(null, item.id);
@@ -221,7 +224,13 @@ export function createHousehold(storage, exclusive, usage) {
       }
     }),
 
-    addMember: (input) => exclusive(async () => lists.members.add(validateMember(input, await lists.members.all()))),
+    addMember: (input) => exclusive(async () => {
+      const values = validateMember(input, await lists.members.all());
+      const addPicture = usage.preparePicture(input.picture);
+      const member = await lists.members.add(values);
+      await addPicture?.('members', member.id);
+      return member;
+    }),
 
     updateMember: (id, input) => exclusive(async () => {
       await exists('members', id, 'memberNotFound');

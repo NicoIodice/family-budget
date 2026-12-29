@@ -1,13 +1,15 @@
 // The contracts of a property or of a member, who pays each bill, and how much each one has paid. Parts of the profile.
 import { api } from '../api.js';
 import { parseAmount, sum } from '../budget.js';
-import { chargeOn, chargePeriods, vehiclePeriods } from '../charges.js';
+import { chargeOn, chargePeriods, sameShares, vehiclePeriods } from '../charges.js';
 import { h } from '../dom.js';
 import { CONTRACT_KINDS, HOUSE_CONTRACTS, placeOf, servicesWithout, slotKey } from '../household.js';
 import { formatCount, formatMoney, formatMonth, formatNumber, formatPlain, formatShortDate, t } from '../i18n.js';
+import { personIcon } from '../icons.js';
 import { comboInput, dateInput } from '../popups.js';
 import { field, iconButton, itemForm, markSent, options } from './forms.js';
 import { related, removedMessage, savedMessage } from './messages.js';
+import { pictureOf } from './pictures.js';
 
 /** "since 01/01/2030", "until ...", or both. */
 export const period = ({ from, to }) => [from && t('since', { date: formatShortDate(from) }), to && t('until', { date: formatShortDate(to) })].filter(Boolean).join(' ');
@@ -31,18 +33,18 @@ export function goTo(element) {
 
 const SEVERAL = 'several';
 /** One member who pays everything, or several with a percentage each. */
-export function payerFields(members, shares) {
+export function payerFields(members, shares, { label = 'whoPays', several = shares?.length > 1 } = {}) {
   const percents = h('fieldset', { class: 'shares' }, h('legend', {}, t('percentOfEach')), h('div', { class: 'fields' },
     members.map((member) => field(member.name, h('input', {
       name: `share-${member.id}`, inputmode: 'decimal', autocomplete: 'off', placeholder: '0', value: formatPlain(shares?.find(({ memberId }) => memberId === member.id)?.percent ?? null),
     })))));
   const payer = h('select', { name: 'payer', required: true, onchange: () => update() },
-    h('option', { value: '' }, t('choose')), options(members.map(({ id }) => id), shares?.length === 1 ? shares[0].memberId : null, (id) => nameOf(members, id)),
-    members.length > 1 && h('option', { value: SEVERAL, selected: shares?.length > 1 }, t('severalPay')));
+    h('option', { value: '' }, t('choose')), options(members.map(({ id }) => id), shares?.length === 1 && !several ? shares[0].memberId : null, (id) => nameOf(members, id)),
+    members.length > 1 && h('option', { value: SEVERAL, selected: several }, t('severalPay')));
   const update = () => { percents.hidden = payer.value !== SEVERAL; };
   update();
   return {
-    fields: [field(t('whoPays'), payer, 'wide'), percents],
+    fields: [field(t(label), payer, 'wide'), percents],
     /** Shows other shares, such as those of another service. */
     set(next) {
       payer.value = next?.length > 1 ? SEVERAL : next?.[0].memberId ?? '';
@@ -98,27 +100,32 @@ function paidIn(charge, years) {
   return totals;
 }
 
-/** Who pays something now and who paid it before, with how much, and a form for the next change. */
-export function payersOf(target, context, periods = chargePeriods(context.state.household.charges, target)) {
+/**
+ * Who pays something now and who paid it before, with how much, and a form for the next change. A vehicle has its own words,
+ * and a "chooser" of who is in charge, that comes before the list.
+ */
+export function payersOf(target, context, periods = chargePeriods(context.state.household.charges, target), {
+  label = 'whoPays', created = 'payer', hint = 'payerHint', addLabel = periods.length ? 'changePayer' : 'setPayer', several, chooser, shown = periods,
+} = {}) {
   const { state, change, contributions } = context;
   const { members } = state.config;
   const about = targetName(target, context);
   const { form, show, place } = itemForm({
     id: `payers-${target.kind}-${target.placeId}`,
-    addLabel: periods.length ? 'changePayer' : 'setPayer',
-    nameOf: () => t('whoPays'),
+    addLabel,
+    nameOf: () => t(label),
     about,
     build: (charge) => [
-      ...payerFields(members, (charge ?? periods.at(-1))?.shares).fields,
+      ...payerFields(members, (charge ?? periods.at(-1))?.shares, { label, ...(!charge && several && { several }) }).fields,
       field(t('startDate'), dateInput({ type: 'date', name: 'from', required: true, value: charge?.from })),
-      h('p', { class: 'muted form-hint' }, t('payerHint')),
+      h('p', { class: 'muted form-hint' }, t(hint)),
     ],
     save: (charge, { elements }) => change(() => {
       const input = { ...target, from: elements.from.value || null, shares: readShares(form, members) };
       markSent(form);
       return charge ? api.updateInHousehold('charges', charge.id, input) : api.addToHousehold('charges', input);
-    }, savedMessage(charge, 'payer', about, related('whoPays', namesOfShares(form, members)))),
-    remove: (charge) => change(() => api.removeFromHousehold('charges', charge.id), removedMessage(`${t('whoPays')} · ${about}`)),
+    }, savedMessage(charge, created, about, related(label, namesOfShares(form, members)))),
+    remove: (charge) => change(() => api.removeFromHousehold('charges', charge.id), removedMessage(`${t(label)} · ${about}`)),
   });
   const row = (charge) => {
     const paid = Object.entries(paidIn(charge, contributions));
@@ -129,13 +136,58 @@ export function payersOf(target, context, periods = chargePeriods(context.state.
       charge.id && iconButton('edit', 'edit', ({ target: clicked }) => show(charge, clicked.closest('li'))));
   };
   return h('div', { class: 'payers', 'data-payers': slotKey(target.kind, target.placeId) },
-    h('h5', {}, t('whoPays')),
-    periods.length > 0 ? h('ul', { class: 'rows' }, periods.toReversed().map(row)) : h('p', { class: 'muted' }, t('noPayer')),
+    h('h5', {}, t(label)), chooser,
+    chooser && shown.length > 0 && h('p', { class: 'muted' }, t('inChargeHistory')),
+    shown.length > 0 ? h('ul', { class: 'rows' }, shown.toReversed().map(row)) : !chooser && h('p', { class: 'muted' }, t('noPayer')),
     place);
 }
 
-export const vehiclePayers = (car, context) =>
-  payersOf({ kind: 'vehicle', placeId: car.id }, context, vehiclePeriods(context.state.household.charges, car));
+/** Who is in charge of the costs of a vehicle: every member, with the one of today marked. Another one is chosen with a click. */
+export function vehiclePayers(car, context) {
+  const { state, change, now } = context;
+  const { members } = state.config;
+  const target = { kind: 'vehicle', placeId: car.id };
+  const periods = vehiclePeriods(state.household.charges, car);
+  const words = { label: 'inCharge', created: 'inCharge', hint: 'inChargeHint' };
+  if (car.endedOn) return payersOf(target, context, periods, { ...words, addLabel: null }); // it is only history
+
+  const today = dateText(now);
+  const current = periods.findLast(({ from }) => !from || from <= today);
+  /** Asks to confirm, with the day it starts. What was before is kept, with its days. */
+  const { show } = itemForm({
+    id: `in-charge-${car.id}`,
+    editTitle: 'changeInCharge',
+    saveLabel: 'confirmChange',
+    nameOf: () => car.name,
+    build: (member) => [
+      h('p', { class: 'full' }, h('strong', {}, t('inChargeNow', { member: member.name, name: car.name }))),
+      field(t('startDate'), dateInput({ type: 'date', name: 'from', required: true, value: today })),
+      h('p', { class: 'muted form-hint' }, [current && t('inChargeBefore', { names: sharesText(current.shares, members) }), t('inChargeHint')].filter(Boolean).join(' ')),
+    ],
+    save: (member, { elements }) => change(() => {
+      const from = elements.from.value;
+      const shares = [{ memberId: member.id, percent: 100 }];
+      const [last, before] = [periods.at(-1), periods.at(-2)];
+      if (!from) throw new Error('invalidDate');
+      if (last?.id && from < last.from) throw new Error('chargeBeforeLast');
+      if (!last?.id || from > last.from) return api.addToHousehold('charges', { ...target, from, shares });
+      // On the same day it is a correction. When it goes back to who was before, nothing changed.
+      return before && sameShares(before.shares, shares) ? api.removeFromHousehold('charges', last.id) : api.updateInHousehold('charges', last.id, { ...target, from, shares });
+    }, savedMessage(null, 'inCharge', car.name, related('inCharge', member.name), elements.from.value && related('startDate', formatShortDate(elements.from.value)),
+      current && related('beforeInCharge', sharesText(current.shares, members)))),
+  });
+  const person = (member) => {
+    const percent = current?.shares.find(({ memberId }) => memberId === member.id)?.percent ?? 0;
+    const address = pictureOf('members', member.id, state);
+    return h('button', { type: 'button', class: 'person', 'aria-pressed': String(percent > 0), onclick: () => { if (percent < 100) show(member); } },
+      h('span', { class: 'person-picture' }, address ? h('img', { src: address, alt: '' }) : personIcon(20)),
+      h('span', {}, member.name, percent > 0 && percent < 100 && ` ${percentText(percent)}`));
+  };
+  return payersOf(target, context, periods, {
+    ...words, addLabel: members.length > 1 && 'shareCharge', several: true, shown: periods.some(({ id }) => id) ? periods : [],
+    chooser: h('div', { class: 'people', role: 'group', 'aria-label': t('inCharge') }, members.map(person)),
+  });
+}
 
 /** The form that ends a contract. It lists the bills to pay first, and can start another contract at once. */
 function endForm(place, context, catalog) {

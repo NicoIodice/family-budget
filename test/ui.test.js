@@ -1165,6 +1165,7 @@ test('the profile: members, houses, contracts and cars', async (t) => {
     tile('gas').click();
     assert.deepEqual([...input(form, 'kind').options].map(({ value }) => value), ['energy', 'gas']); // it can come with the electricity
     assert.equal(input(form, 'kind').value, 'gas');
+    assert.equal($(`#${form}-form .joint`).hidden, true);
     cancel(form);
     tile('water').click();
     type(form, { holderId: ana.id, from: `${YEAR}-01-01` });
@@ -1680,5 +1681,26 @@ test('the profile: members, houses, contracts and cars', async (t) => {
     assert.ok($(`#mortgage-${garage.id}`));
     assert.match($(`#condominium-${garage.id}`).textContent, /Pagar até.*08\/02/);
     await go('profile');
+  });
+
+  await t.test('the gas of the company of the electricity goes to the same contract, which is said before saving', async () => {
+    const [ana] = await store.getMembers();
+    const { id: houseId } = await store.addHouseholdItem('houses', { name: 'Casa Y', type: 'house', ownership: 'owned', paysCondominium: false, residents: [ana.id] });
+    await store.addHouseholdItem('contracts', { houseId, kind: 'electricity', provider: 'Energia Z', holderId: ana.id, from: `${YEAR}-01-01`, to: null });
+    await main.start();
+    await go('profile');
+    const form = `contract-${houseId}`;
+    $(`[data-house="${houseId}"] [data-tile="gas"]`).click();
+    const note = () => $(`#${form}-form .joint`);
+    type(form, { kind: 'gas', provider: 'Gás W', holderId: ana.id, from: `${YEAR}-01-01` });
+    assert.equal(note().hidden, true);
+    type(form, { provider: 'Energia Z' });
+    assert.match(note().textContent, /mesma empresa de Luz · Energia Z/);
+    submit(form);
+    await until(() => !$('dialog') && $(`[data-house="${houseId}"] [data-service="energy"]`));
+    assert.match($('.toast').textContent, /Luz e gás · Energia Z/);
+    assert.equal($(`[data-house="${houseId}"] [data-service="electricity"]`), null);
+    await go('monthly');
+    assert.deepEqual([$(`#energy-${houseId}`) !== null, $(`#electricity-${houseId}`), $(`#gas-${houseId}`)], [true, null, null]);
   });
 });

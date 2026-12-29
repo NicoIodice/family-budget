@@ -7,7 +7,7 @@ const FIELDS = {
   duplicateName: ['name'], invalidHouse: ['name'], duplicateHouse: ['name'], duplicateNif: ['nif'], duplicateTaxRole: ['taxRole'], propertyTypeMissing: ['type'], residentMissing: ['residents'],
   invalidPropertyValue: ['initialValue', 'taxValue'], invalidAmount: ['amount', 'insuranceAmount', 'condominiumAmount'], amountMissing: ['amount'],
   invalidDate: ['from', 'to', 'date', 'nextFrom', 'condominiumFrom', 'condominiumTo', 'chargesFrom', 'endedOn'], invalidMonth: ['month', 'billMonth'],
-  duplicateAmount: ['from'], invalidPeriod: ['to', 'condominiumTo'], invalidContract: ['provider', 'insurer'], duplicateContract: ['from', 'nextFrom'], holderMissing: ['holderId'], duplicatePhone: ['phone'], invalidLink: ['linkedTo'],
+  duplicateAmount: ['from'], invalidPeriod: ['to', 'condominiumTo'], invalidContract: ['provider', 'insurer'], duplicateContract: ['from', 'nextFrom'], separateBills: ['from', 'nextFrom'], holderMissing: ['holderId'], duplicatePhone: ['phone'], invalidLink: ['linkedTo'],
   invalidShares: ['payer', 'share-'], chargeBeforeLast: ['from'], duplicateCharge: ['from'], endDateMissing: ['to'], invalidEnd: ['to'], unpaidBills: ['to'],
   memberEndIncomplete: ['reason', 'date', 'endReason', 'endedOn'], endIncomplete: ['reason', 'date', 'endReason', 'endedOn'],
   memberStillInCharge: ['date', 'endedOn'], paidAfterEnd: ['date', 'endedOn'], invalidEndDate: ['date', 'endedOn'], entriesAfterEnd: ['date', 'endedOn'], carEnded: ['date'],

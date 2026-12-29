@@ -4,7 +4,7 @@ import { createCatalog } from './catalog.js';
 import { fuelsInYear } from '../public/js/car.js';
 import { find, itemList } from './documents.js';
 import { VEHICLE_COSTS, chargeOn, chargesAfter, costsOf, isSameCharge, periodsOf, sameShares } from '../public/js/charges.js';
-import { isHome, isSameCompany, placeOf } from '../public/js/household.js';
+import { dayBefore, energyPartner, isHome, isSameCompany, placeOf } from '../public/js/household.js';
 import { ValidationError, validateCar, validateCharge, validateContract, validateDate, validateHouse, validateHouseAmount, validateMember, validatePeriod, validateShares } from './schema.js';
 
 /** Where each list is kept. In the code a property is a "house" and a vehicle is a "car". */
@@ -20,6 +20,7 @@ const VERSIONS = { amounts: AMOUNTS_VERSION, charges: CHARGES_VERSION, members: 
 /** usage tells what already depends on a vehicle or a contract: { carEntries(id), contractHasData(contract) }.
  * paidAny(memberId, day) says whether a member paid any food or cost of a vehicle, or any after the month of a day.
  * pendingBills(contract) gives the bills that have to be paid before a contract ends.
+ * hasDataSince(contract, day) says whether it has bills or readings in the month of a day or later.
  * forgetMember(memberId) gives the budget lines of a removed member back to the family.
  * moveTariffs(from, to) gives tariffs to another house.
  * forgetPictures(list, id) removes the picture of something that is removed.
@@ -111,16 +112,45 @@ export function createHousehold(storage, exclusive, usage) {
     }
   }
 
+  /**
+   * Electricity and gas of the same company become one contract on the day both are valid. The one that started before
+   * keeps the time until then. Gives what joins them after the contract is saved, or nothing when it has no partner.
+   */
+  async function prepareJoin(contract, id) {
+    const partner = energyPartner(contract, await without('contracts', id));
+    if (!partner) return null;
+    const start = [contract.from, partner.from].sort()[1];
+    for (const item of [contract, partner]) {
+      if (await usage.hasDataSince(item, start)) throw new ValidationError('separateBills', 409);
+    }
+    return async (id) => {
+      const saved = find(await lists.contracts.all(), id);
+      const [first, last] = partner.from <= saved.from ? [partner, saved] : [saved, partner];
+      const charges = await lists.charges.all();
+      const shares = [saved, partner].map(({ kind }) => chargeOn(charges, { kind, placeId: placeOf(saved) }, start)?.shares).find((item) => item?.length);
+      if (first.from === last.from) await lists.contracts.remove(first.id);
+      else await lists.contracts.update(first.id, { to: dayBefore(last.from) });
+      const joint = await lists.contracts.update(last.id, { kind: 'energy', holderId: saved.holderId, provider: saved.provider });
+      if (shares) await saveShares(joint, shares);
+      const left = await lists.contracts.all();
+      await dropCharges((charge) => [saved, partner].some(({ kind }) => isSameCharge(charge, { kind, placeId: placeOf(saved) })
+        && !left.some((other) => other.kind === kind && placeOf(other) === placeOf(saved))));
+      await learn.contracts(joint);
+      return joint;
+    };
+  }
+
   /** Checks everything before anything is saved. Without shares, who pays stays as it was. */
   async function addContract({ shares, ...input }, check = checks.contracts) {
     const values = await check(input);
     await checkPresent([values.holderId, values.memberId], values.to);
     const checkedShares = await checkShares(shares, values.from);
+    const join = await prepareJoin(values);
     return async () => {
       const contract = await lists.contracts.add(values);
       if (checkedShares) await saveShares(contract, checkedShares);
       await learn.contracts(values);
-      return contract;
+      return join ? join(contract.id) : contract;
     };
   }
 
@@ -251,6 +281,7 @@ export function createHousehold(storage, exclusive, usage) {
       const shares = isPaid(list, values) ? await checkShares(input.shares, values.from) : null;
       const hasCondominium = list === 'houses' && (await lists.amounts.all()).some(({ houseId, kind }) => houseId === id && kind === 'condominium');
       const addCondominium = list === 'houses' && !hasCondominium ? await prepareCondominium(input.condominium, values) : null;
+      const join = list === 'contracts' ? await prepareJoin(values, id) : null;
       const item = await lists[list].update(id, values);
       await addCondominium?.(id);
       if (shares) await saveShares(item, shares, before);
@@ -261,7 +292,7 @@ export function createHousehold(storage, exclusive, usage) {
         await renameInsurance(before, item);
       }
       await learn[list]?.(values);
-      return item;
+      return join ? join(id) : item;
     }),
 
     /** The bills to pay, or without an amount, until a contract ends. */

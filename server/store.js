@@ -90,6 +90,13 @@ export function createStore(adapter) {
     forgetPictures: pictures.removePictures,
     preparePicture: pictures.preparePicture,
     carEntries: async (id) => (await carEntries()).filter((entry) => entry.carId === id),
+    async hasDataSince(contract, day) {
+      const [placeId, first] = [placeOf(contract), day.slice(0, 7)];
+      const years = (await yearsWith(storage, new RegExp(`^bills-${contract.kind}$`))).filter((year) => year >= Number(first.slice(0, 4)));
+      const all = await Promise.all(years.map(async (year) => ({ year, bills: await readBills(year) })));
+      return all.some(({ year, bills }) => bills[slotKey(contract.kind, placeId)]?.months.some(({ amount }, month) => amount !== null && monthOf(year, month) >= first))
+        || (await readings[contract.kind].all()).some((reading) => reading.houseId === placeId && reading.billMonth >= first);
+    },
     contractHasData: async (contract) => await hasBills(contract.kind, placeOf(contract)) || hasReadings(contract.kind, placeOf(contract)),
     paidAny: async (id, day = '') => (await listFood()).some((entry) => entry.payerId === id && monthOf(entry.year, entry.month) > day.slice(0, 7))
       || (await carEntries()).some((entry) => entry.payerId === id && entry.date > day),

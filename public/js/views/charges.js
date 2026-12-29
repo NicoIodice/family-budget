@@ -3,7 +3,7 @@ import { api } from '../api.js';
 import { parseAmount, sum } from '../budget.js';
 import { VEHICLE_COSTS, chargeOn, chargePeriods, chargeTargets, periodsOf, sameShares } from '../charges.js';
 import { h } from '../dom.js';
-import { CONTRACT_KINDS, HOUSE_CONTRACTS, covers, placeOf, servicesWithout, slotKey } from '../household.js';
+import { CONTRACT_KINDS, HOUSE_CONTRACTS, covers, energyPartner, placeOf, servicesWithout, slotKey } from '../household.js';
 import { formatCount, formatMoney, formatMonth, formatNumber, formatPlain, formatShortDate, t } from '../i18n.js';
 import { actionIcon, billIcon, personIcon } from '../icons.js';
 import { currentMembers } from '../members.js';
@@ -321,6 +321,10 @@ export function contractsOf(place, context, catalog) {
   let service = null; // the one of the drawing that was chosen
   /** Electricity and gas can be in one contract, so that is offered too. */
   const kindsToAdd = () => HOUSE_CONTRACTS.filter((item) => covers(item).some((part) => covers(service).includes(part)));
+  /** Whether what is in the form joins the electricity or the gas of the same company. */
+  const partnerOf = ({ elements }, contract) => (place.houseId ? energyPartner({
+    houseId: place.houseId, kind: elements.kind.value, provider: elements.provider.value, to: elements.to?.value || null,
+  }, own.filter((other) => other !== contract)) : null);
   const { form, show, place: formPlace } = itemForm({
     id: `contract-${formId}`,
     nameOf: (contract) => contractName(contract.kind, contract.provider),
@@ -335,11 +339,17 @@ export function contractsOf(place, context, catalog) {
       } }, options(contract ? [...new Set([...HOUSE_CONTRACTS, contract.kind])] : kindsToAdd(), contract?.kind ?? service, (item) => t(`billKinds.${item}`)));
       if (!contract) payers.set(sharesNow());
       const provider = providerInput(catalog, () => kind.value, contract?.provider);
+      const joint = h('p', { class: 'joint full', role: 'status', hidden: true });
+      form.oninput = form.onchange = () => {
+        const partner = partnerOf(form, contract);
+        joint.hidden = !partner;
+        joint.textContent = partner ? t('jointEnergy', { name: contractName(partner.kind, partner.provider) }) : '';
+      };
       const holder = holderSelect(members, contract?.holderId, ({ target }) => {
         if (payers?.isEmpty()) payers.set([{ memberId: target.value, percent: 100 }]);
       });
       return [
-        place.houseId && field(t('service'), kind, 'wide'),
+        joint, place.houseId && field(t('service'), kind, 'wide'),
         place.kind === 'mobile' && field(t('phoneName'), h('input', { name: 'phone', maxlength: 40, autocomplete: 'off', value: contract?.phone, placeholder: t('phoneExample') }), 'wide'),
         field(t('provider'), provider, 'wide'),
         place.memberId && amountField(contract?.amount),
@@ -360,7 +370,7 @@ export function contractsOf(place, context, catalog) {
       };
       markSent(form);
       return contract ? api.updateInHousehold('contracts', contract.id, input) : api.addToHousehold('contracts', input);
-    }, savedMessage(contract, 'contract', contractName(elements.kind?.value ?? place.kind, elements.provider.value),
+    }, savedMessage(contract, 'contract', contractName(partnerOf(form, contract) ? 'energy' : elements.kind?.value ?? place.kind, elements.provider.value),
       related('house', houseName), related('member', place.memberId && nameOf(members, place.memberId)), related('holder', nameOf(members, elements.holderId.value)),
       related('whoPays', namesOfShares(form, members)), elements.linkedTo?.value && related('relatedTo', elements.linkedTo.selectedOptions[0].textContent))),
     remove: (contract) => change(() => api.removeFromHousehold('contracts', contract.id), removedMessage(contractName(contract.kind, contract.provider))),

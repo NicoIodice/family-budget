@@ -100,6 +100,15 @@ export function phoneLines(contracts, memberId, day) {
 }
 export const isSameCompany = (a, b) => a.provider.trim().toLowerCase() === b.provider.trim().toLowerCase();
 
+/**
+ * The contract of electricity that goes with one of gas, or the opposite: of the same house and company, until the same
+ * day. The two are then one contract, with one bill ("energy"). Those of different companies stay apart.
+ */
+export function energyPartner(contract, contracts) {
+  const kind = { electricity: 'gas', gas: 'electricity' }[contract.kind];
+  return contracts.find((other) => kind && other.kind === kind && other.houseId === contract.houseId && isSameCompany(other, contract) && (other.to || null) === (contract.to || null)) ?? null;
+}
+
 /** Bills belong to a house (or a member) and a kind, not to a company, so that a year can be compared after changing company. */
 export const slotKey = (kind, placeId) => `${kind}-${placeId}`;
 
@@ -109,7 +118,7 @@ export const monthsBetween = (year, { from, to }) => MONTHS.map((_, month) => {
   return (!from || from.slice(0, 7) <= text) && (!to || to.slice(0, 7) >= text);
 });
 
-const dayBefore = (date) => new Date(Date.parse(`${date}T00:00:00Z`) - 86_400_000).toISOString().slice(0, 10);
+export const dayBefore = (date) => new Date(Date.parse(`${date}T00:00:00Z`) - 86_400_000).toISOString().slice(0, 10);
 
 /**
  * The amounts of one kind of a house, from the oldest, with the period of each one: { item, amount, from, to }. A new

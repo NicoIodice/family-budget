@@ -362,6 +362,7 @@ select:disabled::picker-icon { display: none; }
 .person-shown { display: inline-flex; align-items: center; gap: 6px; }
 .person-shown > .person-picture { width: 26px; height: 26px; }
 /* The services of a property, and what it costs every month */
+.joint { padding: 8px 12px; border-radius: 10px; background: var(--soft); font-size: 0.92rem; }
 .contracts-title { margin-top: 16px; }
 .services { display: flex; flex-wrap: wrap; gap: 10px; margin: 8px 0; }
 .service-tile { display: grid; flex: 1 1 100px; justify-items: center; gap: 6px; max-width: 150px; padding: 12px 8px; border: 1px solid color-mix(in srgb, var(--service) 45%, var(--line)); border-radius: 12px; background: color-mix(in srgb, var(--service) 9%, var(--surface)); font-size: 0.86rem; }

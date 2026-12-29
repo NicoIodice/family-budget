@@ -560,3 +560,35 @@ test('a rent is paid only to a landlord, and a property let to others can have a
   assert.deepEqual(amountKindsOf({ ownership: 'owned', paysCondominium: true }), ['mortgage', 'condominium']);
   assert.deepEqual(amountKindsOf({ ownership: 'letOut' }), ['mortgage', 'rentIncome']);
 });
+
+test('electricity and gas of the same company become one contract, and of different companies stay apart', async () => {
+  const store = newStore();
+  const { id: houseId, residents: [holderId] } = await dummyHouse(store);
+  const [joint] = (await store.getHousehold()).contracts.filter(({ kind }) => kind === 'energy');
+  await store.removeHouseholdItem('contracts', joint.id);
+  const contract = { houseId, kind: 'electricity', provider: 'Luz A', holderId, from: '2030-01-01', to: null, shares: [{ memberId: holderId, percent: 100 }] };
+  const energy = async () => (await store.getHousehold()).contracts.filter(({ kind }) => ['energy', 'electricity', 'gas'].includes(kind))
+    .map(({ kind, provider, from, to }) => [kind, provider, from, to]).sort();
+  const slots = async () => billSlots(2030, await store.getHousehold()).map(({ kind }) => kind).filter((kind) => ['energy', 'electricity', 'gas'].includes(kind));
+
+  await store.addHouseholdItem('contracts', contract);
+  const gas = await store.addHouseholdItem('contracts', { ...contract, kind: 'gas', provider: 'Gás B' });
+  assert.deepEqual(await slots(), ['electricity', 'gas']);
+
+  // The gas goes to the company of the electricity, from the same day.
+  const changed = await store.updateHouseholdItem('contracts', gas.id, { ...contract, kind: 'gas', provider: ' luz a ' });
+  assert.equal(changed.kind, 'energy');
+  assert.deepEqual([(await energy()).length, await slots()], [1, ['energy']]);
+  const charges = (await store.getHousehold()).charges.filter(({ placeId }) => placeId === houseId);
+  assert.deepEqual(charges.filter(({ kind }) => ['energy', 'electricity', 'gas'].includes(kind)).map(({ kind, from }) => [kind, from]), [['energy', '2030-01-01']]);
+
+  // When one started before, it keeps the time until the other.
+  await store.removeHouseholdItem('contracts', changed.id);
+  await store.addHouseholdItem('contracts', contract);
+  await store.updateBill(2030, 'electricity', houseId, 1, { amount: 10, paid: true });
+  await refuses([[() => store.addHouseholdItem('contracts', { ...contract, kind: 'gas', from: '2030-02-10' }), 'separateBills']]);
+  assert.equal((await energy()).length, 1); // nothing was saved
+  await store.addHouseholdItem('contracts', { ...contract, kind: 'gas', from: '2030-03-01' });
+  assert.deepEqual(await energy(), [['electricity', 'Luz A', '2030-01-01', '2030-02-28'], ['energy', 'Luz A', '2030-03-01', null]]);
+  assert.deepEqual(await slots(), ['energy', 'electricity']);
+});

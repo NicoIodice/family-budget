@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
 import { monthsInUse } from '../public/js/car.js';
-import { amountKindsOf, ADDRESS_TEXTS, amountPeriods, billSlots, carsOf, emptyAddress, emptyTaxRecord, expectedAmounts, houseOf, houseStatus, placeOptions, kindsClash, missingSetup, monthsBetween, oldTariffs, rentIncomeLines, servicesWithout } from '../public/js/household.js';
+import { amountKindsOf, ADDRESS_TEXTS, amountPeriods, billSlots, carsOf, emptyAddress, emptyTaxRecord, expectedAmounts, houseOf, houseStatus, loanOf, placeOptions, kindsClash, missingSetup, monthsBetween, oldTariffs, rentIncomeLines, servicesWithout } from '../public/js/household.js';
 import { DISTRICTS, prepareCatalog, withPlaceCodes } from '../server/catalog.js';
 import { closingOf } from '../server/closing.js';
 import { migrate } from '../server/migrate.js';
@@ -275,7 +275,7 @@ test('a folder where the settings were together is converted, with its closed ye
   }
   assert.deepEqual([closing.schemaVersion, closing.amounts, closing.houses[0].type, closing.members[0].taxRole], [4, [], null, null]);
   assert.deepEqual(closing.charges, []);
-  assert.deepEqual((await store.getHousehold()).houses, [{ owners: [], mainHome: false, address: emptyAddress(), taxRecord: emptyTaxRecord(), type: null, ...house }]);
+  assert.deepEqual((await store.getHousehold()).houses, [{ owners: [], mainHome: false, purchasePrice: null, address: emptyAddress(), taxRecord: emptyTaxRecord(), type: null, ...house }]);
   assert.equal((await store.getMembers())[0].nif, null);
   assert.equal(await migrate(storage), null);
 });
@@ -373,7 +373,7 @@ test('the addresses saved before get the codes of the tax office', async () => {
   await storage.write('household/properties', { schemaVersion: 2, properties: [{ id: 'h', name: 'Casa', address: { ...emptyAddress(), district: 'Lisboa', municipality: 'Sintra', country: 'Portugal' } }] });
   await migrate(storage);
   const { schemaVersion, properties } = await storage.read('household/properties');
-  assert.deepEqual([schemaVersion, places(properties[0].address)], [3, ['11 - Lisboa', '11 - Sintra', '']]);
+  assert.deepEqual([schemaVersion, places(properties[0].address)], [4, ['11 - Lisboa', '11 - Sintra', '']]);
 });
 
 test('a closed year does not repeat the data of the tax office', () => {
@@ -591,4 +591,45 @@ test('electricity and gas of the same company become one contract, and of differ
   await store.addHouseholdItem('contracts', { ...contract, kind: 'gas', from: '2030-03-01' });
   assert.deepEqual(await energy(), [['electricity', 'Luz A', '2030-01-01', '2030-02-28'], ['energy', 'Luz A', '2030-03-01', null]]);
   assert.deepEqual(await slots(), ['energy', 'electricity']);
+});
+
+test('a home loan can be repaid in part or paid off, and then the house is paid', async () => {
+  const store = newStore();
+  const house = await dummyHouse(store);
+  const houseId = house.id;
+  await store.addHouseholdItem('amounts', { houseId, kind: 'mortgage', amount: 300, from: '2029-01-01' });
+  const slot = async (year) => billSlots(year, await store.getHousehold()).find(({ kind }) => kind === 'mortgage');
+  const now = async () => loanOf((await store.getHousehold()).loans, houseId);
+  assert.deepEqual(await now(), { entries: [], debt: null, paidOff: false, paidOn: null });
+
+  await store.addHouseholdItem('loans', { houseId, date: '2030-01-10', debt: 1000 });
+  const add = (values) => () => store.addHouseholdItem('loans', { houseId, date: '2030-04-05', debt: 0, ...values });
+  await refuses([
+    [add({ debt: undefined }), 'invalidDebt'], [add({ debt: -1 }), 'invalidDebt'], [add({ repaid: 1001 }), 'repaidTooMuch'],
+    [add({ date: null }), 'repaymentDate'], [add({ date: '2030-01-10' }), 'duplicateRepayment'], [add({ houseId: 'x' }), 'houseNotFound'],
+  ]);
+  await add({ date: '2030-02-05', repaid: 400, debt: 600 })();
+  assert.deepEqual([(await now()).debt, (await slot(2030)).active.filter(Boolean).length], [600, 12]);
+
+  const last = await add({ repaid: 600 })();
+  assert.deepEqual([(await now()).paidOff, (await now()).paidOn], [true, '2030-04-05']);
+  assert.deepEqual((await slot(2030)).expected, [300, 300, 300, 300, ...Array(8).fill(null)]);
+  assert.equal(await slot(2031), undefined); // nothing more to pay
+  await store.removeHouseholdItem('loans', last.id);
+  assert.equal((await slot(2031)).active.every(Boolean), true);
+});
+
+test('a loan that was paid before does not need a day, and the price of a house is kept', async () => {
+  const store = newStore();
+  const house = await dummyHouse(store);
+  assert.equal(house.purchasePrice, null);
+  const change = (values) => store.updateHouseholdItem('houses', house.id, { ...house, ...values });
+  assert.equal((await change({ purchasePrice: 1234.567 })).purchasePrice, 1234.57);
+  await refuses([[() => change({ purchasePrice: -1 }), 'invalidPropertyValue']]);
+  assert.equal((await change({ purchasePrice: 1000, ownership: 'rented' })).purchasePrice, null); // it is of a landlord
+  await refuses([[() => store.addHouseholdItem('loans', { houseId: house.id, date: null, debt: 0 }), 'invalidRequest']]);
+  await change({ ownership: 'owned' });
+  await refuses([[() => store.addHouseholdItem('loans', { houseId: house.id, date: null, debt: 5 }), 'repaymentDate']]);
+  await store.addHouseholdItem('loans', { houseId: house.id, date: null, debt: 0 });
+  assert.equal(loanOf((await store.getHousehold()).loans, house.id).paidOff, true);
 });

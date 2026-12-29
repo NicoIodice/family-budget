@@ -188,12 +188,15 @@ function validateTaxRecord(input = {}) {
   const { matrixYear } = record;
   if (matrixYear !== null && !(Number.isInteger(matrixYear) && matrixYear >= OLDEST_MATRIX_YEAR && matrixYear <= new Date().getFullYear())) throw new ValidationError('invalidMatrixYear');
   for (const [name, maximum] of Object.entries(TAX_TEXTS)) record[name] = validateText(input[name], maximum, 'invalidText');
-  for (const name of TAX_VALUES) {
-    const value = input[name] ?? null;
-    if (value !== null && !(Number.isFinite(value) && value >= 0 && value <= 100_000_000)) throw new ValidationError('invalidPropertyValue');
-    record[name] = value === null ? null : Math.round(value * 100) / 100;
-  }
+  for (const name of TAX_VALUES) record[name] = validateEuros(input[name], 'invalidPropertyValue');
   return record;
+}
+
+/** A large amount, which can be unknown. */
+function validateEuros(value, code) {
+  if (value === null || value === undefined) return null;
+  if (!(Number.isFinite(value) && value >= 0 && value <= 100_000_000)) throw new ValidationError(code);
+  return Math.round(value * 100) / 100;
 }
 
 function validateAddress(input = {}) {
@@ -219,9 +222,25 @@ export function validateHouse(input, members, others) {
   if ([...residents, ...owners].some((id) => !members.some((member) => member.id === id))) throw new ValidationError('memberNotFound', 404);
   const description = validateText(input.description, 200, 'invalidText');
   return {
-    name, description, type, ownership, paysCondominium, mainHome: isHome(input) && input.mainHome === true, residents: [...new Set(residents)], owners: [...new Set(owners)], ...validatePeriod(input),
+    name, description, type, ownership, paysCondominium, purchasePrice: ownership === 'rented' ? null : validateEuros(input.purchasePrice, 'invalidPropertyValue'), mainHome: isHome(input) && input.mainHome === true, residents: [...new Set(residents)], owners: [...new Set(owners)], ...validatePeriod(input),
     address: validateAddress(input.address), taxRecord: validateTaxRecord(input.taxRecord),
   };
+}
+
+/** What was owed of the home loan of a house after a day, and what was repaid then. Only a loan that is paid can have no day. */
+export function validateLoan(input, houses, others) {
+  if (!isObject(input)) throw new ValidationError('invalidRequest');
+  const house = houses.find(({ id }) => id === input.houseId);
+  if (!house) throw new ValidationError('houseNotFound', 404);
+  if (house.ownership === 'rented') throw new ValidationError('invalidRequest');
+  const [debt, repaid, date] = [validateEuros(input.debt, 'invalidDebt'), validateEuros(input.repaid, 'invalidDebt'), validateDate(input.date)];
+  if (debt === null) throw new ValidationError('invalidDebt');
+  const own = others.filter(({ houseId }) => houseId === house.id);
+  if (!date && (debt > 0 || own.length > 0)) throw new ValidationError('repaymentDate');
+  if (own.some((other) => other.date === date)) throw new ValidationError('duplicateRepayment', 409);
+  const before = own.filter((other) => (other.date ?? '') < (date ?? '')).sort((a, b) => (a.date ?? '').localeCompare(b.date ?? '')).at(-1);
+  if (before && repaid > before.debt) throw new ValidationError('repaidTooMuch');
+  return { houseId: house.id, date, debt, repaid };
 }
 
 /** A rent or a condominium from a date on. The next one of the same house ends it, so only one can start on a date. */

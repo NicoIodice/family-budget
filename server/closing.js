@@ -1,6 +1,7 @@
 // What is saved when a year is closed: the results of the calculations, and who and what the family had then. A
 // closed year shows these values, so later changes to tariffs, houses or cars never change it.
 import { withDistances } from '../public/js/car.js';
+import { endPaidLoans } from '../public/js/household.js';
 import { tariffsOf, withEstimates } from '../public/js/tariffs.js';
 
 export const CLOSING_VERSION = 4; // version 2 has members, properties and vehicles with the fields of household/, version 3 the charges, and version 4 those of a vehicle in two
@@ -8,10 +9,11 @@ export const CLOSING_VERSION = 4; // version 2 has members, properties and vehic
 export function closingOf(year, { config, household, readings, tariffs, refuels }) {
   const inYear = (text) => text.startsWith(`${year}-`);
   const { owners } = config;
-  const { contracts, amounts, cars, charges } = household;
+  const { contracts, cars, charges } = household;
+  const amounts = endPaidLoans(household.amounts, household.loans);
   // The tax data and the addresses are not needed to show a year, so they are kept in one place.
   const members = config.members.map(({ nif, ...member }) => member);
-  const houses = household.houses.map(({ taxRecord, address, ...house }) => house);
+  const houses = household.houses.map(({ taxRecord, address, purchasePrice, ...house }) => house);
   return {
     schemaVersion: CLOSING_VERSION,
     year,

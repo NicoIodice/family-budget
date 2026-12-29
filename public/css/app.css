@@ -382,6 +382,9 @@ select:disabled::picker-icon { display: none; }
 .fold > summary :is(h3, h4) { margin: 0; font-size: 1rem; }
 .fold > .facts { margin-top: 0; padding-top: 12px; }
 .fold > .fields { margin-top: 8px; }
+.loan { margin-top: 14px; padding-top: 10px; border-top: 1px solid var(--line); }
+.loan > .form-place { margin-top: 6px; }
+.fold.paid-off { --service: var(--good); border-color: color-mix(in srgb, var(--good) 45%, var(--line)); background: color-mix(in srgb, var(--good) 7%, var(--surface)); }
 .fold-icon { display: grid; flex: none; place-items: center; color: var(--service, var(--accent)); }
 .person { display: flex; align-items: center; gap: 8px; min-height: 44px; padding: 4px 14px 4px 5px; border-radius: 999px; }
 .person[aria-pressed='true'] { border-color: var(--accent); background: var(--soft); color: var(--accent); font-weight: 600; }

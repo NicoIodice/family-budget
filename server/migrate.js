@@ -30,7 +30,7 @@ function convertVehicle({ plugIn, ...car }) {
 
 const completeMember = (member) => ({ nif: null, endedOn: null, endReason: null, ...convertMember(member) });
 const completeProperty = (house) => ({
-  owners: [], mainHome: false, taxRecord: emptyTaxRecord(), ...convertProperty(house), address: withPlaceCodes(house.address ?? emptyAddress()),
+  owners: [], mainHome: false, purchasePrice: null, taxRecord: emptyTaxRecord(), ...convertProperty(house), address: withPlaceCodes(house.address ?? emptyAddress()),
 });
 /** In whose name a contract is was not kept before: it is asked for when the contract is edited. */
 const completeContract = (contract) => ({ memberId: null, lineId: null, phone: '', amount: null, holderId: null, linkedTo: null, ...contract });

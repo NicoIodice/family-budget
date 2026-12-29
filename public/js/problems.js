@@ -5,7 +5,7 @@ import { errorText, t } from './i18n.js';
 /** The fields of each error. An error such as "invalidPrice" is of the field "price", without being here. */
 const FIELDS = {
   duplicateName: ['name'], invalidHouse: ['name'], duplicateHouse: ['name'], duplicateNif: ['nif'], duplicateTaxRole: ['taxRole'], propertyTypeMissing: ['type'], residentMissing: ['residents'],
-  invalidPropertyValue: ['initialValue', 'taxValue'], invalidAmount: ['amount', 'insuranceAmount', 'condominiumAmount'], amountMissing: ['amount'],
+  invalidPropertyValue: ['initialValue', 'taxValue', 'purchasePrice'], invalidDebt: ['debt', 'repaid'], repaidTooMuch: ['repaid'], duplicateRepayment: ['date'], repaymentDate: ['date'], invalidAmount: ['amount', 'insuranceAmount', 'condominiumAmount'], amountMissing: ['amount'],
   invalidDate: ['from', 'to', 'date', 'nextFrom', 'condominiumFrom', 'condominiumTo', 'chargesFrom', 'endedOn'], invalidMonth: ['month', 'billMonth'],
   duplicateAmount: ['from'], invalidPeriod: ['to', 'condominiumTo'], invalidContract: ['provider', 'insurer'], duplicateContract: ['from', 'nextFrom'], separateBills: ['from', 'nextFrom'], holderMissing: ['holderId'], duplicatePhone: ['phone'], invalidLink: ['linkedTo'],
   invalidShares: ['payer', 'share-'], chargeBeforeLast: ['from'], duplicateCharge: ['from'], endDateMissing: ['to'], invalidEnd: ['to'], unpaidBills: ['to'],

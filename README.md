@@ -35,7 +35,7 @@ Data folder, with each kind of data in its own file:
 
 | File | Content |
 | --- | --- |
-| `household/<list>.json` | Who the family is and what it has: `members`, `properties`, `contracts`, `amounts` (rents, home loans and condominiums, with the date each started), `vehicles` and `charges` (who pays each bill, and the refuels and the maintenance of each vehicle, with percentages and the date each started) |
+| `household/<list>.json` | Who the family is and what it has: `members`, `properties`, `contracts`, `amounts` (rents, home loans and condominiums, with the date each started), `loans` (what is owed of the home loans), `vehicles` and `charges` (who pays each bill, and the refuels and the maintenance of each vehicle, with percentages and the date each started) |
 | `images/<list>/<id>_<version>.json` | The picture of a member, a property or a vehicle, made smaller |
 | `settings/budget.json` | How the budget is managed: line ownership, closed years, answers to the notices |
 | `settings/application.json` | Language, look and order of the cards |

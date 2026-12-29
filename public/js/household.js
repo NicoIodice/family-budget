@@ -132,6 +132,24 @@ export function amountPeriods(amounts, houseId, kind) {
   });
 }
 
+/**
+ * What is known of the home loan of a house: { entries, debt, paidOff, paidOn }. Each entry says what was owed after a
+ * day, and what was repaid then. Without a day, it was paid before what is kept here.
+ */
+export function loanOf(loans, houseId) {
+  const entries = loans.filter((item) => item.houseId === houseId).toSorted((a, b) => (a.date ?? '').localeCompare(b.date ?? ''));
+  const { debt = null, date = null } = entries.at(-1) ?? {};
+  return { entries, debt, paidOff: debt === 0, paidOn: debt === 0 ? date : null };
+}
+
+/** The amounts, where those of a home loan end on the day it was paid off. */
+export const endPaidLoans = (amounts, loans) => amounts.flatMap((item) => {
+  const { paidOff, paidOn } = loanOf(loans, item.houseId);
+  if (item.kind !== 'mortgage' || !paidOff) return [item];
+  if (!paidOn) return item.to ? [item] : [];
+  return item.from > paidOn ? [] : [{ ...item, to: item.to && item.to < paidOn ? item.to : paidOn }];
+});
+
 /** The last of the 12 months that start on a date. */
 export function yearAfter(date) {
   const [year, month, day] = date.split('-').map(Number);
@@ -166,7 +184,8 @@ const hasData = (data, key) => Boolean(data.bills[key]?.months.some((month) => m
  * { key, kind, placeId, house, member, providers, active, expected }, with the house or the member (and the name of the phone) it belongs to, where "active" says which months have a contract, and "expected"
  * the amount defined for each month, of a rent, a condominium or the contract of a member. A condominium also has "due", the last day to pay each month.
  */
-export function billSlots(year, { houses, contracts, amounts = [], members = [] }, ...years) {
+export function billSlots(year, { houses, contracts, amounts: saved = [], loans = [], members = [] }, ...years) {
+  const amounts = endPaidLoans(saved, loans);
   const ofHouses = houses.flatMap((house) => BILL_KINDS.flatMap((kind) => {
     const key = slotKey(kind, house.id);
     const own = contracts.filter((contract) => contract.houseId === house.id && contract.kind === kind).toSorted((a, b) => a.from.localeCompare(b.from));

@@ -1703,4 +1703,37 @@ test('the profile: members, houses, contracts and cars', async (t) => {
     await go('monthly');
     assert.deepEqual([$(`#energy-${houseId}`) !== null, $(`#electricity-${houseId}`), $(`#gas-${houseId}`)], [true, null, null]);
   });
+
+  await t.test('a home loan that is repaid in full makes the house paid, with its price', async () => {
+    const [ana] = await store.getMembers();
+    const { id } = await store.addHouseholdItem('houses', { name: 'Casa Z', type: 'house', ownership: 'owned', paysCondominium: false, residents: [ana.id] });
+    await main.start();
+    await go('profile');
+    const card = (selector) => $(`[data-house="${id}"] ${selector}`);
+    card('.about [aria-label="Editar"]').click();
+    type('house', { purchasePrice: '1 000,00' });
+    submit('house');
+    await until(() => !$('dialog') && /Valor de compra: 1.000,00/.test(card('.about').textContent));
+
+    const form = `loan-${id}`;
+    const summary = () => card('[data-amounts="mortgage"] summary').textContent;
+    open(form);
+    type(form, { debt: '500', date: `${YEAR}-01-01` });
+    submit(form);
+    await until(() => !$('dialog') && /Em dívida: 500,00/.test(card('[data-amounts="mortgage"]').textContent));
+    open(form);
+    input(form, 'repaid').value = '200';
+    fire(input(form, 'repaid'), 'input');
+    assert.equal(input(form, 'debt').value, '300,00'); // what is left
+    input(form, 'allPaid').click();
+    assert.equal(input(form, 'date').required, true);
+    type(form, { repaid: '500', date: `${YEAR}-02-01` });
+    submit(form);
+    await until(() => !$('dialog') && /Casa paga/.test(summary()));
+    assert.match(card('.paid-off').textContent, /totalmente pago desde 01\/02.*Valor de compra: 1.000,00/);
+    assert.equal(card('.paid-off [hidden] button') !== null, true); // nothing more to repay
+    card('[data-loan] [aria-label="Editar"]').click(); // it can be corrected
+    assert.equal(input(form, 'allPaid').checked, true);
+    cancel(form);
+  });
 });

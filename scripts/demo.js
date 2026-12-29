@@ -25,7 +25,10 @@ await store.setOwner('expenses:seguro', rui.id);
 
 const house = await dummyHouse(store);
 await store.updateHouseholdItem('houses', house.id, { ...house, mainHome: true, owners: [ana.id, rui.id] });
-await store.addHouseholdItem('houses', { name: 'Casa da praia', type: 'house', ownership: 'owned', paysCondominium: false, residents: [ana.id, rui.id, eva.id], owners: [rui.id] });
+const beach = await store.addHouseholdItem('houses', { name: 'Casa da praia', type: 'house', ownership: 'owned', paysCondominium: false, residents: [ana.id, rui.id, eva.id], owners: [rui.id], purchasePrice: 90000 });
+await store.addHouseholdItem('loans', { houseId: beach.id, date: null, debt: 0 }); // paid
+await store.addHouseholdItem('loans', { houseId: house.id, date: `${year - 1}-01-01`, debt: 60000 });
+await store.addHouseholdItem('loans', { houseId: house.id, date: `${year}-03-10`, repaid: 5000, debt: 51000 });
 await addDummyExpenses(store, year - 1);
 await addDummyExpenses(store, year, { factor: 1.03, months });
 if (months > 1) await store.updateBill(year, 'water', house.id, months - 2, { amount: null }); // something missing

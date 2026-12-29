@@ -400,7 +400,7 @@ function forHouse(house, houses, { data, previous, car }) {
 
 export async function expensesView(context) {
   const { state, now, selectYear, show, closing } = context;
-  const { houses, contracts, amounts } = closing ?? state.household;
+  const { houses, contracts, amounts, loans } = closing ?? state.household;
   const { members } = closing ?? state.config;
   const house = houses.length > 1 ? houses.find((item) => item.id === state.houseId) : null;
   state.houseId = house?.id ?? null; // the house may have been removed
@@ -412,7 +412,7 @@ export async function expensesView(context) {
   const shown = house ? [house] : houses;
   // The phones of who lives in the house shown.
   const people = house ? members.filter(({ id }) => house.residents.includes(id)) : members;
-  const slots = billSlots(year, { houses: shown, contracts, amounts, members: people }, data, previous);
+  const slots = billSlots(year, { houses: shown, contracts, amounts, loans, members: people }, data, previous);
   // A vehicle that left the family is only here in the years when it was used, or that have costs of it.
   const hasCars = car.cars.some((item) => isUsedIn(item, state.year)) || inYear([...car.refuels, ...car.maintenance], state.year).length > 0;
   const lines = expenseLines(slots, hasCars, car, now);

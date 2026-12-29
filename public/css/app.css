@@ -329,7 +329,7 @@ select:disabled::picker-icon { display: none; }
 .member-head .item-picture, #member-form .item-picture { border-radius: 50%; }
 .history { margin-top: 18px; padding-top: 14px; border-top: 1px solid var(--line); }
 .history > summary { width: fit-content; font-weight: 600; cursor: pointer; }
-.vehicle.ended .item-picture { background: var(--raised); color: var(--muted); }
+:is(.vehicle, .member).ended .item-picture { background: var(--raised); color: var(--muted); }
 .facts { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 10px 16px; margin-top: 14px; padding-top: 14px; border-top: 1px solid var(--line); }
 .all-data { margin-top: 12px; }
 .all-data > summary { width: fit-content; color: var(--accent); cursor: pointer; }
@@ -352,7 +352,7 @@ select:disabled::picker-icon { display: none; }
 .payers h5 { color: var(--muted); }
 .payers .rows > li { padding: 4px 0; border-bottom: 0; }
 .payers > .form-place { margin-top: 6px; }
-.people { display: flex; flex-wrap: wrap; gap: 8px; margin: 8px 0; }
+.in-charge { display: flex; flex-wrap: wrap; gap: 8px; margin: 8px 0; }
 .person { display: flex; align-items: center; gap: 8px; min-height: 44px; padding: 4px 14px 4px 5px; border-radius: 999px; }
 .person[aria-pressed='true'] { border-color: var(--accent); background: var(--soft); color: var(--accent); font-weight: 600; }
 .person-picture { display: grid; flex: none; place-items: center; width: 34px; height: 34px; border-radius: 50%; background: var(--soft); color: var(--accent); }
@@ -366,7 +366,6 @@ select:disabled::picker-icon { display: none; }
 .pending-bills > .billsToPay { background: var(--warning-soft); }
 .pending-bills ul { display: flex; flex-wrap: wrap; gap: 4px 14px; list-style: none; }
 /* The members: who they are, what they have (filled cards) and what they are in charge of (cards with a border) */
-.member:not(:has(.member-head)) { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .member-head { display: flex; align-items: flex-start; gap: 12px; }
 .member-head h3 { display: flex; align-items: center; gap: 8px; margin: 0; font-size: 1.05rem; }
 .member-head .gender { padding: 0; }

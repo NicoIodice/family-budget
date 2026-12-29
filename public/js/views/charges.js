@@ -1,11 +1,12 @@
 // The contracts of a property or of a member, who pays each bill, and how much each one has paid. Parts of the profile.
 import { api } from '../api.js';
 import { parseAmount, sum } from '../budget.js';
-import { chargeOn, chargePeriods, sameShares, vehiclePeriods } from '../charges.js';
+import { chargeOn, chargePeriods, chargeTargets, periodsOf, sameShares, vehiclePeriods } from '../charges.js';
 import { h } from '../dom.js';
 import { CONTRACT_KINDS, HOUSE_CONTRACTS, placeOf, servicesWithout, slotKey } from '../household.js';
 import { formatCount, formatMoney, formatMonth, formatNumber, formatPlain, formatShortDate, t } from '../i18n.js';
 import { personIcon } from '../icons.js';
+import { currentMembers } from '../members.js';
 import { comboInput, dateInput } from '../popups.js';
 import { field, iconButton, itemForm, markSent, options } from './forms.js';
 import { related, removedMessage, savedMessage } from './messages.js';
@@ -34,6 +35,7 @@ export function goTo(element) {
 const SEVERAL = 'several';
 /** One member who pays everything, or several with a percentage each. */
 export function payerFields(members, shares, { label = 'whoPays', several = shares?.length > 1 } = {}) {
+  members = currentMembers(members, shares?.map(({ memberId }) => memberId));
   const percents = h('fieldset', { class: 'shares' }, h('legend', {}, t('percentOfEach')), h('div', { class: 'fields' },
     members.map((member) => field(member.name, h('input', {
       name: `share-${member.id}`, inputmode: 'decimal', autocomplete: 'off', placeholder: '0', value: formatPlain(shares?.find(({ memberId }) => memberId === member.id)?.percent ?? null),
@@ -57,11 +59,11 @@ export function payerFields(members, shares, { label = 'whoPays', several = shar
 
 export function readShares({ elements }, members) {
   if (elements.payer.value !== SEVERAL) return [{ memberId: elements.payer.value, percent: 100 }];
-  return members.map(({ id }) => ({ memberId: id, percent: parseAmount(elements[`share-${id}`].value) })).filter(({ percent }) => percent);
+  return members.filter(({ id }) => elements[`share-${id}`]).map(({ id }) => ({ memberId: id, percent: parseAmount(elements[`share-${id}`].value) })).filter(({ percent }) => percent);
 }
 
 export const holderSelect = (members, holderId, onchange) => h('select', { name: 'holderId', required: true, onchange },
-  !holderId && h('option', { value: '' }, t('choose')), options(members.map(({ id }) => id), holderId, (id) => nameOf(members, id)));
+  !holderId && h('option', { value: '' }, t('choose')), options(currentMembers(members, [holderId]).map(({ id }) => id), holderId, (id) => nameOf(members, id)));
 
 export const providerInput = (catalog, kindOf, value, name = 'provider') => comboInput({ name, required: true, maxlength: 100, value, placeholder: t('typeToSearch') },
   () => catalog.providers.filter((item) => item.kinds.includes(kindOf())).map(({ name, place }) => ({ value: name, detail: place })));
@@ -127,11 +129,12 @@ export function payersOf(target, context, periods = chargePeriods(context.state.
     }, savedMessage(charge, created, about, related(label, namesOfShares(form, members)))),
     remove: (charge) => change(() => api.removeFromHousehold('charges', charge.id), removedMessage(`${t(label)} · ${about}`)),
   });
+  const isOwner = ({ shares }) => state.household.cars.some(({ id, ownerId }) => id === target.placeId && ownerId === shares[0].memberId);
   const row = (charge) => {
     const paid = Object.entries(paidIn(charge, contributions));
     const amounts = paid.map(([id, amount]) => (paid.length > 1 ? `${nameOf(members, id)} ${formatMoney(amount)}` : formatMoney(amount))).join(' · ');
     return h('li', { 'data-charge': charge.id ?? 'owner' },
-      h('span', { class: 'grow' }, sharesText(charge.shares, members), h('span', { class: 'muted' }, ` ${charge.id ? period(charge) : `(${t('ownsIt')}) ${period(charge)}`}`),
+      h('span', { class: 'grow' }, sharesText(charge.shares, members), h('span', { class: 'muted' }, ` ${[!charge.id && isOwner(charge) && `(${t('ownsIt')})`, period(charge)].filter(Boolean).join(' ')}`),
         amounts && h('div', { class: 'muted' }, t('paidSoFar', { amounts }))),
       charge.id && iconButton('edit', 'edit', ({ target: clicked }) => show(charge, clicked.closest('li'))));
   };
@@ -176,6 +179,7 @@ export function vehiclePayers(car, context) {
     }, savedMessage(null, 'inCharge', car.name, related('inCharge', member.name), elements.from.value && related('startDate', formatShortDate(elements.from.value)),
       current && related('beforeInCharge', sharesText(current.shares, members)))),
   });
+  const choices = currentMembers(members, current?.shares.map(({ memberId }) => memberId));
   const person = (member) => {
     const percent = current?.shares.find(({ memberId }) => memberId === member.id)?.percent ?? 0;
     const address = pictureOf('members', member.id, state);
@@ -184,8 +188,8 @@ export function vehiclePayers(car, context) {
       h('span', {}, member.name, percent > 0 && percent < 100 && ` ${percentText(percent)}`));
   };
   return payersOf(target, context, periods, {
-    ...words, addLabel: members.length > 1 && 'shareCharge', several: true, shown: periods.some(({ id }) => id) ? periods : [],
-    chooser: h('div', { class: 'people', role: 'group', 'aria-label': t('inCharge') }, members.map(person)),
+    ...words, addLabel: choices.length > 1 && 'shareCharge', several: true, shown: periods.some(({ id }) => id) ? periods : [],
+    chooser: h('div', { class: 'in-charge', role: 'group', 'aria-label': t('inCharge') }, choices.map(person)),
   });
 }
 
@@ -346,15 +350,9 @@ export function targetName({ kind, placeId }, { state }) {
 /** What has to be paid today, and by whom: [{ kind, placeId, name, shares }]. */
 export function currentCharges(context) {
   const { state, now } = context;
-  const { contracts, charges, houses, cars } = state.household;
   const today = dateText(now);
   const isCurrent = ({ from, to }) => (!from || from <= today) && (!to || to >= today);
-  const targets = [
-    ...contracts.filter(isCurrent).map((contract) => ({ kind: contract.kind, placeId: placeOf(contract) })),
-    ...houses.filter(isCurrent).flatMap((house) => [house.ownership === 'rented' && 'rent', house.paysCondominium && 'condominium'].filter(Boolean).map((kind) => ({ kind, placeId: house.id }))),
-  ];
-  return [
-    ...targets.map((target) => ({ ...target, name: targetName(target, context), shares: chargeOn(charges, target, today)?.shares ?? [] })),
-    ...cars.filter(({ endedOn }) => !endedOn || endedOn >= today).map((car) => ({ kind: 'vehicle', placeId: car.id, name: car.name, shares: vehiclePeriods(charges, car).findLast(({ from }) => !from || from <= today)?.shares ?? [] })),
-  ];
+  return chargeTargets(state.household, isCurrent).map((target) => ({
+    ...target, name: targetName(target, context), shares: periodsOf(state.household, target).findLast(({ from }) => !from || from <= today)?.shares ?? [],
+  }));
 }

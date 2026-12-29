@@ -8,7 +8,7 @@ import { CHARGE_KINDS } from '../public/js/charges.js';
 import {
   ADDRESS_TEXTS, AMOUNT_KINDS, BUILDING_TYPES, HOUSE_CONTRACTS, MEMBER_CONTRACTS, OLDEST_MATRIX_YEAR, OWNERSHIPS, PROPERTY_TYPES, TAX_TEXTS, TAX_VALUES, emptyTaxRecord, isHome, isPostalCode, isSameCompany, kindsClash, placeOf, savedPostalCode,
 } from '../public/js/household.js';
-import { GENDERS, TAX_ROLES, UNIQUE_TAX_ROLES, isNif, savedNif } from '../public/js/members.js';
+import { GENDERS, MEMBER_END_REASONS, TAX_ROLES, UNIQUE_TAX_ROLES, isNif, savedNif } from '../public/js/members.js';
 import { PERCENT_FIELDS, SUPPLIES } from '../public/js/tariffs.js';
 
 /** How the budget is managed: who each line belongs to, the closed years, and what was answered to the notices. */
@@ -42,11 +42,15 @@ export function validateMember(input, others = []) {
   }
   const [gender, taxRole] = [input.gender || null, input.taxRole || null];
   if ((gender && !GENDERS.includes(gender)) || (taxRole && !TAX_ROLES.includes(taxRole))) throw new ValidationError('invalidRequest');
-  if (UNIQUE_TAX_ROLES.includes(taxRole) && others.some((other) => other.taxRole === taxRole)) throw new ValidationError('duplicateTaxRole', 409);
+  const [endedOn, endReason] = [validateDate(input.endedOn), input.endReason || null];
+  if (endReason && !MEMBER_END_REASONS.includes(endReason)) throw new ValidationError('invalidRequest');
+  if (Boolean(endedOn) !== Boolean(endReason)) throw new ValidationError('memberEndIncomplete');
+  // Who left does not take the place of who is in the family.
+  if (!endedOn && UNIQUE_TAX_ROLES.includes(taxRole) && others.some((other) => !other.endedOn && other.taxRole === taxRole)) throw new ValidationError('duplicateTaxRole', 409);
   const nif = typeof input.nif === 'string' ? savedNif(input.nif) : null;
   if (nif && !isNif(nif)) throw new ValidationError('invalidNif');
   if (nif && others.some((other) => other.nif === nif)) throw new ValidationError('duplicateNif', 409);
-  return { name, nif, gender, taxRole };
+  return { name, nif, gender, taxRole, endedOn, endReason };
 }
 
 /** The order of the cards of each page: { page: [card, ...] }. */

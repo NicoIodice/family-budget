@@ -10,7 +10,7 @@ import { BILL_KINDS, billSlots, carsOf, emptyBills, houseOf, mainHouseIn } from 
 import {
   formatCount, formatMonth, formatMoney, formatNumber, formatPercent, formatRate, formatShortDate, monthName, t,
 } from '../i18n.js';
-import { usualPayer } from '../members.js';
+import { isMemberIn, usualPayer } from '../members.js';
 import { tariffsOf, withEstimates, withPeriods } from '../tariffs.js';
 import { dateInput } from '../popups.js';
 import { amountCell } from './car.js';
@@ -130,7 +130,7 @@ function foodCard(tools, context, data, previous, now) {
       field(t('description'), h('input', { name: 'description', maxlength: 80, value: entry?.description }), 'wide'),
       ...(members.length > 0 ? [field(t('paidBy'), h('select', { name: 'payerId' },
         entry && !entry.payerId && h('option', { value: '' }, t('nobody')),
-        members.map((member) => h('option', { value: member.id, selected: member.id === (entry ? entry.payerId : usualPayer(members)) }, member.name))))] : []),
+        members.filter((member) => isMemberIn(member, year) || member.id === entry?.payerId).map((member) => h('option', { value: member.id, selected: member.id === (entry ? entry.payerId : usualPayer(members)) }, member.name))))] : []),
       ...(houses.length > 1 ? [field(t('house'), h('select', { name: 'houseId' }, houses.map((house) =>
         h('option', { value: house.id, selected: house.id === (entry ? houseOf(entry, houses, tools.year) : state.houseId ?? mainHouseIn(houses, tools.year, tools.currentMonth ?? 11).id) }, house.name))))] : []),
       ...(entry ? [button(entry.items.length ? 'seeReceipt' : 'addReceipt', ({ target }) => { target.closest('dialog').close(); receipt(entry); })] : []),
@@ -377,7 +377,7 @@ function peopleCard(shown, cars, { state, closing }) {
     h('h2', {}, t(shown.length > 1 ? 'houses' : 'house')),
     h('ul', { class: 'people' }, shown.map((house) => h('li', {},
       h('strong', {}, house.name),
-      h('span', {}, h('span', { class: 'muted' }, `${t('residents')}: `), names(members.filter(({ id }) => house.residents.includes(id)).map((member) => member.name))),
+      h('span', {}, h('span', { class: 'muted' }, `${t('residents')}: `), names(members.filter((member) => house.residents.includes(member.id) && isMemberIn(member, state.year)).map((member) => member.name))),
       h('span', {}, h('span', { class: 'muted' }, `${t('cars')}: `), names(carsOf(house, cars).filter((car) => isUsedIn(car, state.year)).map((car) => car.name)))))));
 }
 

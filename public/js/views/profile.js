@@ -5,17 +5,18 @@ import {
   CATEGORIES, CO2_METHODS, END_REASONS, FUELS, OLDEST_CAR, REGISTRATION_NUMBERS, VEHICLE_KINDS, burnsFuel, canHaveNoFuel, carProblem, electrificationsOf, fuelsOf, hasRegistration,
   parseRegistrationNumber, registrationProblem, savedChassis, savedPlate, vehicleYear,
 } from '../car.js';
+import { chargesAfter } from '../charges.js';
 import { h } from '../dom.js';
 import {
   ADDRESS_TEXTS, AMOUNT_KINDS, BUILDING_TYPES, OLDEST_MATRIX_YEAR, OWNERSHIPS, PROPERTY_TYPES, TAX_TEXTS, TAX_VALUES, amountKindsOf, amountPeriods, houseStatus, isHome, isInPortugal, placeOptions,
 } from '../household.js';
 import { formatMoney, formatNumber, formatPlain, formatShortDate, t } from '../i18n.js';
-import { GENDERS, GENDER_SYMBOLS, TAX_ROLES, formatNif, savedNif } from '../members.js';
+import { GENDERS, GENDER_SYMBOLS, MEMBER_END_REASONS, TAX_ROLES, currentMembers, formatNif, savedNif } from '../members.js';
 import { comboInput, dateInput } from '../popups.js';
 import { houseIcon, personIcon, vehicleIcon } from '../icons.js';
-import { contractsOf, goTo, payersOf, period, vehiclePayers } from './charges.js';
+import { contractsOf, dateText, goTo, payersOf, period, targetName, vehiclePayers } from './charges.js';
 import { endText, powertrainName, powertrainText } from './car.js';
-import { chargeTiles, openNewCharge, tile, unassignedNote, yearPart } from './member-charges.js';
+import { chargeTiles, openNewCharge, openTarget, tile, unassignedNote, yearPart } from './member-charges.js';
 import { related, removedMessage, savedMessage } from './messages.js';
 import { pictureButton, pictureField } from './pictures.js';
 import { field, iconButton, itemForm, markSent, options, section, star } from './forms.js';
@@ -32,8 +33,16 @@ const memberFields = (member) => [
   field(t('nif'), h('input', { name: 'nif', value: member?.nif && formatNif(member.nif), maxlength: 13, inputmode: 'numeric', autocomplete: 'off' })),
   ...[['gender', GENDERS, 'genders'], ['taxRole', TAX_ROLES, 'taxRoles']].map(([name, values, names]) => field(t(name), h('select', { name },
     h('option', { value: '' }, t('notDefined')), options(values, member?.[name], (value) => t(`${names}.${value}`))))),
+  // Someone leaves with the button that removes them. Here that is corrected, or they come back.
+  member?.endedOn && section(t('memberEnd'), [
+    field(t('vehicleState'), h('select', { name: 'endReason' }, h('option', { value: '' }, t('inFamily')), options(MEMBER_END_REASONS, member.endReason, (value) => t(`memberEndReasons.${value}`)))),
+    field(t('leftOn'), dateInput({ type: 'date', name: 'endedOn', value: member.endedOn })),
+  ]),
 ];
-const readMember = ({ elements }) => ({ name: elements.name.value, nif: savedNif(elements.nif.value), gender: elements.gender.value || null, taxRole: elements.taxRole.value || null });
+const readMember = ({ elements }) => ({
+  endReason: elements.endReason?.value || null, endedOn: elements.endReason?.value ? elements.endedOn.value || null : null,
+  name: elements.name.value, nif: savedNif(elements.nif.value), gender: elements.gender.value || null, taxRole: elements.taxRole.value || null,
+});
 
 const genderSymbol = ({ gender }) => gender
   && h('span', { class: `gender ${gender}`, role: 'img', tabindex: '0', 'aria-label': t(`genders.${gender}`), 'data-tip': t(`genders.${gender}`) }, `${GENDER_SYMBOLS[gender]}\uFE0E`);
@@ -58,36 +67,72 @@ const memberPart = (key, tiles, extra) => h('section', { class: `member-part ${k
   h('h4', {}, t(key), extra), tiles.length ? h('div', { class: 'minis' }, tiles) : h('p', { class: 'muted' }, t(`nothingYet.${key}`)));
 
 /** Who the member is, what they have and what they are in charge of, kept apart. */
-function memberRow(member, { change, picture, edit, addCharge, belongings, charges, part }) {
-  const row = h('li', { class: 'item member', 'data-member': member.id });
-  const button = (key, onclick, className) => h('button', { type: 'button', class: className, onclick }, t(key));
+function memberRow(member, { picture, edit, leave, addCharge, belongings, charges, part }) {
   const about = [member.taxRole && t(`taxRoles.${member.taxRole}`), member.nif && `${t('nif')}: ${formatNif(member.nif)}`].filter(Boolean).join(' · ');
-
-  const view = () => row.replaceChildren(
+  return h('li', { class: 'item member', 'data-member': member.id },
     h('div', { class: 'member-head' },
       picture,
       h('div', { class: 'grow' }, h('h3', {}, h('span', { class: 'member-name' }, member.name), genderSymbol(member)), about && h('p', { class: 'muted' }, about)),
       h('span', { class: 'actions' },
-        iconButton('add', 'addCharge', addCharge), iconButton('edit', 'edit', () => edit(member, row)), iconButton('remove', 'remove', askRemove, 'danger'))),
+        iconButton('add', 'addCharge', addCharge), iconButton('edit', 'edit', () => edit(member)), iconButton('remove', 'removeMember', () => leave(member), 'danger'))),
     h('div', { class: 'member-parts' }, memberPart('belongings', belongings), memberPart('charges', charges, part)));
+}
 
-  const askRemove = () => {
-    const cancel = button('cancel', view);
-    row.replaceChildren(
-      h('span', { class: 'grow' }, t('confirmRemove', { name: member.name })),
-      cancel,
-      button('remove', () => change(() => api.removeMember(member.id), removedMessage(member.name)), 'danger'));
-    cancel.focus();
-  };
+/** Who left the family: why, when, and how much they paid in each year. */
+function formerMember(member, { picture, edit, contributions }) {
+  const paid = contributions.filter(({ members }) => members[member.id] > 0).map(({ year, members }) => `${year}: ${formatMoney(members[member.id])}`);
+  return h('li', { class: 'item member ended', 'data-member': member.id },
+    h('div', { class: 'member-head' },
+      picture,
+      h('div', { class: 'grow' }, h('h3', {}, h('span', { class: 'member-name' }, member.name), genderSymbol(member)),
+        h('p', { class: 'muted' }, t('leftSince', { reason: t(`memberEndReasons.${member.endReason}`), date: formatShortDate(member.endedOn) })),
+        paid.length > 0 && h('p', {}, h('span', { class: 'muted' }, `${t('paidInYears')}: `), paid.join(' · '))),
+      h('span', { class: 'actions' }, iconButton('edit', 'edit', () => edit(member)))));
+}
 
-  view();
-  return row;
+/** The popup where someone leaves the family. What they still pay, or have in their name, has to be given to someone else first. */
+function leaveForm(context, catalog) {
+  const { state, change, now } = context;
+  return itemForm({
+    id: 'end-member',
+    editTitle: 'removeMember',
+    saveLabel: 'moveToHistory',
+    removeLabel: 'deleteMistake',
+    build: (member) => {
+      const notes = h('div', { class: 'pending-bills full', 'aria-live': 'polite' });
+      const date = dateInput({ type: 'date', name: 'date', required: true, onchange: () => update() });
+      const update = () => {
+        const left = chargesAfter(member.id, date.querySelector('input').value || dateText(now), state.household);
+        notes.replaceChildren(...(left.length ? [h('div', { class: 'billsToPay' },
+          h('p', {}, t('chargesToGive')),
+          h('ul', {}, left.map((target) => h('li', {}, h('button', { type: 'button', class: 'link', onclick: ({ currentTarget }) => {
+            currentTarget.closest('dialog').close();
+            openTarget(target, context, catalog);
+          } }, targetName(target, context))))))] : []));
+      };
+      update();
+      return [
+        field(t('memberEndReason'), h('select', { name: 'reason', required: true }, h('option', { value: '' }, t('choose')), options(MEMBER_END_REASONS, null, (value) => t(`memberEndReasons.${value}`)))),
+        field(t('leftOn'), date), notes,
+        h('p', { class: 'muted' }, t('memberEndHint')),
+      ];
+    },
+    save: (member, { elements }) => change(() => {
+      const [endReason, endedOn] = [elements.reason.value, elements.date.value];
+      if (!endReason || !endedOn) throw new Error('memberEndIncomplete');
+      return api.updateMember(member.id, { ...member, endReason, endedOn });
+    }, [t('vehicleLeft', { name: member.name }), t('memberLeftHint')]),
+    remove: (member) => change(() => api.removeMember(member.id), removedMessage(member.name)),
+  });
 }
 
 function membersCard(context, catalog) {
-  const { state, change, now } = context;
+  const { state, change, now, contributions } = context;
   const { members } = state.config;
   const { cars, houses } = state.household;
+  const [current, former] = [currentMembers(members), members.filter(({ endedOn }) => endedOn)];
+  const { show: leave } = leaveForm(context, catalog);
+  const pictureFor = (member) => pictureButton('members', member, personIcon(28), context);
   const belongingsOf = (member) => [
     ...cars.filter(({ ownerId, endedOn }) => ownerId === member.id && !endedOn).map(vehicleTile), // the others are in the history
     ...houses.filter(({ owners, residents }) => owners.includes(member.id) || residents.includes(member.id))
@@ -110,14 +155,17 @@ function membersCard(context, catalog) {
   return h('section', { class: 'card', id: 'members' },
     h('h2', {}, t('members')),
     h('p', { class: 'muted' }, t('membersHint')),
-    members.length
-      ? h('ul', { class: 'members' }, members.map((member) => memberRow(member, {
-        change, edit: show, picture: pictureButton('members', member, personIcon(28), context), addCharge: () => openNewCharge(member, context, catalog),
+    current.length
+      ? h('ul', { class: 'members' }, current.map((member) => memberRow(member, {
+        edit: show, leave, picture: pictureFor(member), addCharge: () => openNewCharge(member, context, catalog),
         belongings: belongingsOf(member), charges: chargeTiles(member, context, catalog), part: yearPart(member, context),
       })))
       : h('p', {}, t('noMembers')),
     place,
-    members.length > 0 && unassignedNote(context, catalog));
+    members.length > 0 && unassignedNote(context, catalog),
+    former.length > 0 && h('details', { class: 'history', id: 'member-history' }, h('summary', {}, t('memberHistory', { count: former.length })),
+      h('p', { class: 'muted' }, t('memberHistoryHint')),
+      h('ul', { class: 'members' }, former.map((member) => formerMember(member, { edit: show, picture: pictureFor(member), contributions })))));
 }
 
 /** One kind of amount of a property: every value it had, with the current one first, and a form for the next one. */
@@ -249,10 +297,10 @@ function houseFields(house, members, now, districts) {
   const endInput = dateInput({ type: 'date', name: 'to', value: house?.to });
   let wasRented = house?.ownership === 'rented';
   const legend = h('legend', {});
-  const residents = h('fieldset', { class: 'checks' }, legend, members.map((member) =>
+  const residents = h('fieldset', { class: 'checks' }, legend, currentMembers(members, house?.residents).map((member) =>
     checkbox(member.name, { name: 'residents', value: member.id, checked: house ? house.residents.includes(member.id) : true })));
 
-  const owners = h('fieldset', { class: 'checks' }, h('legend', {}, t('houseOwners')), members.map((member) =>
+  const owners = h('fieldset', { class: 'checks' }, h('legend', {}, t('houseOwners')), currentMembers(members, house?.owners).map((member) =>
     checkbox(member.name, { name: 'owners', value: member.id, checked: house?.owners.includes(member.id) })));
   const mainHome = checkbox(t('mainHome'), { name: 'mainHome', checked: house?.mainHome });
 
@@ -324,7 +372,8 @@ function housesCard(context, catalog, districts) {
         h('p', { class: 'muted' }, houseDetails(house)),
         addressText(house.address) && h('p', {}, h('span', { class: 'muted' }, `${t('address.title')}: `), addressText(house.address)),
         house.owners.length > 0 && h('p', {}, h('span', { class: 'muted' }, `${t('houseOwners')}: `), members.filter(({ id }) => house.owners.includes(id)).map((member) => member.name).join(', ')),
-        house.residents.length > 0 && h('p', {}, h('span', { class: 'muted' }, `${t(isHome(house) ? 'residents' : 'users')}: `), members.filter(({ id }) => house.residents.includes(id)).map((member) => member.name).join(', ')),
+        currentMembers(members).some(({ id }) => house.residents.includes(id)) && h('p', {}, h('span', { class: 'muted' }, `${t(isHome(house) ? 'residents' : 'users')}: `),
+          currentMembers(members).filter(({ id }) => house.residents.includes(id)).map((member) => member.name).join(', ')),
         taxFacts(house.taxRecord)),
       amountKindsShown(house, context).map((kind) => amountsOf(house, kind, context)),
       h('h4', {}, t('contracts')),
@@ -449,7 +498,7 @@ function carFields(car, form, { state, now }, catalog) {
   return [
     section(t('vehicleSections.identity'), [
       field(t('vehicleKind'), kind),
-      field(t('owner'), h('select', { name: 'ownerId' }, members.map((member) => h('option', { value: member.id, selected: member.id === car?.ownerId }, member.name)))),
+      field(t('owner'), h('select', { name: 'ownerId' }, currentMembers(members, [car?.ownerId]).map((member) => h('option', { value: member.id, selected: member.id === car?.ownerId }, member.name)))),
       field(t('carMake'), make, 'wide'), field(t('carModel'), model, 'wide'),
       field(t('carVersion'), h('input', { name: 'version', maxlength: 40, autocomplete: 'off', value: car?.version, placeholder: '1.2 TSI' }), 'wide'),
       field(t('plate'), plate), registeredOn, field(t('carYear'), year),

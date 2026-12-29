@@ -88,11 +88,32 @@ export function contributions(year, { bills, cars, entries, charges, food = [] }
   return result;
 }
 
-/** Who pays a vehicle. Until someone is chosen it is its owner. */
+/** Everything that somebody has to pay: the contracts, the rents, the condominiums and the vehicles. isActive({ from, to }) says which ones count. */
+export const chargeTargets = ({ contracts, houses, cars }, isActive) => [
+  ...contracts.filter(isActive).map((contract) => ({ kind: contract.kind, placeId: placeOf(contract) })),
+  ...houses.filter(isActive).flatMap((house) => [house.ownership === 'rented' && 'rent', house.paysCondominium && 'condominium'].filter(Boolean).map((kind) => ({ kind, placeId: house.id }))),
+  ...cars.filter(({ endedOn }) => isActive({ from: null, to: endedOn })).map((car) => ({ kind: 'vehicle', placeId: car.id })),
+];
+
+/** Who pays something, from the oldest. */
+export const periodsOf = ({ charges, cars }, target) =>
+  (target.kind === 'vehicle' ? vehiclePeriods(charges, cars.find(({ id }) => id === target.placeId)) : chargePeriods(charges, target));
+
+/** What a member still has in their name, or has to pay, after a day. It has to be given to someone else before they leave. */
+export function chargesAfter(memberId, day, household) {
+  const goesOn = ({ to }) => !to || to > day;
+  const isHeld = ({ kind, placeId }) => household.contracts.some((contract) => contract.kind === kind && placeOf(contract) === placeId && goesOn(contract) && [contract.holderId, contract.memberId].includes(memberId));
+  const isPaid = (target) => periodsOf(household, target).some((period) => goesOn(period) && period.shares.some((share) => share.memberId === memberId));
+  const targets = new Map(chargeTargets(household, goesOn).map((target) => [slotKey(target.kind, target.placeId), target]));
+  return [...targets.values()].filter((target) => isHeld(target) || isPaid(target));
+}
+
+/** Who pays a vehicle. Until someone is chosen it is its owner, or who it was then when the owner changed after that. */
 export function vehiclePeriods(charges, car) {
   const periods = chargePeriods(charges, { kind: 'vehicle', placeId: car.id });
-  if (!car.ownerId) return periods;
-  return [{ id: null, from: null, to: periods.length ? dayBefore(periods[0].from) : null, shares: [{ memberId: car.ownerId, percent: 100 }] }, ...periods];
+  const first = (periods.length && car.firstPayerId) || car.ownerId;
+  if (!first) return periods;
+  return [{ id: null, from: null, to: periods.length ? dayBefore(periods[0].from) : null, shares: [{ memberId: first, percent: 100 }] }, ...periods];
 }
 
 /**

@@ -105,11 +105,29 @@ test('the interface works from the landing page to the settings', async (t) => {
     fire($('#member-form'), 'submit');
     await until(() => texts('#members .member-name').includes('Eva'));
 
-    press('Remover');
-    assert.match(row().textContent, /Remover Eva\?/);
-    assert.equal((await store.getConfig()).members.length, 3);
-    row().querySelector('.danger').click();
-    await until(() => document.querySelectorAll('#members .member').length === 2);
+    // Who left goes to the history. Only what was typed by mistake is deleted.
+    press('Remover membro');
+    assert.equal($('dialog h2').textContent, 'Remover membro · Eva');
+    fire($('#end-member-form'), 'submit');
+    await until(() => /motivo e a data/.test($('dialog .problem').textContent));
+    await until(() => true);
+    const { elements } = $('#end-member-form');
+    [elements.reason.value, elements.date.value] = ['movedOut', `${YEAR}-01-31`];
+    fire($('#end-member-form'), 'submit');
+    await until(() => $('#member-history .member.ended') && !$('dialog'));
+    assert.match($('.toast').textContent, /^Passou ao histórico: Eva/);
+    assert.match($('#member-history').textContent, /Histórico de membros \(1\).*Eva.*Saiu de casa · até 31\/01/);
+    assert.deepEqual(texts('#members > .members .member-name'), ['Ana', 'Rui']);
+    assert.equal($('#member-history [aria-label="Remover membro"]'), null);
+
+    press('Editar'); // it was not true
+    $('#member-form').elements.endReason.value = '';
+    fire($('#member-form'), 'submit');
+    await until(() => !$('#member-history') && !$('dialog'));
+    press('Remover membro');
+    $('#end-member-form .danger').click();
+    await until(() => document.querySelectorAll('#members .member').length === 2 && !$('dialog'));
+    assert.equal((await store.getMembers()).length, 2);
   });
 
   await t.test('a refused change shows a message', async () => {
@@ -129,13 +147,11 @@ test('the interface works from the landing page to the settings', async (t) => {
 
   await t.test('a mistake stays until it is closed', async () => {
     // Without a popup, it is at the top of the page.
-    const line = $('#members .member');
-    line.querySelector('.danger').click();
     globalThis.fetch = () => Promise.reject(new Error('no server'));
-    line.querySelector('.danger').click();
+    $('#no-car').click();
     await until(() => $('.toast'));
     globalThis.fetch = (address, options) => realFetch(new URL(address, baseUrl), options);
-    [...line.querySelectorAll('button')].find((button) => button.textContent === 'Cancelar').click();
+    $('#no-car').checked = false;
     assert.equal($('.toast-time'), null);
     $('.toast [aria-label="Fechar"]').click();
     assert.equal($('.toast'), null);
@@ -1491,11 +1507,22 @@ test('the profile: members, houses, contracts and cars', async (t) => {
     assert.deepEqual(await saved(), []);
   });
 
-  await t.test('who has a house or a car is not removed', async () => {
-    $('#members .danger').click();
-    $('#members .danger').click();
-    await until(() => /usa ou possui um imóvel, ou tem um veículo/.test($('.toast')?.textContent));
-    assert.equal((await store.getMembers()).length, 2);
+  await t.test('who has a house or a car is not deleted, and leaves after someone else pays', async () => {
+    const [ana] = await store.getMembers();
+    const { id: carId } = (await store.getHousehold()).cars[0];
+    $(`[data-member="${ana.id}"] [aria-label="Remover membro"]`).click();
+    $('#end-member-form .danger').click();
+    await until(() => /usa ou possui um imóvel, ou tem um veículo.*histórico/.test($('dialog .problem').textContent));
+    // What is still theirs is listed, and leads to where it is given to someone else.
+    const list = () => [...document.querySelectorAll('#end-member-form .billsToPay .link')]; // it changes with the date
+    assert.ok(list().some((link) => link.textContent === 'Renault Clio'), list().map((link) => link.textContent).join());
+    await until(() => true);
+    type('end-member', { reason: 'other', date: `${YEAR}-12-31` });
+    submit('end-member');
+    await until(() => /ainda paga/.test($('dialog .problem').textContent));
+    list().find((link) => link.textContent === 'Renault Clio').click();
+    assert.equal($('dialog'), null);
+    assert.equal(document.activeElement.dataset.payers, `vehicle-${carId}`);
   });
 
   await t.test('with two houses, the expenses show one of them or all together', async () => {

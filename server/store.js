@@ -38,6 +38,9 @@ function upgradeFood(saved) {
  *   years/<year>/vehicle-maintenance     the maintenance and charges that count for the year
  *   years/<year>/closing                 what was calculated when the year was closed (see closing.js)
  */
+/** The month of a purchase, whose number starts at zero: "2030-01". */
+const monthOf = (year, month) => `${year}-${String(month + 1).padStart(2, '0')}`;
+
 export function createStore(adapter) {
   const history = createHistory(adapter);
   const { storage } = history;
@@ -86,7 +89,7 @@ export function createStore(adapter) {
     preparePicture: pictures.preparePicture,
     carEntries: async (id) => (await carEntries()).filter((entry) => entry.carId === id),
     contractHasData: async (contract) => await hasBills(contract.kind, placeOf(contract)) || hasReadings(contract.kind, placeOf(contract)),
-    paidFood: async (id) => (await listFood()).some((entry) => entry.payerId === id),
+    paidFood: async (id, day = '') => (await listFood()).some((entry) => entry.payerId === id && monthOf(entry.year, entry.month) > day.slice(0, 7)),
     async pendingBills(contract) {
       const { closedYears } = await getConfig();
       const years = (await yearsWith(storage, new RegExp(`^bills-${contract.kind}$`))).filter((year) => !closedYears.includes(year));
@@ -110,10 +113,13 @@ export function createStore(adapter) {
   }
 
   /** Who paid a purchase. Without an answer it is the usual member, and null is not known. */
-  async function checkPayer(payerId) {
+  async function checkPayer(payerId, month) {
     const members = await household.getMembers();
     if (payerId === undefined) return usualPayer(members);
-    return payerId === null ? null : find(members, payerId, 'memberNotFound').id;
+    if (payerId === null) return null;
+    const { id, endedOn } = find(members, payerId, 'memberNotFound');
+    if (endedOn && month > endedOn.slice(0, 7)) throw new ValidationError('memberLeft', 409);
+    return id;
   }
 
   async function checkHouse(houseId, { required = true } = {}) {
@@ -286,7 +292,7 @@ export function createStore(adapter) {
 
     /** A purchase can say which house it is for. Without one it counts for the first house. */
     addFood: async (year, input) => {
-      const values = { ...validateEntry(input), houseId: await checkHouse(input.houseId, { required: false }), payerId: await checkPayer(input.payerId) };
+      const values = { ...validateEntry(input), houseId: await checkHouse(input.houseId, { required: false }), payerId: await checkPayer(input.payerId, monthOf(year, input.month)) };
       return updateFood(year, (data) => {
         const entry = { id: randomUUID(), ...values, items: [] };
         data.entries.push(entry);
@@ -296,7 +302,7 @@ export function createStore(adapter) {
 
     updateFood: async (year, id, input) => {
       const values = { ...validateEntry(input), houseId: await checkHouse(input.houseId, { required: false }) };
-      if (input.payerId !== undefined) values.payerId = await checkPayer(input.payerId);
+      if (input.payerId !== undefined) values.payerId = await checkPayer(input.payerId, monthOf(year, values.month));
       return updateFood(year, (data) => Object.assign(find(data.entries, id), values));
     },
 
@@ -316,7 +322,7 @@ export function createStore(adapter) {
       const entry = validateEntry({ ...input, month: (input.month ?? Number(date.slice(5, 7))) - 1 });
       const items = validateItems(input.items);
       if (!items.length) throw new ValidationError('invalidItems');
-      const payerId = await checkPayer(input.payerId);
+      const payerId = await checkPayer(input.payerId, monthOf(input.year ?? date.slice(0, 4), entry.month));
       if ((await listFood()).some((saved) => saved.source === source)) return { result: 'skipped' };
       const difference = sum([entry.amount, ...items.map((item) => -item.amount)]);
       return updateFood(input.year ?? Number(date.slice(0, 4)), (data) => {

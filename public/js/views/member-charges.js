@@ -98,7 +98,7 @@ function openLine(member, line, context, catalog) {
 }
 
 /** Opens where something is paid by someone: the popup of a phone, or the part of a property or of a vehicle. */
-function openTarget({ kind, placeId }, context, catalog) {
+export function openTarget({ kind, placeId }, context, catalog) {
   const { contracts } = context.state.household;
   const contract = contracts.find((item) => item.kind === kind && item.memberId && placeOf(item) === placeId);
   if (contract) {

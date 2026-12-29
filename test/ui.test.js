@@ -102,7 +102,7 @@ test('the interface works from the landing page to the settings', async (t) => {
     await until(() => texts('#members .member-name').includes('<b>Eva</b>') && !$('dialog'));
     assert.match($('.toast').textContent, /^Novo membro criado: <b>Eva<\/b>/);
     assert.equal(document.activeElement.id, 'member-add');
-    assert.deepEqual(texts('#members .member:last-child .member-part p'), ['Ainda sem bens.', 'Ainda sem encargos.', 'Ainda sem receitas.']);
+    assert.deepEqual(texts('#members .member:last-child .member-part p'), ['Ainda sem bens.', 'Ainda sem encargos.']);
     assert.equal($('#members b'), null);
 
     const row = () => [...document.querySelectorAll('#members .member')].at(-1);
@@ -315,53 +315,110 @@ test('the month changes on the 25th, and is marked in the tables and in the char
   await until(() => $('table.expenses') && !$('table.expenses .now')); // it is of another year
 });
 
-test('what a member receives is added in the profile, and is in the overview', async (t) => {
+test('what a member lives on and receives is added in the profile, and is in the overview', async (t) => {
   const { url, store } = await startApp(t, { members: ['Ana', 'Rui'], today: `${YEAR}-06-10` });
   baseUrl = url;
-  const [ana] = await store.getMembers();
+  const [ana, rui] = await store.getMembers();
   await main.start();
+  await go('overview');
+  assert.match($('#without-revenues').textContent, /receitas de: Ana, Rui/);
   await go('profile');
-  const own = (selector) => $(`[data-member="${ana.id}"] ${selector}`);
   const input = (form, name) => $(`#${form}-form [name="${name}"]`);
   const type = (form, values) => { for (const [name, value] of Object.entries(values)) { input(form, name).value = value; fire(input(form, name), 'change'); } };
-  assert.match(own('.incomes').textContent, /Ainda sem receitas/);
+  const submit = (form) => fire($(`#${form}-form`), 'submit');
+  const work = (member) => $(`[data-member="${member.id}"] .work-button`);
+  const tick = (value) => $(`dialog [name="occupations"][value="${value}"]`).click();
+  const ticked = () => [...document.querySelectorAll('dialog [name="occupations"]:checked')].map(({ value }) => value);
+
+  // The drawing is marked until something is defined. Someone without income says so.
+  assert.ok(work(rui).classList.contains('pending'));
+  work(rui).click();
+  assert.match($('dialog .pending').textContent, /nenhuma receita/);
+  $('dialog [data-occupations] .icon-button').click();
+  tick('freelancer');
+  tick('employee');
+  assert.match($('dialog form').textContent, /Principal: Trabalho por conta de outrem/);
+  tick('inactive');
+  assert.deepEqual(ticked(), ['inactive']); // it is alone
+  submit(`occupations-${rui.id}`);
+  await until(() => !$('dialog'));
+  assert.ok(!work(rui).classList.contains('pending'));
+
+  // The salary of an employee, with the bonuses and the meal allowance.
+  work(ana).click();
+  const salary = `salary-${ana.id}`;
+  assert.equal($(`#${salary}-add`), null);
+  $('dialog [data-occupations] .icon-button').click();
+  tick('employee');
+  submit(`occupations-${ana.id}`);
+  await until(() => !$('dialog'));
+  work(ana).click();
+  assert.match($('dialog .pending').textContent, /Falta o vencimento/);
+  openForm(salary);
+  assert.deepEqual([input(salary, 'holidayMonth').value, input(salary, 'christmasMonth').value, input(salary, 'salaryFrom').value], ['7', '12', `${YEAR}-06`]);
+  type(salary, { base: 'x', salaryFrom: `${YEAR}-01` });
+  submit(salary);
+  await until(() => $('dialog .problem').textContent);
+  type(salary, { base: '1000', holidayBonus: '900', christmasBonus: '800', mealRate: '5', municipalDay: '24' });
+  submit(salary);
+  await until(() => !$('dialog'));
+
+  // The vacations take days away from the meal allowance.
+  work(ana).click();
+  const vacation = `vacation-${ana.id}`;
+  const days = () => Number(/mai (\d+)/.exec($(`dialog [data-year="${YEAR}"] .work-days`).textContent)[1]);
+  const before = days();
+  $(`dialog [data-year="${YEAR}"] .icon-button`).click();
+  const monday = Array.from({ length: 7 }, (_, index) => `${YEAR}-05-${String(index + 8).padStart(2, '0')}`).find((date) => new Date(`${date}T00:00:00Z`).getUTCDay() === 1);
+  type(vacation, { 'from-0': monday });
+  submit(vacation);
+  await until(() => !$('dialog'));
+  work(ana).click();
+  assert.equal(days(), before - 1);
+
+  // What is received apart from the salary, only once.
   const add = `income-${ana.id}`;
   openForm(add);
-  assert.equal($('dialog h2').textContent, 'Adicionar receita');
-  assert.equal(input(add, 'from').value, `${YEAR}-06`);
-  type(add, { from: `${YEAR}-01`, amount: 'x' });
-  fire($(`#${add}-form`), 'submit');
-  await until(() => $('dialog .problem').textContent);
-  type(add, { amount: '1000' });
-  fire($(`#${add}-form`), 'submit');
-  await until(() => own('.income-chip') && !$('dialog'));
-  assert.match(own('.income-chip').textContent, /^Vencimento1\s?000,00.*por mês/);
-  assert.match(own('.incomes .year-part').textContent, /12\s000,00.*em/);
-
-  // A bonus is only received once, so it has no end.
-  openForm(add);
-  type(add, { kind: 'christmasBonus' });
-  assert.deepEqual([input(add, 'once').value, input(add, 'to').closest('.field').hidden], ['yes', true]);
-  type(add, { from: `${YEAR}-11`, amount: '900' });
-  fire($(`#${add}-form`), 'submit');
-  await until(() => document.querySelectorAll('.income-chip').length === 2 && !$('dialog'));
-
-  // The next amount of the salary is added in its history, and the one before ends.
-  own('.income-chip').click();
-  const history = `income-history-${ana.id}`;
-  openForm(history);
-  type(history, { from: `${YEAR}-07`, amount: '1100' });
-  fire($(`#${history}-form`), 'submit');
+  assert.deepEqual([input(add, 'kind').value, input(add, 'once').value, input(add, 'to').closest('.field').hidden], ['bonus', 'yes', true]);
+  assert.ok(![...input(add, 'kind').options].some(({ value }) => value === 'salary')); // it has its own place
+  type(add, { from: `${YEAR}-09`, amount: '70' });
+  submit(add);
   await until(() => !$('dialog'));
-  own('.income-chip').click();
-  assert.deepEqual(texts('dialog [data-income]').map((text) => /até/.test(text)), [false, true]);
+  work(ana).click();
+  assert.match($('dialog .income-chip').textContent, /^Prémio70,00/);
   leaveDialog();
 
   await go('overview');
+  assert.equal($('#without-revenues'), null);
   const line = (name) => [...document.querySelectorAll('#family tbody tr')].find((row) => row.firstChild.textContent === name);
-  assert.deepEqual([...line('Vencimento · Ana').children].slice(6, 8).map((cell) => cell.textContent), ['1\u00a0000,00', '1\u00a0100,00']);
-  assert.equal(line('Subsídio de Natal · Ana').children[11].textContent, '900,00');
-  assert.doesNotMatch($('#view').textContent, /Rui/); // without revenues there is no line
+  assert.deepEqual([line('Vencimento').children[7].textContent, line('Subsídio de férias').children[7].textContent, line('Subsídio de Natal').children[12].textContent], ['1\u00a0000,00', '900,00', '800,00']);
+  assert.equal(line('Subsídio de refeição').children[5].textContent, `${5 * (before - 1)},00`);
+  assert.equal(line('Prémio').children[9].textContent, '70,00');
+  assert.ok(line('Ana').classList.contains('member-group'));
+  assert.doesNotMatch($('#family table').textContent, /Rui/); // without revenues there is no line
+});
+
+test('a new member can come with the salary, and a notice says when nothing is defined', async (t) => {
+  const { url, store } = await startApp(t, { members: ['Ana'], today: `${YEAR}-06-10` });
+  baseUrl = url;
+  await main.start();
+  await go('profile');
+  openForm('member');
+  const input = (name) => $(`#member-form [name="${name}"]`);
+  const notice = () => $('#member-form .needs');
+  assert.match(notice().textContent, /nenhuma receita/);
+  assert.equal(input('base').closest('.cards').hidden, true);
+  $('#member-form [value="employee"]').click();
+  assert.equal(input('base').closest('.cards').hidden, false);
+  assert.match(notice().textContent, /Falta o vencimento/);
+  input('name').value = 'Eva';
+  input('base').value = '1200';
+  fire(input('base'), 'input');
+  assert.equal(notice().hidden, true);
+  fire($('#member-form'), 'submit');
+  await until(() => !$('dialog'));
+  const eva = (await store.getMembers())[1];
+  assert.deepEqual([eva.occupations, (await store.getHousehold()).salaries.map(({ memberId, base }) => [memberId, base])], [['employee'], [[eva.id, 1200]]]);
 });
 
 test('the expenses page', async (t) => {

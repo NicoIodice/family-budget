@@ -28,6 +28,7 @@ The repository is not a place for personal data.
 | Calculations | `test/budget.test.js`, `test/tariffs.test.js`, `test/car.test.js` |
 | Members, properties, contracts, amounts, vehicles, conversion of old data | `test/household.test.js` |
 | What each member receives | `test/incomes.test.js` |
+| Salaries, holidays, vacations | `test/work.test.js` |
 | Contracts, who pays, how much each one paid | `test/charges.test.js` |
 | API, validation | `test/api.test.js` |
 | Storage adapters | `test/storage.test.js` |
@@ -41,7 +42,7 @@ A bug fix starts with a test that fails. Layout and colours are not covered by t
 ## Code
 
 - Plain HTML, CSS and JavaScript modules, with no build step. The application has no runtime dependencies; discuss before adding one.
-- `public/js/budget.js`, `public/js/tariffs.js` (estimated bills), `public/js/car.js`, `public/js/household.js` (which bills a house has), `public/js/incomes.js` (what each member receives) and `public/js/charges.js` (who pays them) hold all calculations, without DOM or server code.
+- `public/js/budget.js`, `public/js/tariffs.js` (estimated bills), `public/js/car.js`, `public/js/household.js` (which bills a house has), `public/js/incomes.js` (what each member receives), `public/js/work.js` (what they live on, salaries and holidays) and `public/js/charges.js` (who pays them) hold all calculations, without DOM or server code.
 - What the family is and has goes in the profile and in `household/`. How the budget and the application work goes in the settings page and in `settings/`.
 - Only `server/storage/` knows where data is kept. Everything else goes through `server/store.js`.
 - Create elements with `h()` from `public/js/dom.js`. Never use `innerHTML`.

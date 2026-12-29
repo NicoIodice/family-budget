@@ -1,0 +1,89 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { daysAway, easterOf, holidaysOf, mainOccupation, membersWithoutRevenues, salaryLines, weekdayHolidays, workDays } from '../public/js/work.js';
+import { closingOf } from '../server/closing.js';
+import { dummyStore } from './helpers/dummy.js';
+
+const salary = (change) => ({
+  id: 's', memberId: 'm', employer: '', base: 1000, holidayBonus: 900, holidayMonth: 7, christmasBonus: 800, christmasMonth: 12, mealRate: 5, carnival: true, municipalHoliday: '06-24', from: '2026-01', to: null, ...change,
+});
+const members = [{ id: 'm', name: 'Ana', endedOn: null, occupations: ['employee'] }];
+
+test('the holidays of Portugal follow Easter, and Carnival and the municipality are only for who has them', () => {
+  assert.deepEqual([2024, 2025, 2026, 2027, 2038].map(easterOf), ['2024-03-31', '2025-04-20', '2026-04-05', '2027-03-28', '2038-04-25']);
+  const of = (rules) => Object.fromEntries(holidaysOf(2026, rules).map(({ name, date }) => [name, date.slice(5)]));
+  assert.deepEqual([of({ carnival: true }).carnival, of().goodFriday, of().corpusChristi, of({ municipalHoliday: '06-24' }).municipal], ['02-17', '04-03', '06-04', '06-24']);
+  assert.deepEqual([Object.keys(of()).length, of().carnival, of().municipal], [12, undefined, undefined]);
+  assert.ok(!weekdayHolidays(2026).some(({ name }) => ['freedom', 'assumption', 'allSaints'].includes(name))); // on a weekend
+});
+
+test('the days of work leave out weekends, holidays and vacations', () => {
+  const rules = { carnival: true, municipalHoliday: '06-24' };
+  assert.deepEqual(Array.from({ length: 12 }, (_, month) => workDays(2026, month, rules)), [21, 19, 22, 21, 20, 19, 23, 21, 22, 21, 21, 20]);
+  // From a Friday to a Tuesday there are 3 days of work, and a holiday is not one. The same day twice counts once.
+  const absences = [{ memberId: 'm', year: 2026, periods: [{ from: '2026-08-14', to: '2026-08-18' }, { from: '2026-08-18', to: '2026-08-18' }, { from: '2026-06-24', to: '2026-06-24' }] }, { memberId: 'x', year: 2026, periods: [{ from: '2026-08-20', to: '2026-08-20' }] }];
+  const away = daysAway(2026, absences, 'm', rules);
+  assert.deepEqual(away, ['2026-08-14', '2026-08-17', '2026-08-18']);
+  assert.equal(workDays(2026, 7, rules, away), 18);
+});
+
+test('the salary, its bonuses and the meal allowance are revenues of each month', () => {
+  const household = { salaries: [salary({ to: null }), salary({ id: 't', base: 1100, mealRate: null, from: '2026-09' })], absences: [{ memberId: 'm', year: 2026, periods: [{ from: '2026-02-02', to: '2026-02-03' }] }] };
+  const of = (year, who = members) => Object.fromEntries(salaryLines(year, household, who).map(({ kind, values }) => [kind, values]));
+  const lines = of(2026);
+  assert.deepEqual(lines.salary, [...Array(8).fill(1000), ...Array(4).fill(1100)]);
+  assert.deepEqual(lines.mealAllowance, [105, 85, 110, 105, 100, 95, 115, 105, null, null, null, null]);
+  assert.deepEqual([lines.holidayBonus[6], lines.holidayBonus[5], lines.christmasBonus[11]], [900, null, 800]);
+  assert.deepEqual(Object.keys(of(2027)), ['salary', 'holidayBonus', 'christmasBonus']);
+  assert.deepEqual(of(2025), {});
+  assert.equal(of(2026, [{ ...members[0], endedOn: '2026-03-10' }]).salary.filter(Boolean).length, 3);
+});
+
+test('a job is the main means of support, and who has nothing defined is known', () => {
+  assert.deepEqual([mainOccupation({ occupations: ['freelancer', 'employee'] }), mainOccupation({ occupations: [] })], ['employee', null]);
+  const list = [members[0], { id: 'a', occupations: [] }, { id: 'b', occupations: ['unemployed'] }, { id: 'c', occupations: ['freelancer'] }, { id: 'd', occupations: [], endedOn: '2026-01-01' }];
+  assert.deepEqual(membersWithoutRevenues(list, [], '2026-05').map(({ id }) => id), ['m', 'a']);
+  assert.deepEqual(membersWithoutRevenues(list, [salary({ to: '2026-04' })], '2026-05').map(({ id }) => id), ['m', 'a']);
+  assert.deepEqual(membersWithoutRevenues(list, [salary()], '2026-05').map(({ id }) => id), ['a']);
+});
+
+test('salaries and vacations are checked, kept and removed', async () => {
+  const { store } = await dummyStore();
+  const { id: _, memberId: _member, ...values } = salary();
+  await assert.rejects(store.addMember({ name: 'Rui', occupations: ['employee'], salary: { ...values, base: null } }), { code: 'invalidBase' });
+  assert.equal((await store.getMembers()).length, 0); // nothing is saved when the salary is wrong
+  const ana = await store.addMember({ name: 'Ana', occupations: ['freelancer', 'employee'], socialSecurity: true, salary: values });
+  assert.deepEqual([ana.occupations, ana.socialSecurity], [['employee', 'freelancer'], true]);
+  const [saved] = (await store.getHousehold()).salaries;
+  assert.deepEqual(saved, { ...values, id: saved.id, memberId: ana.id });
+
+  const rui = await store.addMember({ name: 'Rui', occupations: ['unemployed'] });
+  await assert.rejects(store.updateMember(rui.id, { ...rui, occupations: ['unemployed', 'freelancer'] }), { code: 'loneOccupation' });
+  const add = (change) => store.addHouseholdItem('salaries', { ...values, memberId: rui.id, ...change });
+  for (const [change, code] of [
+    [{ memberId: 'x' }, 'memberNotFound'], [{ base: 0 }, 'invalidBase'], [{ mealRate: -1 }, 'invalidMealRate'], [{ holidayBonus: 0 }, 'invalidHolidayBonus'], [{ christmasBonus: 'x' }, 'invalidChristmasBonus'],
+    [{ holidayMonth: 13 }, 'invalidRequest'], [{ municipalHoliday: '02-30' }, 'invalidMunicipalHoliday'], [{ from: '2026-13' }, 'invalidMonth'], [{ to: '2025-01' }, 'invalidPeriod'], [{ memberId: ana.id }, 'duplicateSalary'],
+  ]) await assert.rejects(add(change), { code });
+  const job = await add({ holidayBonus: null, municipalHoliday: null });
+  assert.deepEqual((await store.getMembers())[1].occupations, ['employee']); // it follows from the salary
+  await store.updateMember(rui.id, { name: 'Rui' });
+  assert.deepEqual((await store.getMembers())[1].occupations, ['employee']);
+  await assert.rejects(store.updateMember(rui.id, { name: 'Rui', occupations: ['unemployed'] }), { code: 'salaryStillOpen' });
+  await store.updateHouseholdItem('salaries', job.id, { ...job, to: '2026-04' });
+  await store.updateMember(rui.id, { name: 'Rui', occupations: ['unemployed'] });
+  await assert.rejects(store.removeMember(rui.id), { code: 'memberHasIncomes' });
+
+  const away = (periods, year = 2026) => store.addHouseholdItem('absences', { memberId: rui.id, year, periods });
+  for (const periods of [[{ from: null, to: '2026-05-01' }], [{ from: '2026-05-02', to: '2026-05-01' }], [{ from: '2025-12-31', to: '2026-01-02' }]]) await assert.rejects(away(periods), { code: 'invalidVacation' });
+  assert.deepEqual((await away([{ from: '2026-05-04', to: null }, { from: '2026-02-02', to: '2026-02-03' }])).periods, [{ from: '2026-02-02', to: '2026-02-03' }, { from: '2026-05-04', to: '2026-05-04' }]);
+  await assert.rejects(away([]), { code: 'invalidRequest' }); // one for each year
+  await store.removeHouseholdItem('salaries', job.id);
+  await store.removeMember(rui.id);
+  assert.deepEqual((await store.getHousehold()).absences, []);
+});
+
+test('a closed year keeps the salaries and its vacations', () => {
+  const household = { houses: [], contracts: [], amounts: [], cars: [], salaries: [salary()], absences: [{ year: 2026 }, { year: 2027 }] };
+  const closing = closingOf(2026, { config: { members, owners: {} }, household, readings: [], tariffs: {}, refuels: [] });
+  assert.deepEqual([closing.salaries.length, closing.absences.length], [1, 1]);
+});

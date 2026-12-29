@@ -31,7 +31,7 @@ export function incomeLines(incomes) {
   });
 }
 
-function monthBefore(month) {
+export function monthBefore(month) {
   const [year, number] = month.split('-').map(Number);
   return number === 1 ? `${year - 1}-12` : `${year}-${String(number - 1).padStart(2, '0')}`;
 }

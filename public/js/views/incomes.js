@@ -5,6 +5,7 @@ import { h } from '../dom.js';
 import { formatMoney, formatMonth, formatNumber, t } from '../i18n.js';
 import { actionIcon } from '../icons.js';
 import { INCOME_KINDS, ONCE_KINDS, incomeLines, incomeValues } from '../incomes.js';
+import { SALARY_KINDS } from '../work.js';
 import { dateInput } from '../popups.js';
 import { dateText, periodSection } from './charges.js';
 import { field, iconButton, itemForm, markSent, options, section } from './forms.js';
@@ -25,11 +26,14 @@ function incomeForm(member, context, { line, ...settings } = {}) {
     nameOf: incomeName,
     build: (item) => {
       const start = item ?? line;
+      // What the company pays is in the salary. The others can have a pension with both bonuses.
+      const kinds = INCOME_KINDS.filter((value) => value === start?.kind || !SALARY_KINDS.includes(value) || (value.endsWith('Bonus') && !member.occupations.includes('employee')));
+      if (member.occupations.includes('employee')) kinds.sort((a, b) => (b === 'bonus') - (a === 'bonus'));
       const kind = h('select', { name: 'kind', onchange: () => {
         if (!item) once.value = ONCE_KINDS.includes(kind.value) ? 'yes' : 'no';
         update();
-      } }, options(INCOME_KINDS, start?.kind ?? 'salary', (value) => t(`incomeKinds.${value}`)));
-      const isOnce = item ? item.once : ONCE_KINDS.includes(start?.kind);
+      } }, options(kinds, start?.kind ?? kinds[0], (value) => t(`incomeKinds.${value}`)));
+      const isOnce = item ? item.once : ONCE_KINDS.includes(start?.kind ?? kinds[0]);
       const once = h('select', { name: 'once', onchange: () => update() }, options(['no', 'yes'], isOnce ? 'yes' : 'no', (value) => t(`incomeOnce.${value}`)));
       const end = dateInput({ type: 'month', name: 'to', value: item?.to });
       const [startName, endField] = [h('span', {}), field(t('incomeTo'), end)];
@@ -85,7 +89,7 @@ function openIncome(member, line, context) {
   });
 }
 
-/** What a member receives, with the total of this year. A click opens the history of each one. */
+/** What a member receives apart from the salary, with the total of this year. A click opens the history of each one. */
 export function incomePart(member, context) {
   const { state, now } = context;
   const [year, month] = [now.getFullYear(), budgetMonth(dateText(now))];
@@ -98,8 +102,8 @@ export function incomePart(member, context) {
     return h('button', { type: 'button', class: `income-chip${isOver ? ' ended' : ''}`, 'data-tip': periodText(shown), onclick: () => openIncome(member, line, context) },
       actionIcon('money', 18), h('span', {}, incomeName(line)), h('strong', {}, amountText(shown.item)));
   };
-  return h('section', { class: 'member-part incomes' },
-    h('h4', {}, t('incomes'), h('span', { class: 'part-end' },
+  return h('div', { class: 'payers incomes' },
+    h('div', { class: 'payers-head' }, h('h5', {}, t('otherIncomes')), h('span', { class: 'part-end' },
       values.some((value) => value !== null) && h('span', { class: 'muted year-part' }, t('incomesOfYear', { amount: formatMoney(sum(values)), year })), place)),
     lines.length ? h('div', { class: 'minis' }, lines.map(chip)) : h('p', { class: 'muted' }, t('nothingYet.incomes')));
 }

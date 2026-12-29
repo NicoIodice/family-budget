@@ -1,15 +1,16 @@
-// Who lives where, what belongs to whom and who pays for it: members, properties, contracts, amounts, vehicles, charges and incomes.
+// Who lives where, what belongs to whom and who pays for it: members, properties, contracts, amounts, vehicles, charges, incomes, salaries and vacations.
 // A property or a vehicle needs a member, an amount needs a property, and a contract needs a property or a member.
 import { createCatalog } from './catalog.js';
 import { fuelsInYear } from '../public/js/car.js';
 import { find, itemList } from './documents.js';
 import { VEHICLE_COSTS, chargeOn, chargesAfter, costsOf, isSameCharge, periodsOf, sameShares } from '../public/js/charges.js';
 import { dayBefore, energyPartner, isHome, isSameCompany, placeOf } from '../public/js/household.js';
-import { ValidationError, validateCar, validateCharge, validateContract, validateDate, validateHouse, validateHouseAmount, validateIncome, validateLoan, validateMember, validatePeriod, validateShares } from './schema.js';
+import { LONE_OCCUPATIONS, OCCUPATIONS, salaryPeriods } from '../public/js/work.js';
+import { ValidationError, validateAbsence, validateCar, validateCharge, validateContract, validateDate, validateHouse, validateHouseAmount, validateIncome, validateLoan, validateMember, validatePeriod, validateSalary, validateShares } from './schema.js';
 
 /** Where each list is kept. In the code a property is a "house" and a vehicle is a "car". */
-const DOCUMENTS = { members: 'members', houses: 'properties', contracts: 'contracts', amounts: 'amounts', loans: 'loans', cars: 'vehicles', charges: 'charges', incomes: 'incomes' };
-export const MEMBERS_VERSION = 4; // version 2 added the gender and the place in the tax return, version 3 the tax number, and version 4 when and why someone left
+const DOCUMENTS = { members: 'members', houses: 'properties', contracts: 'contracts', amounts: 'amounts', loans: 'loans', cars: 'vehicles', charges: 'charges', incomes: 'incomes', salaries: 'salaries', absences: 'absences' };
+export const MEMBERS_VERSION = 5; // version 2 added the gender and the place in the tax return, version 3 the tax number, version 4 when and why someone left, and version 5 what they live on
 export const PROPERTIES_VERSION = 4; // version 2 added the owners, the main home, the address and the tax record, version 3 the codes of the places, and version 4 what it cost
 export const VEHICLES_VERSION = 3; // version 2 added the registration certificate and when the vehicle left the family, and version 3 who paid it before the owner changed
 export const CONTRACTS_VERSION = 2; // version 2 added in whose name it is, the contracts of members with the name of the phone and the monthly amount, and the relation between contracts
@@ -207,6 +208,12 @@ export function createHousehold(storage, exclusive, usage) {
       await checkPresent([income.memberId], income.from);
       return income;
     },
+    salaries: async (input, id) => {
+      const salary = validateSalary(input, await lists.members.all(), await without('salaries', id));
+      await checkPresent([salary.memberId], salary.from);
+      return salary;
+    },
+    absences: async (input, id) => validateAbsence(input, await lists.members.all(), await without('absences', id)),
     charges: async (input, id) => {
       const [members, houses, cars, contracts] = await Promise.all(['members', 'houses', 'cars', 'contracts'].map((list) => lists[list].all()));
       const charge = validateCharge(input, { members, houses, cars, contracts }, await without('charges', id));
@@ -239,8 +246,16 @@ export function createHousehold(storage, exclusive, usage) {
   };
 
   async function getHousehold() {
-    const [houses, contracts, amounts, loans, cars, charges, incomes] = await Promise.all(['houses', 'contracts', 'amounts', 'loans', 'cars', 'charges', 'incomes'].map((list) => lists[list].all()));
-    return { houses, contracts, amounts, loans, cars, charges, incomes };
+    const names = Object.keys(DOCUMENTS).filter((list) => list !== 'members');
+    const all = await Promise.all(names.map((list) => lists[list].all()));
+    return Object.fromEntries(names.map((list, index) => [list, all[index]]));
+  }
+
+  /** Who has a salary is an employee, even when that was not said before. */
+  async function markEmployee(id) {
+    const member = find(await lists.members.all(), id);
+    if (member.occupations.includes('employee')) return;
+    await lists.members.update(id, { occupations: OCCUPATIONS.filter((item) => item === 'employee' || (member.occupations.includes(item) && !LONE_OCCUPATIONS.includes(item))) });
   }
 
   /** What has someone who pays it. A rent that is received has not. */
@@ -260,6 +275,8 @@ export function createHousehold(storage, exclusive, usage) {
     async loans() {}, // here too
     async charges() {},
     async incomes() {},
+    async salaries() {}, // the one before it is valid again
+    async absences() {},
     // A vehicle with costs stays in the history, with the reason and the date it left.
     async cars(id) {
       if ((await usage.carEntries(id)).length > 0) throw new ValidationError('carInUse', 409);
@@ -283,6 +300,7 @@ export function createHousehold(storage, exclusive, usage) {
       if (shares) await saveShares(item, shares);
       await addPicture?.(list, item.id);
       await learn[list]?.(values);
+      if (list === 'salaries') await markEmployee(item.memberId);
       // Tariffs saved before there was a house are for the first one where the family lives.
       if (list === 'houses' && isHome(item)) await usage.moveTariffs(null, item.id);
       return item;
@@ -348,15 +366,24 @@ export function createHousehold(storage, exclusive, usage) {
 
     addMember: (input) => exclusive(async () => {
       const values = validateMember(input, await lists.members.all());
+      // The salary can come with the member. It is checked before anything is saved.
+      const { memberId: _, ...salary } = input.salary ? validateSalary({ ...input.salary, memberId: 'new' }, [{ id: 'new' }], []) : {};
       const addPicture = usage.preparePicture(input.picture);
       const member = await lists.members.add(values);
+      if (input.salary) {
+        await lists.salaries.add({ memberId: member.id, ...salary });
+        await markEmployee(member.id);
+      }
       await addPicture?.('members', member.id);
       return member;
     }),
 
     updateMember: (id, input) => exclusive(async () => {
       const saved = find(await lists.members.all(), id, 'memberNotFound');
-      const values = validateMember(input, await without('members', id));
+      const { occupations, socialSecurity } = saved;
+      const values = validateMember({ occupations, socialSecurity, ...input }, await without('members', id));
+      if (occupations.includes('employee') && !values.occupations.includes('employee')
+        && salaryPeriods(await lists.salaries.all(), id).at(-1)?.to === null) throw new ValidationError('salaryStillOpen', 409);
       if (values.endedOn && values.endedOn !== saved.endedOn) {
         if (chargesAfter(id, values.endedOn, await getHousehold()).length) throw new ValidationError('memberStillInCharge', 409);
         if (await usage.paidAny(id, values.endedOn)) throw new ValidationError('paidAfterEnd', 409);
@@ -367,13 +394,14 @@ export function createHousehold(storage, exclusive, usage) {
     /** Removes the member; lines they owned go back to being shared. Who has a house or a vehicle stays. */
     removeMember: (id) => exclusive(async () => {
       await exists('members', id, 'memberNotFound');
-      const { houses, cars, contracts, charges, incomes } = await getHousehold();
+      const { houses, cars, contracts, charges, incomes, salaries } = await getHousehold();
       if (houses.some((house) => house.residents.includes(id) || house.owners.includes(id)) || cars.some((car) => [car.ownerId, car.firstPayerId].includes(id))) throw new ValidationError('memberInUse', 409);
       if (contracts.some((contract) => contract.holderId === id || contract.memberId === id) || charges.some(({ shares }) => shares.some(({ memberId }) => memberId === id)) || await usage.paidAny(id)) {
         throw new ValidationError('memberHasCharges', 409);
       }
-      if (incomes.some(({ memberId }) => memberId === id)) throw new ValidationError('memberHasIncomes', 409);
+      if ([...incomes, ...salaries].some(({ memberId }) => memberId === id)) throw new ValidationError('memberHasIncomes', 409);
       await lists.members.remove(id);
+      for (const item of (await lists.absences.all()).filter(({ memberId }) => memberId === id)) await lists.absences.remove(item.id);
       await usage.forgetMember(id);
       await usage.forgetPictures('members', id);
     }),

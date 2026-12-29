@@ -238,7 +238,7 @@ test('a folder of the earlier version is converted once, with a copy of everythi
   assert.deepEqual(await store.listYears(), [2029, 2030]);
   assert.deepEqual(await store.getYear(2030), dummyYear(2030));
   const config = await store.getConfig();
-  assert.deepEqual([config.members, config.owners, config.closedYears, config.preferences.language], [[{ id: 'm', name: 'Ana', nif: null, gender: null, taxRole: null, endedOn: null, endReason: null }], { 'revenues:x': 'm' }, [2029], 'en']);
+  assert.deepEqual([config.members, config.owners, config.closedYears, config.preferences.language], [[{ id: 'm', name: 'Ana', nif: null, gender: null, taxRole: null, endedOn: null, endReason: null, occupations: [], socialSecurity: null }], { 'revenues:x': 'm' }, [2029], 'en']);
   assert.equal((await store.getCar()).refuels.length, 2);
   assert.equal((await store.getExpenses(2030)).food.entries[0].amount, 5);
   assert.equal((await migrate(storage)).backup, null);
@@ -273,7 +273,7 @@ test('a folder where the settings were together is converted, with its closed ye
       [['car', 'none', 'petrol,lpg'], ['car', 'hev', 'petrol'], ['car', 'phev', 'diesel,electric'], ['car', 'bev', 'electric']]);
     assert.ok(list.every((item) => !('plugIn' in item)));
   }
-  assert.deepEqual([closing.schemaVersion, closing.amounts, closing.houses[0].type, closing.members[0].taxRole], [5, [], null, null]);
+  assert.deepEqual([closing.schemaVersion, closing.amounts, closing.houses[0].type, closing.members[0].taxRole], [6, [], null, null]);
   assert.deepEqual([closing.charges, closing.incomes], [[], []]);
   assert.deepEqual((await store.getHousehold()).houses, [{ owners: [], mainHome: false, purchasePrice: null, address: emptyAddress(), taxRecord: emptyTaxRecord(), type: null, ...house }]);
   assert.equal((await store.getMembers())[0].nif, null);
@@ -285,7 +285,7 @@ test('properties and members saved before the data of the tax office get it empt
   await storage.write('household/members', { schemaVersion: 2, members: [{ id: 'm', name: 'Ana', gender: 'female', taxRole: null }] });
   await storage.write('household/properties', { schemaVersion: 1, properties: [{ id: 'h', name: 'Casa', type: 'house' }] });
   assert.ok((await migrate(storage)).backup);
-  assert.deepEqual((await storage.read('household/members')).members, [{ id: 'm', name: 'Ana', nif: null, gender: 'female', taxRole: null, endedOn: null, endReason: null }]);
+  assert.deepEqual((await storage.read('household/members')).members, [{ id: 'm', name: 'Ana', nif: null, gender: 'female', taxRole: null, endedOn: null, endReason: null, occupations: [], socialSecurity: null }]);
   const [{ owners, mainHome, address, taxRecord }] = (await storage.read('household/properties')).properties;
   assert.deepEqual([owners, mainHome, address, taxRecord], [[], false, emptyAddress(), emptyTaxRecord()]);
   assert.equal(await migrate(storage), null);

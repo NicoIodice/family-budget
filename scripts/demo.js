@@ -71,8 +71,13 @@ await store.addHouseholdItem('contracts', { memberId: rui.id, kind: 'mobile', ph
   insurance: { provider: 'Seguros Exemplo', amount: 4.5 } });
 await store.addHouseholdItem('contracts', { memberId: ana.id, kind: 'phoneinsurance', provider: line.provider, holderId: ana.id, linkedTo: line.id, from: `${year}-03-01`, to: `${year}-08-31`, shares: only(ana) });
 for (const [member, kind, amount, from, once] of [
-  [ana, 'salary', 1313, `${year - 1}-01`, false], [ana, 'salary', 1363, `${year}-03`, false], [ana, 'christmasBonus', 1213, `${year}-11`, true], [rui, 'salary', 1117, `${year - 1}-01`, false],
+  [ana, 'bonus', 313, `${year}-09`, true],
 ]) await store.addHouseholdItem('incomes', { memberId: member.id, kind, name: '', amount, once, from, to: null });
+const salary = { memberId: ana.id, employer: 'Empresa Exemplo', base: 1313, holidayBonus: 1213, holidayMonth: 7, christmasBonus: 1213, christmasMonth: 12, mealRate: 7, carnival: true, municipalHoliday: '06-24', to: null };
+await store.addHouseholdItem('salaries', { ...salary, from: `${year - 1}-01` });
+await store.addHouseholdItem('salaries', { ...salary, base: 1363, from: `${year}-03` });
+await store.addHouseholdItem('absences', { memberId: ana.id, year, periods: [{ from: `${year}-04-20`, to: null }, { from: `${year}-08-03`, to: `${year}-08-14` }] });
+await store.updateMember(eva.id, { ...(await store.getMembers()).find(({ id }) => id === eva.id), occupations: ['inactive'], socialSecurity: false });
 // Two receipts with lines, one of them different from the amount paid.
 await store.addReceipt({ source: 'demo:1', date: `${year}-12-05`, amount: 18.4, description: 'Mercado', items: [
   { name: 'Arroz agulha', quantity: 2, unit: 'un', price: 1.5, amount: 3 }, { name: 'Maçã', quantity: 1.25, unit: 'kg', price: 2, amount: 2.5 },

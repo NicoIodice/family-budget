@@ -352,7 +352,7 @@ test('a closed year keeps who paid it', async () => {
 test('contracts saved before are converted, and the phone of a house stays until it ends', async () => {
   const storage = createMemoryStorage();
   const contract = { id: 'c', houseId: 'h', kind: 'mobile', provider: 'A', from: '2020-01-01', to: null };
-  await storage.write('household/members', { schemaVersion: 4, members: [{ id: 'm', name: 'Ana', nif: null, gender: null, taxRole: null, endedOn: null, endReason: null }] });
+  await storage.write('household/members', { schemaVersion: 5, members: [{ id: 'm', name: 'Ana', nif: null, gender: null, taxRole: null, endedOn: null, endReason: null, occupations: [], socialSecurity: null }] });
   await storage.write('household/properties', { schemaVersion: 3, properties: [{ id: 'h', name: 'Casa', residents: ['m'], owners: [] }] });
   await storage.write('household/contracts', { schemaVersion: 1, contracts: [contract] });
   await migrate(storage);

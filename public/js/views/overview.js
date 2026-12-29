@@ -1,19 +1,22 @@
 // The overview: the revenues and the expenses of a year, with what is left. A year without anything shows the same, empty.
 import { api } from '../api.js';
-import { MONTHS, average, managedMonth, sum, summarise } from '../budget.js';
+import { MONTHS, average, budgetMonth, managedMonth, sum, summarise } from '../budget.js';
 import { trendChart } from '../chart.js';
 import { h } from '../dom.js';
 import { rentIncomeLines } from '../household.js';
 import { formatDate, formatNumber, monthName, t } from '../i18n.js';
 import { incomesOfYear } from '../incomes.js';
+import { membersWithoutRevenues, salaryLines } from '../work.js';
+import { dateText } from './charges.js';
 import { expensesOfYear } from './expenses.js';
 import { incomeName } from './incomes.js';
 
-/** What the members receive in a year, each one with the name of who receives it. */
+/** What the members receive in a year, one member after the other: "group" is who receives it. */
 function receivedIn(year, { state, closing }) {
   const { members } = closing ?? state.config;
-  return incomesOfYear(year, (closing ?? state.household).incomes, members)
-    .map((line) => ({ ...line, name: [incomeName(line), members.find(({ id }) => id === line.memberId)?.name].filter(Boolean).join(' · ') }));
+  const household = closing ?? state.household;
+  const lines = [...salaryLines(year, household, members), ...incomesOfYear(year, household.incomes, members)];
+  return members.flatMap(({ id, name }) => lines.filter(({ memberId }) => memberId === id).map((line) => ({ ...line, name: incomeName(line), group: name })));
 }
 
 /**
@@ -23,7 +26,7 @@ function receivedIn(year, { state, closing }) {
  */
 export async function readOverview(year, { state, now, closing }) {
   const data = state.years.includes(year) ? await api.year(year) : { year, revenues: receivedIn(year, { state, closing }), expenses: await expensesOfYear(year, { state, now, closing }) };
-  const rents = rentIncomeLines(year, closing ?? state.household).map(({ id, house, values }) => ({ id, name: t('rentFrom', { name: house.name }), values }));
+  const rents = rentIncomeLines(year, closing ?? state.household).map(({ id, house, values }) => ({ id, name: t('rentFrom', { name: house.name }), group: t('rentsReceived'), values }));
   return { ...data, revenues: [...data.revenues, ...rents] };
 }
 
@@ -41,6 +44,10 @@ function budgetTable(title, data, currentMonth) {
     h('tr', { class: 'group' }, h('th', { scope: 'rowgroup', colspan: MONTHS.length + 3 }, h('span', {}, name))),
     rows.length ? rows : h('tr', { class: 'no-lines' }, h('th', { scope: 'row', colspan: MONTHS.length + 3 }, h('span', {}, empty))));
   const lines = (list) => list.map((line) => row(line.name, line.values, null, line.planned));
+  /** The revenues by who receives them, with what each one receives in all. A year of a workbook has them in one list. */
+  const byGroup = (list) => (list.some(({ memberId }) => memberId) ? Object.entries(Object.groupBy(list, ({ group: owner }) => owner)).flatMap(([owner, own]) => [
+    row(owner, summarise({ revenues: own, expenses: [] }).revenues, 'member-group'), ...own.map((line) => row(line.name, line.values, 'of-member')),
+  ]) : lines(list));
 
   return h('div', { class: 'table-scroll', tabindex: '0', role: 'region', 'aria-label': title },
     h('table', {},
@@ -54,7 +61,7 @@ function budgetTable(title, data, currentMonth) {
         row(t('expenses'), summary.expenses),
         row(t('available'), summary.available, 'result'),
       ]),
-      group(t('revenues'), lines(data.revenues), t('noRevenues')),
+      group(t('revenues'), byGroup(data.revenues), t('noRevenues')),
       group(t('expenses'), lines(data.expenses), t('noExpenses'))));
 }
 
@@ -77,6 +84,7 @@ export async function overviewView(context) {
   const { state, now, closing } = context;
   const data = await readOverview(state.year, context);
   const currentMonth = managedMonth(state.year, now);
+  const without = closing || state.years.includes(state.year) ? [] : membersWithoutRevenues(state.config.members, state.household.salaries, budgetMonth(dateText(now)));
   return h('div', {},
     h('div', { class: 'page-head' },
       h('h1', {}, t('tabs.overview')),
@@ -85,6 +93,7 @@ export async function overviewView(context) {
     trendCard(data, currentMonth),
     h('section', { class: 'card', id: 'family' },
       h('h2', {}, t('family')),
+      without.length > 0 && h('p', { class: 'needs pending', id: 'without-revenues' }, `${t('revenuesMissing', { names: without.map(({ name }) => name).join(', ') })} `, pageLinks('profile')),
       !state.years.includes(state.year) && h('div', { class: 'muted sources' },
         h('p', {}, t('overviewSource')),
         h('ul', {},

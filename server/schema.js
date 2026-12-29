@@ -9,6 +9,7 @@ import {
   ADDRESS_TEXTS, AMOUNT_KINDS, BUILDING_TYPES, HOUSE_CONTRACTS, MEMBER_CONTRACTS, OLDEST_MATRIX_YEAR, OWNERSHIPS, PROPERTY_TYPES, TAX_TEXTS, TAX_VALUES, emptyTaxRecord, isHome, isPostalCode, isSameCompany, kindsClash, placeOf, savedPostalCode,
 } from '../public/js/household.js';
 import { INCOME_KINDS, isSameIncome } from '../public/js/incomes.js';
+import { LONE_OCCUPATIONS, OCCUPATIONS } from '../public/js/work.js';
 import { GENDERS, MEMBER_END_REASONS, TAX_ROLES, UNIQUE_TAX_ROLES, isNif, savedNif } from '../public/js/members.js';
 import { PERCENT_FIELDS, SUPPLIES } from '../public/js/tariffs.js';
 
@@ -51,7 +52,11 @@ export function validateMember(input, others = []) {
   const nif = typeof input.nif === 'string' ? savedNif(input.nif) : null;
   if (nif && !isNif(nif)) throw new ValidationError('invalidNif');
   if (nif && others.some((other) => other.nif === nif)) throw new ValidationError('duplicateNif', 409);
-  return { name, nif, gender, taxRole, endedOn, endReason };
+  const [occupations, socialSecurity] = [input.occupations ?? [], input.socialSecurity ?? null];
+  if (!Array.isArray(occupations) || !occupations.every((item) => OCCUPATIONS.includes(item)) || ![null, true, false].includes(socialSecurity)) throw new ValidationError('invalidRequest');
+  if (occupations.length > 1 && occupations.some((item) => LONE_OCCUPATIONS.includes(item))) throw new ValidationError('loneOccupation');
+  // The main one is always the first.
+  return { name, nif, gender, taxRole, occupations: OCCUPATIONS.filter((item) => occupations.includes(item)), socialSecurity, endedOn, endReason };
 }
 
 /** The order of the cards of each page: { page: [card, ...] }. */
@@ -258,6 +263,54 @@ export function validateIncome(input, members, others) {
   const income = { memberId: input.memberId, kind: input.kind, name: validateText(input.name, 60, 'invalidText'), amount, once: input.once, from, to };
   if (!income.once && others.some((other) => !other.once && other.from === from && isSameIncome(other, income))) throw new ValidationError('duplicateIncome', 409);
   return income;
+}
+
+/**
+ * What a company pays a member from a month on, in net amounts: the salary of a month, each bonus with its month (1 to 12) and
+ * the meal allowance of a day. Carnival and the holiday of the municipality ("06-24") are only for who has them.
+ */
+export function validateSalary(input, members, others) {
+  if (!isObject(input)) throw new ValidationError('invalidRequest');
+  if (!members.some(({ id }) => id === input.memberId)) throw new ValidationError('memberNotFound', 404);
+  const amountOf = (value, code) => {
+    if (value === null || value === undefined) return null;
+    if (!Number.isFinite(value) || value <= 0 || value > 1_000_000) throw new ValidationError(code);
+    return Math.round(value * 100) / 100;
+  };
+  const base = amountOf(input.base, 'invalidBase');
+  if (base === null) throw new ValidationError('invalidBase');
+  const [holidayMonth, christmasMonth, municipalHoliday] = [input.holidayMonth, input.christmasMonth, input.municipalHoliday || null];
+  if ([holidayMonth, christmasMonth].some((month) => !Number.isInteger(month) || month < 1 || month > 12) || typeof input.carnival !== 'boolean') throw new ValidationError('invalidRequest');
+  if (municipalHoliday) {
+    try {
+      validateDate(`2030-${municipalHoliday}`); // the 29th of February does not exist in every year
+    } catch {
+      throw new ValidationError('invalidMunicipalHoliday');
+    }
+  }
+  const [from, to] = [validateMonth(input.from), input.to ? validateMonth(input.to) : null];
+  if (to && to < from) throw new ValidationError('invalidPeriod');
+  if (others.some((other) => other.memberId === input.memberId && other.from === from)) throw new ValidationError('duplicateSalary', 409);
+  return {
+    memberId: input.memberId, employer: validateText(input.employer, 60, 'invalidText'), base,
+    holidayBonus: amountOf(input.holidayBonus, 'invalidHolidayBonus'), holidayMonth, christmasBonus: amountOf(input.christmasBonus, 'invalidChristmasBonus'), christmasMonth,
+    mealRate: amountOf(input.mealRate, 'invalidMealRate'), carnival: input.carnival, municipalHoliday, from, to,
+  };
+}
+
+/** The vacations of a member in a year, as periods. In those days there is no meal allowance. */
+export function validateAbsence(input, members, others) {
+  if (!isObject(input) || !Number.isInteger(input.year) || !Array.isArray(input.periods) || input.periods.length > 60) throw new ValidationError('invalidRequest');
+  const { memberId, year } = input;
+  if (!members.some(({ id }) => id === memberId)) throw new ValidationError('memberNotFound', 404);
+  if (others.some((other) => other.memberId === memberId && other.year === year)) throw new ValidationError('invalidRequest', 409);
+  const periods = input.periods.map((period) => {
+    const from = validateDate(period?.from);
+    const to = validateDate(period?.to) ?? from;
+    if (!from || to < from || [from, to].some((date) => !date.startsWith(`${year}-`))) throw new ValidationError('invalidVacation');
+    return { from, to };
+  });
+  return { memberId, year, periods: periods.sort((a, b) => a.from.localeCompare(b.from)) };
 }
 
 /** A rent or a condominium from a date on. The next one of the same house ends it, so only one can start on a date. */

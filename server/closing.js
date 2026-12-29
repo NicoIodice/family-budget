@@ -4,12 +4,12 @@ import { withDistances } from '../public/js/car.js';
 import { endPaidLoans } from '../public/js/household.js';
 import { tariffsOf, withEstimates } from '../public/js/tariffs.js';
 
-export const CLOSING_VERSION = 5; // version 2 has members, properties and vehicles with the fields of household/, version 3 the charges, version 4 those of a vehicle in two, and version 5 the incomes
+export const CLOSING_VERSION = 6; // version 2 has members, properties and vehicles with the fields of household/, version 3 the charges, version 4 those of a vehicle in two, version 5 the incomes, and version 6 the salaries and the vacations
 
 export function closingOf(year, { config, household, readings, tariffs, refuels }) {
   const inYear = (text) => text.startsWith(`${year}-`);
   const { owners } = config;
-  const { contracts, cars, charges, incomes = [] } = household;
+  const { contracts, cars, charges, incomes = [], salaries = [], absences = [] } = household;
   const amounts = endPaidLoans(household.amounts, household.loans);
   // The tax data and the addresses are not needed to show a year, so they are kept in one place.
   const members = config.members.map(({ nif, ...member }) => member);
@@ -17,7 +17,7 @@ export function closingOf(year, { config, household, readings, tariffs, refuels 
   return {
     schemaVersion: CLOSING_VERSION,
     year,
-    members, owners, houses, contracts, amounts, cars, charges, incomes,
+    members, owners, houses, contracts, amounts, cars, charges, incomes, salaries, absences: absences.filter((item) => item.year === year),
     // Readings taken this year that count for the next one are mentioned too.
     readings: Object.fromEntries(readings.map(({ key, kind, houseId, items }) => [key,
       withEstimates(kind, items, tariffsOf(tariffs, houseId))

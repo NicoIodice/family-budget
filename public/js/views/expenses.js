@@ -10,12 +10,13 @@ import { BILL_KINDS, billSlots, carsOf, emptyBills, houseOf, mainHouseIn } from 
 import {
   formatCount, formatMonth, formatMoney, formatNumber, formatPercent, formatRate, formatShortDate, monthName, t,
 } from '../i18n.js';
+import { actionIcon, personIcon } from '../icons.js';
 import { isMemberIn, usualPayer } from '../members.js';
 import { tariffsOf, withEstimates, withPeriods } from '../tariffs.js';
 import { dateInput } from '../popups.js';
 import { amountCell } from './car.js';
 import { dateText } from './charges.js';
-import { button, field, itemForm, markSent } from './forms.js';
+import { button, field, itemForm, markSent, section } from './forms.js';
 import { openReceipt, searchCard } from './receipts.js';
 import { related, removedMessage, savedMessage } from './messages.js';
 
@@ -121,20 +122,23 @@ function foodCard(tools, context, data, previous, now) {
 
   const { form, show, place } = itemForm({
     id: 'food',
+    icon: actionIcon('basket', 22),
     addLabel: 'addPurchase',
     editTitle: 'editPurchase',
     build: (entry) => [
-      field(t('amount'), h('input', { id: 'food-amount', name: 'amount', inputmode: 'text', autocomplete: 'off', required: true, value: entry ? formatNumber(entry.amount) : null })),
+      section(t('formSections.purchase'), [field(t('amount'), h('input', { id: 'food-amount', name: 'amount', inputmode: 'text', autocomplete: 'off', required: true, value: entry ? formatNumber(entry.amount) : null })),
       field(t('month'), h('select', { name: 'month' }, MONTHS.map((_, month) =>
         h('option', { value: month, selected: month === (entry?.month ?? defaultMonth) }, monthName(month, 'long'))))),
       field(t('date'), dateInput({ type: 'date', name: 'date', value: entry?.date })),
       field(t('description'), h('input', { name: 'description', maxlength: 80, value: entry?.description }), 'wide'),
-      ...(members.length > 0 ? [field(t('paidBy'), h('select', { name: 'payerId' },
+        entry && button(entry.items.length ? 'seeReceipt' : 'addReceipt', ({ target }) => { target.closest('dialog').close(); receipt(entry); }),
+      ], { icon: actionIcon('basket', 20) }),
+      section(t('formSections.who'), [...(members.length > 0 ? [field(t('paidBy'), h('select', { name: 'payerId' },
         entry && !entry.payerId && h('option', { value: '' }, t('nobody')),
         members.filter((member) => isMemberIn(member, year) || member.id === entry?.payerId).map((member) => h('option', { value: member.id, selected: member.id === (entry ? entry.payerId : usualPayer(members)) }, member.name))))] : []),
       ...(houses.length > 1 ? [field(t('house'), h('select', { name: 'houseId' }, houses.map((house) =>
         h('option', { value: house.id, selected: house.id === (entry ? houseOf(entry, houses, tools.year) : state.houseId ?? mainHouseIn(houses, tools.year, tools.currentMonth ?? 11).id) }, house.name))))] : []),
-      ...(entry ? [button(entry.items.length ? 'seeReceipt' : 'addReceipt', ({ target }) => { target.closest('dialog').close(); receipt(entry); })] : []),
+      ], { icon: personIcon(20) }),
     ],
     save: (entry, { elements }) => change(() => {
       const amount = parseAmount(elements.amount.value);
@@ -222,6 +226,7 @@ function meterParts({ key, kind, house }, tools, { change, selectYear, show: sho
   const { form, show, place } = itemForm({
     id: key,
     addLabel: 'addReading',
+    icon: actionIcon('gauge', 22),
     about,
     build: (reading) => {
       return [

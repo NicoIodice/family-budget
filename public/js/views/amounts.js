@@ -7,8 +7,8 @@ import { AMOUNT_KINDS, amountKindsOf, amountPeriods, loanOf, yearAfter } from '.
 import { formatMoney, formatNumber, formatShortDate, t } from '../i18n.js';
 import { actionIcon, billIcon } from '../icons.js';
 import { dateInput } from '../popups.js';
-import { chosenShares, dateText, namesOfShares, payersFor, payersOf, peopleOf, period } from './charges.js';
-import { field, fold, iconButton, itemForm, markSent } from './forms.js';
+import { chosenShares, dateText, namesOfShares, payerSection, payersFor, payersOf, peopleOf, period, periodSection } from './charges.js';
+import { field, fold, iconButton, itemForm, markSent, section } from './forms.js';
 import { related, removedMessage, savedMessage } from './messages.js';
 
 /** The last day of each month to pay the condominium. */
@@ -27,6 +27,7 @@ function loanParts(house, { state, change }) {
   const { form, show, place } = itemForm({
     id: `loan-${house.id}`,
     addLabel: 'repayLoan',
+    icon: billIcon('mortgage', 22),
     about: house.name,
     nameOf: () => t('amounts.mortgage'),
     build: (item) => {
@@ -84,15 +85,18 @@ export function amountForm(house, kind, context, periods, options = {}) {
   const { form, show, place } = itemForm({
     id: `${kind}-${house.id}`,
     addLabel: 'addAmount',
+    icon: billIcon(kind === 'rentIncome' ? 'rent' : kind, 22),
     about,
     ...options,
     build: (item) => [
-      field(t('monthlyAmount'), h('input', { name: 'amount', required: true, autocomplete: 'off', inputmode: 'decimal', value: item ? formatNumber(item.amount) : null })),
-      kind === 'condominium' && dueDayField((item ?? periods[0]?.item)?.dueDay),
-      ...periodFields(['from', 'to'], item?.from, item?.to, kind === 'condominium' && !item),
-      kind !== 'rentIncome' && payersFor(target, item, context, { required: false })?.fields,
+      section(t('formSections.amount'), [
+        field(t('monthlyAmount'), h('input', { name: 'amount', required: true, autocomplete: 'off', inputmode: 'decimal', value: item ? formatNumber(item.amount) : null })),
+        kind === 'condominium' && dueDayField((item ?? periods[0]?.item)?.dueDay),
+      ], { icon: actionIcon('money', 20) }),
+      periodSection(...periodFields(['from', 'to'], item?.from, item?.to, kind === 'condominium' && !item)),
+      kind !== 'rentIncome' && payerSection(payersFor(target, item, context, { required: false })),
       h('p', { class: 'muted form-hint' }, t(`amountHints.${kind}`)),
-    ].flat(),
+    ],
     save: (item, { elements }) => change(() => {
       const input = { houseId: house.id, kind, amount: parseAmount(elements.amount.value), ...(elements.dueDay && { dueDay: Number(elements.dueDay.value) }), from: elements.from.value || null, to: elements.to.value || null, shares: chosenShares(form, members) };
       markSent(form);

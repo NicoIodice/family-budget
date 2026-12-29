@@ -4,8 +4,10 @@ import { h } from '../dom.js';
 import { chosenHouse } from '../household.js';
 import { formatPercent, formatRate, formatShortDate, t } from '../i18n.js';
 import { PERCENT_FIELDS, SUPPLIES, priceChange, withPeriods } from '../tariffs.js';
+import { actionIcon, billIcon } from '../icons.js';
 import { dateInput } from '../popups.js';
-import { field, itemForm, markSent } from './forms.js';
+import { periodSection } from './charges.js';
+import { field, itemForm, markSent, section } from './forms.js';
 import { related, removedMessage, savedMessage } from './messages.js';
 
 const value = (name, amount) => (PERCENT_FIELDS.includes(name) && amount !== null ? `${formatRate(amount)}%` : formatRate(amount));
@@ -31,13 +33,14 @@ function supplyCard(supply, all, houseId, { change, state }) {
   const { form, show, place } = itemForm({
     id: `tariff-${supply}`,
     addLabel: 'addTariff',
+    icon: billIcon(supply, 22),
     about: [t(`supplies.${supply}`), houseName].filter(Boolean).join(' · '),
     // A new tariff starts with the latest prices, or those of another house, so only what changed has to be typed.
     build: (tariff) => [
-      field(t('validFrom'), dateInput({ type: 'date', name: 'from', required: true, value: tariff?.from })),
-      ...fields.map((name) => field(label(name), h('input', {
+      periodSection(field(t('validFrom'), dateInput({ type: 'date', name: 'from', required: true, value: tariff?.from }))),
+      section(t('formSections.prices'), fields.map((name) => field(label(name), h('input', {
         type: 'number', name, min: 0, step: 'any', required: !optional.includes(name), value: (tariff ?? latest)?.values[name],
-      }))),
+      }))), { icon: actionIcon('money', 20) }),
     ],
     save: (tariff, { elements }) => change(() => {
       const values = Object.fromEntries(fields.map((name) =>

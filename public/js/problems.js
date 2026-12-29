@@ -8,7 +8,7 @@ const FIELDS = {
   invalidPropertyValue: ['initialValue', 'taxValue', 'purchasePrice'], invalidDebt: ['debt', 'repaid'], repaidTooMuch: ['repaid'], duplicateRepayment: ['date'], repaymentDate: ['date'], invalidAmount: ['amount', 'insuranceAmount', 'condominiumAmount'], amountMissing: ['amount'],
   invalidDate: ['from', 'to', 'date', 'nextFrom', 'condominiumFrom', 'condominiumTo', 'chargesFrom', 'endedOn'], invalidMonth: ['month', 'billMonth'],
   duplicateAmount: ['from'], duplicateCondominium: ['condominiumFrom'], invalidPeriod: ['to', 'condominiumTo'], invalidContract: ['provider', 'insurer'], duplicateContract: ['from', 'nextFrom'], separateBills: ['from', 'nextFrom'], holderMissing: ['holderId'], duplicatePhone: ['phone'], invalidLink: ['linkedTo'],
-  invalidShares: ['payer', 'share-'], chargeBeforeLast: ['from'], duplicateCharge: ['from'], endDateMissing: ['to'], invalidEnd: ['to'], unpaidBills: ['to'],
+  invalidShares: ['payer', 'share-'], payerMissing: ['payer'], noCondominiumHouse: ['kind'], chargeBeforeLast: ['from'], duplicateCharge: ['from'], endDateMissing: ['to'], invalidEnd: ['to'], unpaidBills: ['to'],
   memberEndIncomplete: ['reason', 'date', 'endReason', 'endedOn'], endIncomplete: ['reason', 'date', 'endReason', 'endedOn'],
   memberStillInCharge: ['date', 'endedOn'], paidAfterEnd: ['date', 'endedOn'], invalidEndDate: ['date', 'endedOn'], entriesAfterEnd: ['date', 'endedOn'], carEnded: ['date'],
   invalidCar: ['make', 'model'], vehicleKindMissing: ['vehicleKind', 'electrification'], carOwnerMissing: ['ownerId'], invalidCarYear: ['year'],

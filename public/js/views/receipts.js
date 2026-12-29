@@ -3,9 +3,10 @@ import { api } from '../api.js';
 import { MONTHS, UNITS, itemTotals, parseAmount, searchItems, sum } from '../budget.js';
 import { h } from '../dom.js';
 import { errorText, formatCount, formatMoney, formatNumber, formatShortDate, monthName, t } from '../i18n.js';
-import { createDialog } from '../popups.js';
+import { actionIcon } from '../icons.js';
 import { showProblem } from '../problems.js';
 import { asList, button, field, itemForm } from './forms.js';
+import { openFrame } from './popup.js';
 
 const about = (entry) => [entry.date && formatShortDate(entry.date), entry.description].filter(Boolean).join(' · ');
 const quantity = (item) => (item.quantity === null ? '–' : `${formatCount(item.quantity)} ${t(`itemUnits.${item.unit}`)}`);
@@ -18,7 +19,10 @@ const unitPrice = (item) => item.price ?? (item.quantity ? item.amount / item.qu
 export function openReceipt(year, purchase, { change, state }, editPurchase) {
   let entry = purchase;
   const closed = state.config.closedYears.includes(year);
-  const { dialog, close, open } = createDialog('receipt', 'receipt-title');
+  const { dialog, body, close } = openFrame({
+    id: 'receipt', title: t('receipt'), about: [about(entry), formatMoney(entry.amount)].filter(Boolean).join(' · '), icon: actionIcon('basket', 22), size: 'wide',
+    tools: !closed && button('editPurchase', () => { close(); editPurchase(entry); }),
+  });
 
   const save = (items) => change(async () => { entry = await api.saveReceipt(year, entry.id, items); }).then((saved) => saved && draw());
 
@@ -55,14 +59,7 @@ export function openReceipt(year, purchase, { change, state }, editPurchase) {
 
     const total = sum(items.map((item) => item.amount));
     const difference = sum([entry.amount, -total]);
-    dialog.replaceChildren(h('div', {},
-      h('div', { class: 'page-head' },
-        h('h2', { id: 'receipt-title' }, t('receipt')),
-        h('div', { class: 'actions' },
-          !closed && button('editPurchase', () => { close(); editPurchase(entry); }),
-          button('close', close))),
-      h('p', { class: 'problem negative', role: 'alert' }),
-      h('p', { class: 'muted' }, [about(entry), formatMoney(entry.amount)].filter(Boolean).join(' · ')),
+    body.replaceChildren(...[
       items.length > 0 && difference !== 0 && h('p', { class: 'status warning' }, t('receiptDifference', { amount: formatMoney(difference) })),
       items.length > 0 && asList(h('div', { class: 'table-scroll', tabindex: '0', role: 'region', 'aria-label': t('receipt') },
         h('table', {},
@@ -73,11 +70,11 @@ export function openReceipt(year, purchase, { change, state }, editPurchase) {
               h('td', {}, quantity(item)), h('td', {}, formatNumber(unitPrice(item))),
               h('td', { class: item.amount < 0 && 'negative' }, formatNumber(item.amount)))),
             h('tr', { class: 'result' }, h('th', { scope: 'row' }, t('allExpenses')), h('td', { colspan: 2 }), h('td', {}, formatNumber(total))))))),
-      !closed && place));
+      !closed && place,
+    ].filter(Boolean));
   }
 
   draw();
-  open();
 }
 
 const SHOWN = 300;

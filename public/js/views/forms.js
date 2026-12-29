@@ -3,7 +3,7 @@ import { h } from '../dom.js';
 import { t } from '../i18n.js';
 import { actionIcon } from '../icons.js';
 import { clearProblem } from '../problems.js';
-import { createDialog } from '../popups.js';
+import { askConfirm, forgetChanges, openFrame, watchForm } from './popup.js';
 
 export const button = (key, onclick, className) => h('button', { type: 'button', class: className, onclick }, t(key));
 /** The mark of what has to be filled in. The browser says it to who cannot see it. */
@@ -27,17 +27,45 @@ export function fold(id, { icon, title, end, level = 'h4', class: className = ''
   }, h('summary', {}, icon && h('span', { class: 'fold-icon' }, icon), h(level, { class: 'grow' }, title), end), content);
 }
 
-/** Part of a long form, with a title. A part that is seldom needed can start closed. */
-export function section(title, fields, { closed = false, ...attributes } = {}) {
-  const content = h('div', { class: 'fields' }, fields);
-  const className = `section ${attributes.class ?? ''}`.trim();
-  return closed
-    ? fold(null, { ...attributes, icon: actionIcon('document', 22), title, level: 'h3' }, content)
-    : h('div', { ...attributes, class: className, role: 'group', 'aria-label': title }, h('h3', {}, title), content);
+/**
+ * Part of a form, in a card with a drawing and a title. A part that is seldom needed can start closed, and "required" puts
+ * the mark in the title. Nothing when it has no fields.
+ */
+export function section(title, fields, { closed = false, icon = actionIcon('document', 20), required = false, class: className = '', ...attributes } = {}) {
+  const shown = [fields].flat(Infinity).filter(Boolean);
+  if (!shown.length) return null;
+  const content = h('div', { class: 'fields' }, shown);
+  if (closed) return fold(null, { ...attributes, class: className, icon, title, level: 'h3' }, content);
+  return h('div', { ...attributes, class: `section ${className}`.trim(), ...(title && { role: 'group', 'aria-label': title }) },
+    title && h('h3', {}, h('span', { class: 'fold-icon' }, icon), title, required && star()), content);
+}
+
+/** The parts of a form in cards. Fields that are in none go together in one without a title, and notes stay between them. */
+function inCards(parts) {
+  let loose = null;
+  return parts.flatMap((part) => {
+    if (part.matches('.section, .fold, .cards, p')) {
+      loose = null;
+      return [part];
+    }
+    if (loose) {
+      loose.lastChild.append(part);
+      return [];
+    }
+    loose = section(null, part);
+    return [loose];
+  });
 }
 
 /** Names and values, without those that are not known. */
 export const factList = (items) => h('dl', { class: 'facts' }, items.filter(([, value]) => value).map(([name, value]) => h('div', {}, h('dt', {}, name), h('dd', {}, value))));
+
+export const checkbox = (label, attributes) => h('label', {}, h('input', { type: 'checkbox', ...attributes }), label);
+/** The values of the boxes with a name that are ticked. */
+export const checked = (form, name) => [...form.querySelectorAll(`[name="${name}"]:checked`)].map((input) => input.value);
+
+/** What must exist first is explained, instead of a form that would be refused. */
+export const needs = (key) => h('p', { class: 'needs' }, t(key));
 
 export const options = (list, selected, name) => list.map((value) => h('option', { value, selected: value === selected }, name(value)));
 
@@ -78,35 +106,6 @@ function putInPlace(form, target) {
   };
 }
 
-/** Opens a form in a popup. Returns what closes it. */
-function putInPopup(form, { title, about, wide, onclose }) {
-  const { dialog, close, open } = createDialog(`form-popup${wide ? ' wide-popup' : ''}`, `${form.id}-title`);
-  dialog.append(h('div', {},
-    h('div', { class: 'page-head' }, h('h2', { id: `${form.id}-title` }, title), button('close', close)),
-    about && h('p', { class: 'muted' }, about),
-    h('p', { class: 'problem negative', role: 'alert' }),
-    form));
-  dialog.addEventListener('close', onclose);
-  open();
-  return close;
-}
-
-/** A popup about something that is saved apart, such as a phone, with its lists and forms. draw(context) gives its content, and a change that is saved closes it. */
-export function openPopup(context, { title, about, draw }) {
-  const { dialog, close, open } = createDialog('charge-popup', 'charge-title');
-  const change = async (action, message) => {
-    const saved = await context.change(action, message);
-    if (saved) close();
-    return saved;
-  };
-  dialog.append(h('div', {},
-    h('div', { class: 'page-head' }, h('h2', { id: 'charge-title' }, title), button('close', close)),
-    h('p', { class: 'problem negative', role: 'alert' }),
-    about && h('p', { class: 'muted' }, about),
-    draw({ ...context, change })));
-  open();
-}
-
 /** A button with only a drawing. What it does appears as a hint, and is read aloud. */
 export const iconButton = (icon, key, onclick, className = '') =>
   h('button', { type: 'button', class: `icon-button ${className}`.trim(), 'aria-label': t(key), 'data-tip': t(key), onclick }, actionIcon(icon, 20));
@@ -116,18 +115,21 @@ export const iconButton = (icon, key, onclick, className = '') =>
  * button that adds or, without "addLabel", empty. When the page is already a popup, the form opens inside it: where the
  * button is or, to edit, in the place of the target, such as a row of a list. "alwaysOpen" shows it there without a button,
  * and "addIcon" makes the button a drawing.
- * "about" says in the popup what the item is for, and nameOf(item) which one is edited. save(item, form) gives a promise
- * that is true when it was saved.
+ * "about" says in the popup what the item is for, "icon" is its drawing, and nameOf(item) says which one is edited. "leave"
+ * closes the popup of a form that is all there is in it. save(item, form) gives a promise that is true when it was saved.
  */
-export function itemForm({ id, build, save, remove, addLabel, addIcon, saveLabel = 'save', removeLabel = 'remove', editTitle = 'edit', nameOf = (item) => item.name, about, wide = false, alwaysOpen = false }) {
+export function itemForm({ id, build, save, remove, addLabel, addIcon, saveLabel = 'save', removeLabel = 'remove', editTitle = 'edit', nameOf = (item) => item.name, about, icon, wide = false, alwaysOpen = false, leave: leavePopup }) {
   const form = h('form', { class: 'entry-form', id: `${id}-form` });
   const place = h('div', { class: 'form-place' });
   let leave = null; // takes the form out of where it is open
+  let frame = null; // the popup it opened
   let saving = false;
+  watchForm(form);
 
   function rest() {
     const undo = leave;
     leave = null;
+    frame = null;
     undo?.();
     if (alwaysOpen) open(undefined);
     else if (addIcon && addLabel) {
@@ -152,17 +154,21 @@ export function itemForm({ id, build, save, remove, addLabel, addIcon, saveLabel
         saving = false;
       }
     };
-    form.classList.toggle('editing', Boolean(item) || !alwaysOpen);
-    // The note about the mark comes after the fields that have it.
-    form.replaceChildren(...build(item, form).flat().filter(Boolean));
-    form.append(...[h('div', { class: 'actions' },
-      h('button', { class: 'primary' }, t(item ? saveLabel : addLabel)),
-      (item || !alwaysOpen) && button('cancel', rest),
+    const isWhole = Boolean(leavePopup) || (!alwaysOpen && !place.closest('dialog')); // it is all there is in its popup
+    form.classList.toggle('editing', Boolean(item) || !alwaysOpen || isWhole);
+    form.classList.toggle('framed', isWhole);
+    const parts = build(item, form).flat().filter(Boolean);
+    form.replaceChildren(...(isWhole ? inCards(parts) : parts));
+    forgetChanges(form);
+    form.append(h('div', { class: 'actions' },
+      form.querySelector('.star') && requiredNote(),
       item && remove && button(removeLabel, async () => {
         const popup = leave;
+        if (!await askConfirm({ title: t('confirmRemove'), about: [nameOf(item), about].filter(Boolean).join(' · '), text: t('confirmRemoveHint'), action: t(removeLabel) })) return;
         if (await remove(item) && popup && popup === leave) rest();
-      }, 'danger')),
-    form.querySelector('.star') && requiredNote()].filter(Boolean));
+      }, 'danger'),
+      (item || !alwaysOpen || isWhole) && button('cancel', () => (leavePopup ?? frame?.leave ?? rest)()),
+      h('button', { class: 'primary' }, t(item ? saveLabel : addLabel))));
   }
 
   function open(item, target) {
@@ -171,8 +177,12 @@ export function itemForm({ id, build, save, remove, addLabel, addIcon, saveLabel
     if (inPopup && item && target) leave = putInPlace(form, target);
     else if (inPopup) place.replaceChildren(form);
     else {
-      const close = putInPopup(form, { title: item ? [t(editTitle), nameOf(item)].filter(Boolean).join(' · ') : t(addLabel), about, wide, onclose: () => { if (leave === close) rest(); } });
-      leave = close;
+      const opened = openFrame({
+        id: form.id, title: item ? [t(editTitle), nameOf(item)].filter(Boolean).join(' · ') : t(addLabel), about, icon: icon ?? actionIcon(item ? 'edit' : 'add', 22), size: wide && 'wide',
+      }, form);
+      opened.dialog.addEventListener('close', () => { if (leave === opened.close) rest(); });
+      frame = opened;
+      leave = opened.close;
     }
   }
 

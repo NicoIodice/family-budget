@@ -51,6 +51,8 @@ A bug fix starts with a test that fails. Layout and colours are not covered by t
 - Bills belong to a house and a kind of service, never to a company, so that years can be compared after a change of company.
 - Hints use `data-tip` instead of `title`, long lists use `comboInput()` and dates use `dateInput()` from `public/js/popups.js`, so that every popup has the style of the application.
 - Every page works on a phone, from 320 pixels wide. Lists of entries use `asList()` from `public/js/views/forms.js`.
+- Every popup is built with `openFrame()` from `public/js/views/popup.js`: a header, content that scrolls and buttons that stay at the bottom. The fields of a form go in cards, with `section()` and its drawing. What cannot be taken back at once is asked with `askConfirm()`.
+- A charge has the colour of the property or vehicle it is about, and `data-place` marks them together (`public/js/views/tiles.js`).
 - What is added or edited opens in a popup, with `itemForm()` from `public/js/views/forms.js`. The message after saving says what was created and what it was related to (`public/js/views/messages.js`).
 - A section that closes uses `fold()` from `public/js/views/forms.js`, with its drawing, title and what matters most at the end.
 - A notice about something that is missing goes at the top of its card or popup, below the title, never at the end.

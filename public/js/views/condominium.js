@@ -1,13 +1,14 @@
 // The condominium of a property: what is paid now, its history, and its part in the forms of a property and of a charge.
 import { parseAmount } from '../budget.js';
-import { chargePeriods } from '../charges.js';
+import { chargePeriods, missingCondominium } from '../charges.js';
 import { h } from '../dom.js';
 import { amountNow, amountPeriods, dayBefore, yearAfter } from '../household.js';
 import { formatMoney, formatNumber, formatShortDate, t } from '../i18n.js';
-import { billIcon } from '../icons.js';
+import { actionIcon, billIcon } from '../icons.js';
 import { amountForm, amountRows, dueDayField, isOn, periodFields } from './amounts.js';
 import { chosenShares, dateText, payerFields, payersOf, peopleOf, period } from './charges.js';
-import { factList, field, fold, iconButton, openPopup } from './forms.js';
+import { factList, field, fold, iconButton } from './forms.js';
+import { openPopup } from './popup.js';
 
 const KIND = 'condominium';
 
@@ -22,7 +23,7 @@ export function condominiumFields(house, { state, now }, { shares, required = !h
   const periods = house ? chargePeriods(state.household.charges, { kind: KIND, placeId: house.id }) : [];
   const newYear = `${now.getFullYear()}-01-01`;
   const [start, end] = periodFields(['condominiumFrom', 'condominiumTo'], item?.from ?? newYear, item ? item.to : yearAfter(newYear));
-  const payers = h('div', { class: 'fields full' }, payerFields(state, shares ?? (periods.findLast(({ from }) => from <= today) ?? periods.at(-1))?.shares, { required: false }).fields);
+  const payers = h('div', { class: 'fields full' }, payerFields(state, shares ?? (periods.findLast(({ from }) => from <= today) ?? periods.at(-1))?.shares, { required }).fields);
   const note = h('p', { class: 'muted form-hint', role: 'status' });
   const fields = h('fieldset', { class: 'condominium full', onchange: () => update() }, h('div', { class: 'fields' },
     field(t('monthlyAmount'), h('input', { name: 'condominiumAmount', required: required || Boolean(item), autocomplete: 'off', inputmode: 'decimal', value: item && formatNumber(item.amount) })),
@@ -49,6 +50,7 @@ export function condominiumFields(house, { state, now }, { shares, required = !h
     },
     read(form) {
       const { elements } = form;
+      if (required && !fields.disabled && !elements.payer.value) throw new Error('payerMissing');
       if (fields.disabled || ((item || !required) && typed() === saved)) return undefined;
       return {
         id: item?.id, amount: parseAmount(elements.condominiumAmount.value), dueDay: Number(elements.dueDay.value), from: elements.condominiumFrom.value || null, to: elements.condominiumTo.value || null,
@@ -63,6 +65,7 @@ export function openCondominium(house, context) {
   openPopup(context, {
     title: t('condominiumHistory'),
     about: house.name,
+    icon: actionIcon('history', 22),
     draw: (inside) => {
       const periods = amountPeriods(inside.state.household.amounts, house.id, KIND).reverse();
       const { show, place } = amountForm(house, KIND, inside, periods, { id: `${KIND}-history-${house.id}`, addIcon: 'add' });
@@ -98,4 +101,11 @@ export function condominiumOf(house, context) {
       ]),
       h('span', { class: 'actions' },
         shown && iconButton('edit', 'edit', () => show(shown.item)), place, iconButton('history', 'condominiumHistory', () => openCondominium(house, context)))));
+}
+
+/** Says at the top of a property what is missing in its condominium, with a way to complete it. */
+export function condominiumNotice(house, context) {
+  const missing = missingCondominium(house, context.state.household, dateText(context.now));
+  return missing.length > 0 && h('p', { class: 'needs condominium-missing' }, t('condominiumMissing', { what: missing.map((name) => t(`condominiumParts.${name}`)).join(', ') }), ' ',
+    h('button', { type: 'button', class: 'link', onclick: () => openCondominium(house, context) }, t('complete')));
 }

@@ -23,6 +23,16 @@ async function until(check) {
 
 /** Opens the popup of the form that adds something. */
 const openForm = (id) => $(`#${id}-add`).click();
+/** Closes the popup, without what was typed. */
+function leaveDialog() {
+  $('dialog .popup-close').click();
+  $('dialog.confirm button.danger')?.click();
+}
+/** Presses the button that removes, and says yes. */
+function pressRemove(form) {
+  $(`#${form}-form .danger`).click();
+  $('dialog.confirm button.danger').click();
+}
 const fire = (element, type) => element.dispatchEvent(new window.Event(type, { bubbles: true, cancelable: true }));
 
 function go(page) {
@@ -88,7 +98,7 @@ test('the interface works from the landing page to the settings', async (t) => {
     assert.equal($('#member-form'), null); // it is only in a popup, as the others
     openForm('member');
     assert.equal($('dialog h2').textContent, 'Adicionar membro');
-    assert.deepEqual(texts('dialog #member-form .actions button'), ['Adicionar membro', 'Cancelar']);
+    assert.deepEqual(texts('dialog #member-form .actions button'), ['Cancelar', 'Adicionar membro']);
     $('#member-form input').value = '<b>Eva</b>';
     fire($('#member-form'), 'submit');
     await until(() => texts('#members .member-name').includes('<b>Eva</b>') && !$('dialog'));
@@ -100,7 +110,7 @@ test('the interface works from the landing page to the settings', async (t) => {
     const row = () => [...document.querySelectorAll('#members .member')].at(-1);
     const press = (name) => row().querySelector(`[aria-label="${name}"]`).click();
     press('Editar');
-    assert.deepEqual(texts('#member-form .actions button'), ['Guardar', 'Cancelar']);
+    assert.deepEqual(texts('#member-form .actions button'), ['Cancelar', 'Guardar']);
     $('#member-form input').value = 'Eva';
     fire($('#member-form'), 'submit');
     await until(() => texts('#members .member-name').includes('Eva'));
@@ -125,7 +135,7 @@ test('the interface works from the landing page to the settings', async (t) => {
     fire($('#member-form'), 'submit');
     await until(() => !$('#member-history') && !$('dialog'));
     press('Remover membro');
-    $('#end-member-form .danger').click();
+    pressRemove('end-member');
     await until(() => document.querySelectorAll('#members .member').length === 2 && !$('dialog'));
     assert.equal((await store.getMembers()).length, 2);
   });
@@ -135,14 +145,14 @@ test('the interface works from the landing page to the settings', async (t) => {
     $('#member-form input').value = 'ana';
     fire($('#member-form'), 'submit');
     await until(() => /Já existe um membro/.test($('dialog .problem').textContent)); // in the popup, which stays open
-    [...document.querySelectorAll('#member-form button')].at(-1).click();
+    [...document.querySelectorAll('#member-form button')].find((button) => button.textContent === 'Cancelar').click();
     assert.equal($('dialog'), null);
     // It is the same when editing.
     $('#members [aria-label="Editar"]').click();
     $('#member-form input').value = 'rui';
     fire($('#member-form'), 'submit');
     await until(() => /Já existe um membro/.test($('dialog .problem').textContent));
-    $('dialog .page-head button').click();
+    leaveDialog();
   });
 
   await t.test('a mistake stays until it is closed', async () => {
@@ -291,7 +301,7 @@ test('the expenses page', async (t) => {
     assert.equal($('#food .status').className, 'status bad');
 
     $('#food button.cell').click();
-    $('#food-form .danger').click();
+    pressRemove('food');
     await until(() => foodTotal()[1] === '27,50');
     assert.equal((await food()).length, 11);
   });
@@ -376,7 +386,7 @@ test('tariffs and the estimated bills', async (t) => {
     fire($('#tariff-water-form'), 'submit');
     await until(() => texts('#tariffs-water .status')[0] === '+10%');
     $('#tariffs-water thead .link').click();
-    $('#tariff-water-form .danger').click();
+    pressRemove('tariff-water');
     await until(() => document.querySelectorAll('#tariffs-water thead .link').length === 1);
   });
 
@@ -515,19 +525,19 @@ test('full receipts and the search for an ingredient', async (t) => {
     fire($('#receipt-item-form'), 'submit');
     await until(() => $('dialog .status'));
     [...document.querySelectorAll('dialog tbody .link')].at(-1).click();
-    $('#receipt-item-form .danger').click();
+    pressRemove('receipt-item');
     await until(() => document.querySelectorAll('dialog tbody tr').length === 2);
   });
 
   await t.test('a value with a receipt opens it, and the purchase can be edited from there', async () => {
-    $('dialog .page-head button:last-child').click();
+    leaveDialog();
     assert.equal($('dialog'), null);
     $('#food .has-receipt').click();
     assert.match($('dialog').textContent, /Maçã/);
-    $('dialog .page-head button').click();
+    $('dialog .popup-head button').click();
     assert.ok($('dialog #food-form').classList.contains('editing'));
     assert.equal($('dialog h2').textContent, 'Editar compra');
-    $('dialog .page-head button').click();
+    leaveDialog();
   });
 
   await t.test('an ingredient is found in every year, or only in the chosen one', async () => {
@@ -545,7 +555,7 @@ test('full receipts and the search for an ingredient', async (t) => {
     await until(() => $('#search-results .link'));
     $('#search-results .link').click();
     assert.match($('dialog').textContent, /Mercearia/);
-    $('dialog .page-head button').click();
+    $('dialog .popup-head button').click(); // the first one edits the purchase
     await until(() => $('#year').value === String(YEAR - 1) && $('dialog #food-form'));
     assert.equal($('#food-form [name="description"]').value, 'Mercearia');
     await until(() => $('#search-results .link'));
@@ -639,7 +649,7 @@ test('the end of a year', async (t) => {
     assert.equal($('#year').value, String(YEAR));
     openForm('food');
     assert.equal($('#food-form [name="month"]').value, '11');
-    $('dialog .page-head button').click();
+    leaveDialog();
     assert.ok($('.notice #close-year'));
   });
 
@@ -669,7 +679,7 @@ test('the end of a year', async (t) => {
     assert.equal($(`#${water}-11`).value, '');
     openForm('food');
     assert.equal($('#food-form [name="month"]').value, '0');
-    $('dialog .page-head button').click();
+    leaveDialog();
     assert.ok([...$('#year').options].some((option) => option.value === String(YEAR)));
     await go('overview');
     assert.equal($('#year').value, String(YEAR + 1));
@@ -817,7 +827,7 @@ test('the car page', async (t) => {
   await t.test('refuels: one car, next month from day 25, and distance per fuel from last year', async () => {
     openForm('refuel');
     assert.equal(input('refuel', 'carId').disabled, true);
-    $('dialog .page-head button').click();
+    leaveDialog();
     add('refuel', { date: `${YEAR - 1}-12-20`, fuel: 'lpg', km: '1000', price: '0,9', amount: '36' });
     await until(() => /1\s?000/.test($('#car strong').textContent));
     add('refuel', { date: `${YEAR}-01-10`, fuel: 'lpg', km: '1420', price: '0,9', amount: '36' });
@@ -829,7 +839,7 @@ test('the car page', async (t) => {
     assert.deepEqual([lpg[1], lpg[4], lpg[5], lpg[8]], ['jan', '420', '40', 'Marca A']);
     openForm('refuel');
     assert.equal(input('refuel', 'fuel').value, 'petrol'); // the same as the last time
-    $('dialog .page-head button').click();
+    leaveDialog();
     // On a phone each value has the name of its column.
     assert.deepEqual([...document.querySelectorAll('#refuels tbody tr:first-child td')].slice(0, 3).map((cell) => cell.dataset.label), ['Mês', 'Combustível', 'KM']);
   });
@@ -865,7 +875,7 @@ test('the car page', async (t) => {
   await t.test('parts changed need the km', async () => {
     add('maintenance', { type: 'repair', date: `${YEAR}-04-05`, amount: '10' }, ['brakes']);
     await until(() => /KM/.test($('dialog .problem').textContent));
-    $('dialog .page-head button').click();
+    leaveDialog();
   });
 
   await t.test('the expenses show the sums, without a form, and highlight the month being managed', async () => {
@@ -877,7 +887,7 @@ test('the car page', async (t) => {
     assert.equal($('#summary thead .now').textContent, 'set');
     openForm('food');
     assert.equal($('#food-form [name="month"]').value, '8');
-    $('dialog .page-head button').click();
+    leaveDialog();
   });
 
   await t.test('with a second car there is a choice, and each car has its own entries', async () => {
@@ -894,7 +904,7 @@ test('the car page', async (t) => {
     assert.match($('#refuel-form').textContent, /Custo\/L \/ kWh/);
     assert.equal(input('refuel', 'carId').disabled, false);
     assert.equal(input('refuel', 'carId').value, second.id);
-    $('dialog .page-head button').click();
+    leaveDialog();
     $('#car-select').value = first.id;
     fire($('#car-select'), 'change');
     await until(() => rows('refuels').length === 2);
@@ -930,7 +940,7 @@ test('the car page', async (t) => {
     assert.equal($('#car h2').textContent, first.name);
     openForm('refuel');
     assert.deepEqual([...input('refuel', 'carId').options].map((option) => option.value), [first.id]);
-    $('dialog .page-head button').click();
+    leaveDialog();
 
     // In the year before it is there, with what it cost and no alerts.
     fire(Object.assign($('#year'), { value: String(YEAR - 1) }), 'change');
@@ -1002,7 +1012,10 @@ test('the profile: members, houses, contracts and cars', async (t) => {
     fire(box, 'change');
   };
   const open = openForm;
-  const cancel = (form) => [...document.querySelectorAll(`#${form}-form .actions button`)].find((button) => button.textContent === 'Cancelar').click();
+  const cancel = (form) => {
+    [...document.querySelectorAll(`#${form}-form .actions button`)].find((button) => button.textContent === 'Cancelar').click();
+    $('dialog.confirm button.danger')?.click();
+  };
   const submit = (form) => fire($(`#${form}-form`), 'submit');
   let house;
 
@@ -1389,7 +1402,7 @@ test('the profile: members, houses, contracts and cars', async (t) => {
   await t.test('only what has to be filled in has a mark', () => {
     open('house');
     const marked = [...document.querySelectorAll('#house-form .star')].map((mark) => mark.parentElement.textContent);
-    assert.deepEqual(marked, ['Nome do imóvel *', 'Quem vive nele *', 'Valor por mês *', 'Pagar até ao dia *', 'Desde *']);
+    assert.deepEqual(marked, ['Nome do imóvel *', 'Quem vive nele *', 'Valor por mês *', 'Pagar até ao dia *', 'Desde *', 'Quem paga *']);
     assert.match($('#house-form .required-note').textContent, /Obrigatório/);
     cancel('house');
   });
@@ -1422,7 +1435,7 @@ test('the profile: members, houses, contracts and cars', async (t) => {
     assert.deepEqual([input('end-vehicle', 'reason').required, input('end-vehicle', 'date').required], [true, true]);
     submit('end-vehicle');
     await until(() => /motivo e a data/.test($('dialog .problem').textContent));
-    $('#end-vehicle-form .danger').click(); // it has costs, so it is not a mistake
+    pressRemove('end-vehicle'); // it has costs, so it is not a mistake
     await until(() => /Passe-o ao histórico/.test($('dialog .problem').textContent));
     type('end-vehicle', { reason: 'sold', date: `${YEAR}-03-04` });
     submit('end-vehicle');
@@ -1591,7 +1604,7 @@ test('the profile: members, houses, contracts and cars', async (t) => {
     const [ana] = await store.getMembers();
     const { id: carId } = (await store.getHousehold()).cars[0];
     $(`[data-member="${ana.id}"] [aria-label="Remover membro"]`).click();
-    $('#end-member-form .danger').click();
+    pressRemove('end-member');
     await until(() => /usa ou possui um imóvel, ou tem um veículo.*histórico/.test($('dialog .problem').textContent));
     // What is still theirs is listed, and leads to where it is given to someone else.
     const list = () => [...document.querySelectorAll('#end-member-form .billsToPay .link')]; // it changes with the date
@@ -1602,7 +1615,7 @@ test('the profile: members, houses, contracts and cars', async (t) => {
     await until(() => /ainda paga/.test($('dialog .problem').textContent));
     list().find((link) => link.textContent === 'Abastecimentos · Renault Clio').click();
     assert.equal($('dialog .payers').dataset.payers, `refuels-${carId}`);
-    $('dialog .page-head button').click();
+    leaveDialog();
   });
 
   await t.test('with two houses, the expenses show one of them or all together', async () => {
@@ -1631,7 +1644,7 @@ test('the profile: members, houses, contracts and cars', async (t) => {
     assert.equal($('#car'), null);
     open('food');
     assert.equal(input('food', 'houseId').value, flat.id);
-    $('dialog .page-head button').click();
+    leaveDialog();
     await choose(house.id);
     assert.match($('.people').textContent, /Ana.*Renault Clio/);
     assert.deepEqual([january('Água'), january('Comida')], ['10,00', '7,00']);
@@ -1750,19 +1763,51 @@ test('the profile: members, houses, contracts and cars', async (t) => {
     assert.match(note(), /histórico do condomínio/);
     cancel('house');
 
-    // A property that did not pay it starts to.
-    const flat = await store.addHouseholdItem('houses', { name: 'Loja Y', type: 'shop', ownership: 'owned', paysCondominium: false });
+    // A property that pays it without an amount says so, and only those that pay it are offered.
+    const flat = await store.addHouseholdItem('houses', { name: 'Loja Y', type: 'shop', ownership: 'owned', paysCondominium: true });
+    const free = await store.addHouseholdItem('houses', { name: 'Loja W', type: 'shop', ownership: 'owned', paysCondominium: false });
     await main.start();
     await go('profile');
+    const missing = () => $(`[data-house="${flat.id}"] .condominium-missing`)?.textContent;
+    assert.match(missing(), /Falta no condomínio: o valor atual, quem paga/);
+    assert.equal($(`[data-house="${free.id}"] .condominium-missing`), null);
     addCharge(rui);
+    assert.ok(![...input('charge', 'houseId').options].some(({ value }) => value === free.id));
     type('charge', { houseId: flat.id });
     type('charge', { condominiumAmount: '9', dueDay: '3' });
     submit('charge');
     await until(() => !$('dialog') && /Rui.*9,00/.test($(`[data-house="${flat.id}"] [data-amounts="condominium"] summary`)?.textContent));
-    assert.equal((await store.getHousehold()).houses.find(({ id }) => id === flat.id).paysCondominium, true);
+    assert.equal(missing(), undefined);
+
+    // The property and its condominium are marked together, with the same colour.
+    const cards = () => [...document.querySelectorAll(`.mini[data-place="${flat.id}"]`)];
+    await store.updateHouseholdItem('houses', flat.id, { ...flat, owners: [rui.id] });
+    await main.start();
+    await go('profile');
+    assert.equal(cards().length, 2);
+    assert.ok(cards().every(({ classList }) => classList.contains('house-owned')));
+    fire(cards()[0], 'pointerover');
+    assert.deepEqual([...document.querySelectorAll('.mini.related')], cards());
+    fire($('#members'), 'pointerleave');
+    assert.equal($('.mini.related'), null);
+
+    // A new property that pays it needs to know who does.
+    open('house');
+    for (const { value } of document.querySelectorAll('#house-form [name="residents"]')) tick('house', 'residents', value);
+    type('house', { name: 'Loja K', condominiumAmount: '5', dueDay: '1' });
+    submit('house');
+    await until(() => /quem paga o condomínio/.test($('dialog .problem').textContent));
+    // What was typed is not lost by accident.
+    $('dialog .popup-close').click();
+    assert.match($('dialog.confirm').textContent, /Descartar as alterações/);
+    [...document.querySelectorAll('dialog.confirm button')].find((button) => button.textContent === 'Continuar a editar').click();
+    await until(() => true);
+    assert.equal(input('house', 'name').value, 'Loja K');
+    cancel('house');
+    await until(() => !$('dialog'));
     $(`[data-member="${rui.id}"] [aria-label="Condomínio · Loja Y"]`).click();
     assert.match($('dialog h2').textContent, /Histórico do condomínio/);
-    $('dialog .page-head button').click();
+    leaveDialog();
   });
 
   await t.test('the gas of the company of the electricity goes to the same contract, which is said before saving', async () => {

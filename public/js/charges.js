@@ -23,6 +23,13 @@ export function chargePeriods(charges, target) {
 /** The charge valid on a day, or null. */
 export const chargeOn = (charges, target, date) => chargePeriods(charges, target).findLast(({ from }) => from <= date) ?? null;
 
+/** What is missing in the condominium that a property pays today: its "amount", or its "payer". */
+export function missingCondominium({ id, paysCondominium, from, to }, { amounts, charges }, today) {
+  if (!paysCondominium || (from && from > today) || (to && to < today)) return [];
+  const isPaid = amountPeriods(amounts, id, 'condominium').some((period) => period.from <= today && (!period.to || period.to >= today));
+  return [!isPaid && 'amount', !chargeOn(charges, { kind: 'condominium', placeId: id }, today) && 'payer'].filter(Boolean);
+}
+
 /** Whether two divisions are the same, whatever the order of the members. */
 export const sameShares = (a, b) => a.length === b.length && a.every(({ memberId, percent }) => b.some((other) => other.memberId === memberId && other.percent === percent));
 

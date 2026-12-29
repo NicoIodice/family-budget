@@ -6,10 +6,11 @@ import {
 import { chargeOfCost, periodsOf } from '../charges.js';
 import { h } from '../dom.js';
 import { formatCount, formatMoney, formatMonth, formatNumber, formatPrice, formatShortDate, monthName, t } from '../i18n.js';
+import { billIcon, vehicleIcon } from '../icons.js';
 import { currentMembers } from '../members.js';
 import { dateInput } from '../popups.js';
 import { dateText, sharesText } from './charges.js';
-import { asList, button, field, itemForm, markSent, options } from './forms.js';
+import { asList, button, field, itemForm, markSent, options, section } from './forms.js';
 import { related, removedMessage, savedMessage } from './messages.js';
 
 const fuelName = (fuel) => t(`fuels.${fuel}`);
@@ -163,16 +164,17 @@ function refuelsCard(car, cars, data, year, context) {
   const quantity = (entry) => (entry.litres !== null && units.length > 1 ? `${formatCount(entry.litres)} ${FUEL_UNITS[entry.fuel]}` : formatCount(entry.litres));
   const { form, show, place } = itemForm({
     id: 'refuel',
+    icon: billIcon('refuels', 22),
+    about: car.name,
     addLabel: 'addRefuel',
     nameOf: (entry) => [fuelName(entry.fuel), formatShortDate(entry.date)].join(' · '),
     build: (entry, target) => [
-      ...dateFields(entry, budgetMonth),
+      section(t('formSections.refuel'), [...dateFields(entry, budgetMonth),
       field(t('fuel'), h('select', { name: 'fuel' }, options(fuels, entry?.fuel ?? refuels.at(-1)?.fuel, fuelName))),
       field('KM', h('input', { type: 'number', name: 'km', required: true, min: 0, step: 1, value: entry?.km })),
       field(perUnit, h('input', { name: 'price', autocomplete: 'off', value: entry?.price ? formatPrice(entry.price) : null })),
-      field(t('cost'), h('input', { name: 'amount', required: true, autocomplete: 'off', value: entry ? formatNumber(entry.amount) : null })),
-      carField(cars, entry?.carId ?? car.id),
-      payerField('refuels', entry, car, cars, target, context),
+      field(t('cost'), h('input', { name: 'amount', required: true, autocomplete: 'off', value: entry ? formatNumber(entry.amount) : null }))], { icon: billIcon('refuels', 20) }),
+      section(t('car'), [carField(cars, entry?.carId ?? car.id), payerField('refuels', entry, car, cars, target, context)], { icon: vehicleIcon(car.kind, 20) }),
     ],
     save: (entry, { elements }) => change(() => {
       const input = {
@@ -250,20 +252,21 @@ function maintenanceCard(car, cars, data, year, context) {
   const shown = inYear(data.maintenance, year).toSorted((a, b) => b.date.localeCompare(a.date));
   const { form, show, place } = itemForm({
     id: 'maintenance',
+    icon: billIcon('maintenance', 22),
+    about: car.name,
     addLabel: 'addMaintenance',
     nameOf: (entry) => [typeName(entry.type), formatShortDate(entry.date)].join(' · '),
     build: (entry, target) => [
-      field(t('costType'), h('select', { name: 'type' }, ['yearly', 'upkeep'].map((group) => h('optgroup', { label: t(`costGroups.${group}`) },
+      section(t('formSections.cost'), [field(t('costType'), h('select', { name: 'type' }, ['yearly', 'upkeep'].map((group) => h('optgroup', { label: t(`costGroups.${group}`) },
         options(Object.keys(COST_TYPES).filter((type) => COST_TYPES[type] === group), entry?.type, typeName))))),
       ...dateFields(entry, (date) => date.slice(0, 7)),
       field(t('odometer'), h('input', { type: 'number', name: 'km', min: 0, step: 1, value: entry?.km })),
-      field(t('cost'), h('input', { name: 'amount', required: true, autocomplete: 'off', value: entry ? formatNumber(entry.amount) : null })),
-      field(t('title'), h('input', { name: 'title', maxlength: 120, value: entry?.title }), 'wide'),
+      field(t('cost'), h('input', { name: 'amount', required: true, autocomplete: 'off', value: entry ? formatNumber(entry.amount) : null }))], { icon: billIcon('maintenance', 20) }),
+      section(t('formSections.details'), [field(t('title'), h('input', { name: 'title', maxlength: 120, value: entry?.title }), 'wide'),
       field(t('notes'), h('input', { name: 'notes', maxlength: 500, value: entry?.notes }), 'wide'),
-      carField(cars, entry?.carId ?? car.id),
-      payerField('maintenance', entry, car, cars, target, context),
       partsOf(car).length > 0 && h('fieldset', { class: 'checks' }, h('legend', {}, t('partsChanged')), partsOf(car).map((part) => h('label', {},
-        h('input', { type: 'checkbox', name: 'parts', value: part, checked: entry?.parts.includes(part) }), t(`parts.${part}`)))),
+        h('input', { type: 'checkbox', name: 'parts', value: part, checked: entry?.parts.includes(part) }), t(`parts.${part}`))))]),
+      section(t('car'), [carField(cars, entry?.carId ?? car.id), payerField('maintenance', entry, car, cars, target, context)], { icon: vehicleIcon(car.kind, 20) }),
     ],
     save: (entry, { elements }) => change(() => {
       const input = {

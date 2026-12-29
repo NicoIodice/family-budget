@@ -3,26 +3,25 @@ import { api } from '../api.js';
 import { parseAmount, sum } from '../budget.js';
 import { chargeOn, chargePeriods, vehiclePeriods } from '../charges.js';
 import { h } from '../dom.js';
-import { phoneIcon } from '../icons.js';
-import { BILL_KINDS, CONTRACT_KINDS, HOUSE_CONTRACTS, MEMBER_CONTRACTS, phonesOf, placeOf, servicesWithout, slotKey } from '../household.js';
-import { formatCount, formatMoney, formatMonth, formatPlain, formatShortDate, t } from '../i18n.js';
+import { CONTRACT_KINDS, HOUSE_CONTRACTS, placeOf, servicesWithout, slotKey } from '../household.js';
+import { formatCount, formatMoney, formatMonth, formatNumber, formatPlain, formatShortDate, t } from '../i18n.js';
 import { comboInput, dateInput } from '../popups.js';
 import { field, itemForm, markSent, options } from './forms.js';
 
 /** "since 01/01/2030", "until ...", or both. */
 export const period = ({ from, to }) => [from && t('since', { date: formatShortDate(from) }), to && t('until', { date: formatShortDate(to) })].filter(Boolean).join(' ');
 
-const dateText = (date) => [date.getFullYear(), date.getMonth() + 1, date.getDate()].map((part) => String(part).padStart(2, '0')).join('-');
+export const dateText = (date) => [date.getFullYear(), date.getMonth() + 1, date.getDate()].map((part) => String(part).padStart(2, '0')).join('-');
 const dayAfter = (date) => new Date(Date.parse(`${date}T00:00:00Z`) + 86_400_000).toISOString().slice(0, 10);
-const nameOf = (members, id) => members.find((member) => member.id === id)?.name ?? '?';
-const percentText = (percent) => `${formatCount(percent)}%`;
-const sharesText = (shares, members) => shares.map(({ memberId, percent }) => (percent === 100 ? nameOf(members, memberId) : `${nameOf(members, memberId)} ${percentText(percent)}`)).join(' · ');
+export const nameOf = (members, id) => members.find((member) => member.id === id)?.name ?? '?';
+export const percentText = (percent) => `${formatCount(percent)}%`;
+export const sharesText = (shares, members) => shares.map(({ memberId, percent }) => (percent === 100 ? nameOf(members, memberId) : `${nameOf(members, memberId)} ${percentText(percent)}`)).join(' · ');
 
-/** Shows a part of the page, opening what it is in, and marks it for a moment. */
+/** Shows a part of the page and marks it for a moment. */
 export function goTo(element) {
-  for (let parent = element.closest('details'); parent; parent = parent.parentElement.closest('details')) parent.open = true;
   if (!element.hasAttribute('tabindex')) element.tabIndex = -1;
-  element.scrollIntoView?.({ block: 'center' });
+  // What is taller than the window starts at its title.
+  element.scrollIntoView?.({ block: element.getBoundingClientRect().height > window.innerHeight * 0.7 ? 'start' : 'center' });
   element.focus({ preventScroll: true });
   element.classList.remove('found-here');
   element.getBoundingClientRect(); // so that the mark starts again when the same one is chosen twice
@@ -31,7 +30,7 @@ export function goTo(element) {
 
 const SEVERAL = 'several';
 /** One member who pays everything, or several with a percentage each. */
-function payerFields(members, shares) {
+export function payerFields(members, shares) {
   const percents = h('fieldset', { class: 'shares' }, h('legend', {}, t('percentOfEach')), h('div', { class: 'fields' },
     members.map((member) => field(member.name, h('input', {
       name: `share-${member.id}`, inputmode: 'decimal', autocomplete: 'off', placeholder: '0', value: formatPlain(shares?.find(({ memberId }) => memberId === member.id)?.percent ?? null),
@@ -53,16 +52,31 @@ function payerFields(members, shares) {
   };
 }
 
-function readShares({ elements }, members) {
+export function readShares({ elements }, members) {
   if (elements.payer.value !== SEVERAL) return [{ memberId: elements.payer.value, percent: 100 }];
   return members.map(({ id }) => ({ memberId: id, percent: parseAmount(elements[`share-${id}`].value) })).filter(({ percent }) => percent);
 }
 
-const holderSelect = (members, holderId, onchange) => h('select', { name: 'holderId', required: true, onchange },
+export const holderSelect = (members, holderId, onchange) => h('select', { name: 'holderId', required: true, onchange },
   !holderId && h('option', { value: '' }, t('choose')), options(members.map(({ id }) => id), holderId, (id) => nameOf(members, id)));
 
-const providerInput = (catalog, kindOf, value) => comboInput({ name: 'provider', required: true, maxlength: 100, value, placeholder: t('typeToSearch') },
+export const providerInput = (catalog, kindOf, value, name = 'provider') => comboInput({ name, required: true, maxlength: 100, value, placeholder: t('typeToSearch') },
   () => catalog.providers.filter((item) => item.kinds.includes(kindOf())).map(({ name, place }) => ({ value: name, detail: place })));
+
+/** What is paid every month, when it is always the same. */
+export const amountField = (amount, name = 'amount') =>
+  field(t('monthlyAmount'), h('input', { name, autocomplete: 'off', inputmode: 'decimal', placeholder: t('optional'), value: amount ? formatNumber(amount) : null }));
+
+/** The contracts of a house that the contract of a member can be related to: one of the same company, or none. */
+export function relatedField({ state, now }, linkedTo, onchoose) {
+  const { contracts, houses } = state.household;
+  const lines = contracts.filter(({ kind, to }) => kind === 'telecom' && (!to || to >= dateText(now)));
+  return lines.length > 0 && field(t('relatedTo'), h('select', { name: 'linkedTo', onchange: ({ target }) => {
+    const line = lines.find(({ id }) => id === target.value);
+    if (line) onchoose(line.provider);
+  } }, h('option', { value: '' }, t('notRelated')), options(lines.map(({ id }) => id), linkedTo, (id) => lineName(lines.find((line) => line.id === id), houses))), 'wide');
+}
+const lineName = (contract, houses) => `${contract.provider} · ${houses.find(({ id }) => id === contract.houseId)?.name ?? ''}`;
 
 /** What each member paid in one charge, in every year. */
 function paidIn(charge, years) {
@@ -124,9 +138,10 @@ function endForm(place, context, catalog) {
     const payers = payerFields(members, chargeOn(state.household.charges, target, dateText(now))?.shares);
     const next = h('fieldset', { class: 'next-contract' }, h('div', { class: 'fields' },
       field(t('newProvider'), providerInput(catalog, () => contract.kind), 'wide'),
+      contract.memberId && amountField(null),
       field(t('holder'), holderSelect(members, contract.holderId), 'wide'),
       field(t('startDate'), nextFrom), payers.fields));
-    const startsNext = h('input', { type: 'checkbox', name: 'startsNext', onchange: () => update() });
+    const startsNext = h('input', { type: 'checkbox', name: 'startsNext', checked: Boolean(contract.memberId), onchange: () => update() });
     const monthsOf = (list) => list.map(({ year, month }) => ({ year, text: `${year}-${String(month + 1).padStart(2, '0')}` }))
       .filter(({ text }) => text <= (to.querySelector('input').value || dateText(now)).slice(0, 7) && text <= dateText(now).slice(0, 7));
     const listOf = (key, rows) => rows.length > 0 && h('div', { class: key },
@@ -156,7 +171,7 @@ function endForm(place, context, catalog) {
     collapsed: true,
     save: (contract, { elements }) => change(() => {
       const next = elements.startsNext.checked
-        ? { provider: elements.provider.value, holderId: elements.holderId.value, from: elements.nextFrom.value || null, to: null, shares: readShares(form, members) } : null;
+        ? { provider: elements.provider.value, amount: parseAmount(elements.amount?.value ?? ''), holderId: elements.holderId.value, from: elements.nextFrom.value || null, to: null, shares: readShares(form, members) } : null;
       const input = { to: elements.to.value || null, next };
       markSent(form);
       return api.endContract(contract.id, input);
@@ -166,52 +181,50 @@ function endForm(place, context, catalog) {
   return made;
 }
 
-/** The contracts of a property ({ houseId }) or of a member ({ memberId }), by service, with who pays each one. */
+/**
+ * The contracts of a property ({ houseId }), by service, or one line of a member, such as a phone or its insurance:
+ * { memberId, kind, id, phone }, without an id when it has no contract yet. Each one says who pays it.
+ */
 export function contractsOf(place, context, catalog) {
   const { state, change, now } = context;
   const { members } = state.config;
   const { contracts, charges, houses } = state.household;
-  const placeId = placeOf(place);
-  const kinds = place.houseId ? HOUSE_CONTRACTS : MEMBER_CONTRACTS;
-  const own = contracts.filter((contract) => (place.houseId ? contract.houseId === place.houseId : contract.memberId === place.memberId));
-  const lines = contracts.filter(({ kind, to }) => kind === 'telecom' && (!to || to >= dateText(now)));
-  const lineName = (contract) => `${contract.provider} · ${houses.find(({ id }) => id === contract.houseId)?.name ?? ''}`;
+  const placeId = place.houseId ?? place.id;
+  const formId = place.houseId ?? `${place.kind}-${place.id ?? place.memberId}`;
+  const own = contracts.filter((contract) => (place.houseId ? contract.houseId === place.houseId : contract.kind === place.kind && contract.memberId && placeOf(contract) === place.id));
 
   const { form, show } = itemForm({
-    id: `contract-${placeId}`,
-    addLabel: place.houseId ? 'addContract' : 'addMemberContract',
+    id: `contract-${formId}`,
+    addLabel: place.houseId ? 'addContract' : !place.id && 'addInsurance',
     collapsed: true,
     build: (contract) => {
       const payers = contract ? null : payerFields(members, null);
       const sharesNow = () => chargeOn(charges, { kind: kind.value, placeId }, dateText(now))?.shares;
-      const kind = h('select', { name: 'kind', onchange: () => {
+      const kind = place.memberId ? { value: place.kind } : h('select', { name: 'kind', onchange: () => {
         provider.querySelector('input').value = '';
         payers?.set(sharesNow());
-      } }, options([...new Set([...kinds, contract?.kind].filter(Boolean))], contract?.kind, (item) => t(`billKinds.${item}`)));
+      } }, options([...new Set([...HOUSE_CONTRACTS, contract?.kind].filter(Boolean))], contract?.kind, (item) => t(`billKinds.${item}`)));
       payers?.set(sharesNow());
       const provider = providerInput(catalog, () => kind.value, contract?.provider);
       const holder = holderSelect(members, contract?.holderId, ({ target }) => {
         if (payers?.isEmpty()) payers.set([{ memberId: target.value, percent: 100 }]);
       });
-      // A related contract is always of the same company.
-      const related = place.memberId && lines.length > 0 && h('select', { name: 'linkedTo', onchange: ({ target }) => {
-        const line = lines.find(({ id }) => id === target.value);
-        if (line) provider.querySelector('input').value = line.provider;
-      } }, h('option', { value: '' }, t('notRelated')), options(lines.map(({ id }) => id), contract?.linkedTo, (id) => lineName(lines.find((line) => line.id === id))));
       return [
-        field(t('service'), kind, 'wide'),
-        place.memberId && field(t('phoneName'), h('input', { name: 'phone', maxlength: 40, autocomplete: 'off', value: contract?.phone, placeholder: t('phoneExample') }), 'wide'),
+        place.houseId && field(t('service'), kind, 'wide'),
+        place.kind === 'mobile' && field(t('phoneName'), h('input', { name: 'phone', maxlength: 40, autocomplete: 'off', value: contract?.phone, placeholder: t('phoneExample') }), 'wide'),
         field(t('provider'), provider, 'wide'),
-        related && field(t('relatedTo'), related, 'wide'),
+        place.memberId && amountField(contract?.amount),
+        place.memberId && relatedField(context, contract?.linkedTo, (name) => { provider.querySelector('input').value = name; }),
         field(t('holder'), holder, 'wide'), payers?.fields,
         field(t('startDate'), dateInput({ type: 'date', name: 'from', required: true, value: contract?.from })),
         (!contract || contract.to) && field(t('endDate'), dateInput({ type: 'date', name: 'to', value: contract?.to })),
-        h('p', { class: 'muted form-hint' }, place.memberId ? `${t('phoneHint')} ${t('contractHint')}` : t('contractHint')),
+        h('p', { class: 'muted form-hint' }, t('contractHint')),
       ].flat();
     },
     save: (contract, { elements }) => change(() => {
       const input = {
-        ...place, kind: elements.kind.value, provider: elements.provider.value, holderId: elements.holderId.value, phone: elements.phone?.value,
+        houseId: place.houseId, memberId: place.memberId, kind: elements.kind?.value ?? place.kind, provider: elements.provider.value, holderId: elements.holderId.value,
+        phone: elements.phone?.value ?? place.phone, amount: parseAmount(elements.amount?.value ?? ''),
         // A related contract that has ended is not in the list, and stays.
         linkedTo: elements.linkedTo ? elements.linkedTo.value || null : contract?.linkedTo ?? null,
         from: elements.from.value || null, to: elements.to?.value || null, ...(!contract && { shares: readShares(form, members) }),
@@ -221,19 +234,19 @@ export function contractsOf(place, context, catalog) {
     }),
     remove: (contract) => change(() => api.removeFromHousehold('contracts', contract.id)),
   });
-  const end = endForm(placeId, context, catalog);
+  const end = endForm(formId, context, catalog);
 
   const row = (contract) => {
     const line = contracts.find(({ id }) => id === contract.linkedTo);
     return h('li', { 'data-contract': contract.id },
       h('span', { class: 'grow' }, contract.provider, h('span', { class: 'muted' }, ` ${period(contract)}`),
+        contract.amount && h('div', {}, t('amountEachMonth', { amount: formatMoney(contract.amount) })),
         h('div', { class: contract.holderId ? 'muted' : 'holder-missing' }, contract.holderId ? t('inNameOf', { name: nameOf(members, contract.holderId) }) : t('noHolder')),
-        line && h('div', { class: 'muted' }, t('relatedWith', { name: lineName(line) }))),
+        line && h('div', { class: 'muted' }, t('relatedWith', { name: lineName(line, houses) }))),
       h('span', { class: 'actions' },
         h('button', { type: 'button', onclick: ({ target }) => show(contract, target.closest('li')) }, t('edit')),
         (!contract.to || contract.to >= dateText(now)) && h('button', { type: 'button', onclick: ({ target }) => end.show(contract, target.closest('li')) }, t('endContract'))));
   };
-  // A member can have several phones, each with its own bills.
   const services = CONTRACT_KINDS.flatMap((kind) => Object.entries(Object.groupBy(own.filter((contract) => contract.kind === kind), placeOf)).map(([id, list]) => ({ kind, id, list })));
   const without = place.houseId ? servicesWithout(now.getFullYear(), { houses: houses.filter(({ id }) => id === placeId), contracts }).filter(({ months }) => months.includes(now.getMonth())) : [];
   return [
@@ -249,7 +262,7 @@ export function contractsOf(place, context, catalog) {
 }
 
 /** The name of what is paid: "Water · House". */
-function targetName({ kind, placeId }, { state }) {
+export function targetName({ kind, placeId }, { state }) {
   const { contracts, houses, cars } = state.household;
   if (kind === 'vehicle') return cars.find(({ id }) => id === placeId)?.name ?? '?';
   const contract = contracts.findLast((item) => item.kind === kind && item.memberId && placeOf(item) === placeId);
@@ -258,7 +271,7 @@ function targetName({ kind, placeId }, { state }) {
 }
 
 /** What has to be paid today, and by whom: [{ kind, placeId, name, shares }]. */
-function currentCharges(context) {
+export function currentCharges(context) {
   const { state, now } = context;
   const { contracts, charges, houses, cars } = state.household;
   const today = dateText(now);
@@ -271,63 +284,4 @@ function currentCharges(context) {
     ...targets.map((target) => ({ ...target, name: targetName(target, context), shares: chargeOn(charges, target, today)?.shares ?? [] })),
     ...cars.filter(({ endedOn }) => !endedOn || endedOn >= today).map((car) => ({ kind: 'vehicle', placeId: car.id, name: car.name, shares: vehiclePeriods(charges, car).findLast(({ from }) => !from || from <= today)?.shares ?? [] })),
   ];
-}
-
-/** Under the members: what nobody was chosen to pay, with what it cost this year. Each one opens where it is chosen. */
-export function unassignedNote(context) {
-  const { now, contributions, openExpenses } = context;
-  const year = now.getFullYear();
-  const { missing, unassigned } = contributions.find((item) => item.year === year) ?? { missing: {}, unassigned: 0 };
-  const targets = new Map(currentCharges(context).filter(({ shares }) => !shares.length).map(({ kind, placeId }) => [slotKey(kind, placeId), { kind, placeId }]));
-  for (const key of Object.keys(missing)) {
-    const kind = [...BILL_KINDS, 'vehicle'].find((name) => key.startsWith(`${name}-`));
-    targets.set(key, kind ? { kind, placeId: key.slice(kind.length + 1) } : null); // food has no place
-  }
-  if (!targets.size) return null;
-  const show = (key) => {
-    const payers = [...document.querySelectorAll('[data-payers]')].find((element) => element.dataset.payers === key);
-    if (payers) goTo(payers);
-    else openExpenses(year, key);
-  };
-  return h('div', { class: 'unassigned' },
-    h('p', {}, unassigned ? t('unassignedAmount', { amount: formatMoney(unassigned), year }) : t('unassignedNow')),
-    h('ul', {}, [...targets].map(([key, target]) => h('li', {},
-      h('button', { type: 'button', class: 'link', onclick: () => show(key) }, target ? targetName(target, context) : t('expenseTables.food')),
-      missing[key] > 0 && ` ${formatMoney(missing[key])}`))));
-}
-
-/** The phones of a member, as badges. The drawing of one that is insured has a plus. */
-export function phoneBadges(member, { state, now }) {
-  const { contracts, charges } = state.household;
-  const today = dateText(now);
-  return phonesOf(contracts, member.id, today).map(({ contract, insurance }) => {
-    const shares = chargeOn(charges, { kind: 'mobile', placeId: placeOf(contract) }, today)?.shares;
-    const name = contract.phone || t('billKinds.mobile');
-    const about = [contract.provider, shares && t('paidByNames', { names: sharesText(shares, state.config.members) }), insurance && t('insuredBy', { name: insurance.provider })].filter(Boolean).join(' · ');
-    return h('button', {
-      type: 'button', class: 'badge link-badge phone-badge', 'aria-label': `${t('seePhone', { name })}: ${about}`, 'data-tip': about,
-      onclick: () => goTo(document.querySelector(`[data-contract="${contract.id}"]`).closest('.service')),
-    }, phoneIcon(Boolean(insurance), 18), name);
-  });
-}
-
-const opened = new Set(); // the members whose contracts are open, so that they stay open after a change
-
-/** In the row of a member: what they are in charge of now, their part of this year, and their own contracts, such as phones. */
-export function memberCharges(member, context, catalog) {
-  const { state, now, contributions } = context;
-  const year = now.getFullYear();
-  const names = currentCharges(context).flatMap(({ name, shares }) => shares.filter(({ memberId }) => memberId === member.id)
-    .map(({ percent }) => (percent === 100 ? name : `${name} (${percentText(percent)})`)));
-  const { members, unassigned, total } = contributions.find((item) => item.year === year) ?? { members: {}, unassigned: 0, total: 0 };
-  const [amount, assigned] = [members[member.id] ?? 0, sum([total, -unassigned])];
-  const contracts = state.household.contracts.filter(({ memberId }) => memberId === member.id);
-  return h('details', {
-    class: 'member-charges', open: opened.has(member.id), 'data-contracts-of': member.id,
-    ontoggle: ({ target }) => { if (target.matches('.member-charges')) opened[target.open ? 'add' : 'delete'](member.id); },
-  },
-  h('summary', {}, t('charges'), amount > 0 && h('span', { class: 'muted' }, ` · ${t('partOfYear', { amount: formatMoney(amount), year, part: percentText(Math.round((amount / assigned) * 1000) / 10) })}`)),
-  names.length > 0 && h('ul', { class: 'charge-names' }, names.map((name) => h('li', {}, name))),
-  contracts.length > 0 && h('h4', {}, t('contracts')),
-  contractsOf({ memberId: member.id }, context, catalog));
 }

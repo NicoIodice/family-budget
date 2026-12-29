@@ -234,13 +234,19 @@ input.cell { min-height: 28px; padding: 0 4px; border-color: var(--line); border
 .link { min-height: 0; padding: 0; border: 0; background: none; color: var(--accent); text-decoration: underline; }
 
 .has-receipt { color: var(--accent); text-decoration: underline; }
-.receipt { width: min(820px, calc(100vw - 24px)); max-height: calc(100dvh - 48px); padding: 22px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--surface); color: var(--text); overflow: auto; }
-.receipt::backdrop { background: rgb(0 0 0 / 0.5); }
-.receipt h2 { flex: 1; }
-.receipt .page-head { align-items: center; }
+.popup { width: min(820px, calc(100vw - 24px)); max-height: calc(100dvh - 48px); padding: 22px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--surface); color: var(--text); overflow: auto; }
+.popup::backdrop { background: rgb(0 0 0 / 0.5); }
+.popup h2 { flex: 1; }
+.popup .page-head { align-items: center; }
 .receipt .status { margin-top: 12px; }
 .receipt .entry-form { padding-top: 14px; border-top: 1px solid var(--line); }
-.receipt .problem:empty { display: none; }
+.popup .problem { position: sticky; bottom: -22px; margin: 12px -22px -22px; padding: 10px 22px; background: var(--surface); }
+.popup .problem:empty { display: none; }
+.charge-popup { width: min(640px, calc(100vw - 24px)); }
+.charge-popup :is(.entry-form, .fields) { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.charge-popup .wide { grid-column: auto; }
+.charge-popup .entry-form:empty { display: none; }
+.charge-popup h5 { margin: 0; font-size: 0.95rem; }
 .found { margin-top: 14px; }
 
 /* Car */
@@ -304,6 +310,7 @@ select:disabled::picker-icon { display: none; }
 
 /* Profile */
 .vehicles { list-style: none; }
+.vehicle, .house { scroll-margin-top: 130px; }
 .vehicle:focus, .house:focus { outline: none; }
 .item:is(.vehicle, .house) .item-head { gap: 8px 12px; }
 .vehicle .status::first-letter { text-transform: uppercase; }
@@ -316,17 +323,13 @@ select:disabled::picker-icon { display: none; }
 .all-data > .facts { margin-top: 8px; padding-top: 0; border-top: 0; }
 .facts dt { color: var(--muted); font-size: 0.8rem; }
 .facts dd { overflow-wrap: anywhere; }
-.link-badges { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
-.rows .badge.link-badge { display: inline-flex; align-items: center; gap: 6px; min-height: 30px; border-color: transparent; background: var(--soft); color: var(--accent); text-align: left; }
-.rows .badge.link-badge:hover { border-color: var(--accent); }
-.rows .badge.link-badge.ended { background: var(--raised); color: var(--muted); }
 .house-main { --house: var(--good); }
 .house-owned { --house: var(--blue); }
 .house-letOut { --house: var(--violet); }
 .house-rented { --house: var(--warning); }
-.house.ended, .house-badge.ended { --house: var(--muted); }
-.house .item-picture, .house .house-status, .rows .badge.house-badge { background: color-mix(in srgb, var(--house) 14%, var(--surface)); color: var(--house); }
-.rows .badge.house-badge:hover { border-color: var(--house); }
+.house.ended, .tile.house-badge.ended { --house: var(--muted); }
+.house .item-picture, .house .house-status, .tile.house-badge { background: color-mix(in srgb, var(--house) 14%, var(--surface)); color: var(--house); }
+.tile.house-badge:hover { border-color: var(--house); }
 .house .about > .item-head { margin-bottom: 8px; }
 /* Contracts and who pays */
 .item h5 { margin: 0; font-size: 0.86rem; }
@@ -344,14 +347,26 @@ select:disabled::picker-icon { display: none; }
 .pending-bills > div + div { margin-top: 8px; }
 .pending-bills > .billsToPay { background: var(--warning-soft); }
 .pending-bills ul { display: flex; flex-wrap: wrap; gap: 4px 14px; list-style: none; }
-.rows > .member { flex-wrap: wrap; }
-.member-charges { flex-basis: 100%; min-width: 0; font-size: 0.92rem; }
-.member-charges > summary { width: fit-content; color: var(--accent); cursor: pointer; }
-.member-charges[open] { padding-bottom: 10px; }
-.member-charges h4 { margin: 12px 0 0; font-size: 0.92rem; }
-.member-charges h5 { margin: 0; font-size: 0.86rem; }
-.charge-names { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; list-style: none; }
-.rows .charge-names li { padding: 2px 10px; border: 0; border-radius: 6px; background: var(--raised); }
+/* The members: who they are, what they have (filled cards) and what they are in charge of (cards with a border) */
+.rows > .member { display: block; padding: 16px 0; }
+.member-head { display: flex; align-items: flex-start; gap: 12px; }
+.member-head h3 { display: flex; align-items: center; gap: 8px; margin: 0; font-size: 1.05rem; }
+.member-head .gender { padding: 0; }
+.member-head .actions { gap: 6px; }
+.member-head .danger { color: var(--danger); }
+.member-parts { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; margin-top: 12px; }
+.member-part { padding: 12px 14px; border-radius: 12px; }
+.member-part.belongings { background: var(--bg); }
+.member-part.charges { border: 1px solid var(--line); }
+.member-part h4 { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0 12px; margin: 0; font-size: 0.86rem; }
+.year-part { font-weight: 400; }
+.tiles { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+.tile { display: grid; place-content: center; width: 46px; height: 46px; padding: 0; border: 1px solid transparent; border-radius: 12px; background: var(--soft); color: var(--accent); }
+.tile:hover { border-color: currentColor; background: var(--soft); }
+.tile.charge-tile { border-color: var(--line); background: var(--surface); color: var(--text); }
+.tile.charge-tile:hover { border-color: var(--accent); color: var(--accent); }
+.tile.ended, .tile.charge-tile.ended { border-style: dashed; border-color: var(--line); background: var(--raised); color: var(--muted); }
+.insurance { margin: 0; }
 .unassigned { margin-top: 16px; padding: 10px 14px; border-radius: 10px; background: var(--warning-soft); font-size: 0.92rem; }
 .unassigned ul { display: flex; flex-wrap: wrap; gap: 4px 18px; margin-top: 4px; list-style: none; }
 .unassigned .link { color: var(--text); text-align: left; }
@@ -457,6 +472,10 @@ input[type='radio'] { accent-color: var(--accent); margin: 0; }
   .empty { padding: 24px 16px; }
   .rows > li, .rows > li > label { flex-wrap: wrap; }
   .rows > li > .actions, .rows > li > .entry-form { flex-basis: 100%; }
+  .member-parts { grid-template-columns: minmax(0, 1fr); }
+  .popup { padding: 16px; }
+  .charge-popup .field { grid-column: 1 / -1; }
+  .popup .problem { bottom: -16px; margin: 12px -16px -16px; padding: 10px 16px; }
 
   .entry-form, .fields { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .entry-form .field:has(.picker, [name='type'], [name='ownership'], [name='carId'], [name='gender'], [name='taxRole'], [name='kind'], [name='holderId'], [name='payer'], [name='linkedTo']) { grid-column: 1 / -1; }

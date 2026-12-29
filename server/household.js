@@ -12,7 +12,7 @@ const DOCUMENTS = { members: 'members', houses: 'properties', contracts: 'contra
 export const MEMBERS_VERSION = 3; // version 2 added the gender and the place in the tax return, and version 3 the tax number
 export const PROPERTIES_VERSION = 3; // version 2 added the owners, the main home, the address and the tax record, and version 3 the codes of the places
 export const VEHICLES_VERSION = 2; // version 2 added the registration certificate and when the vehicle left the family
-export const CONTRACTS_VERSION = 2; // version 2 added in whose name it is, the contracts of members with the name of the phone, and the relation between contracts
+export const CONTRACTS_VERSION = 2; // version 2 added in whose name it is, the contracts of members with the name of the phone and the monthly amount, and the relation between contracts
 const VERSIONS = { members: MEMBERS_VERSION, houses: PROPERTIES_VERSION, contracts: CONTRACTS_VERSION, cars: VEHICLES_VERSION };
 
 /** usage tells what already depends on a house or a vehicle: { carEntries(id), houseHasData(id), contractHasData(contract) }.
@@ -84,6 +84,18 @@ export function createHousehold(storage, exclusive, usage) {
     };
   }
 
+  /** A new phone can come with its insurance: { provider, amount, from }. Both are checked before anything is saved. */
+  async function addPhone({ insurance, ...input }) {
+    if (typeof insurance !== 'object') throw new ValidationError('invalidRequest');
+    const { kind, memberId, phone, holderId, shares, from } = input;
+    if (kind !== 'mobile') throw new ValidationError('invalidContract');
+    const addMain = await addContract(input);
+    const addInsurance = await addContract({ from, ...insurance, kind: 'phoneinsurance', memberId, phone, holderId, shares });
+    const contract = await addMain();
+    await addInsurance();
+    return contract;
+  }
+
   /** Checks a new item, or the new values of the item with this id. */
   const checks = {
     houses: async (input, id) => validateHouse(input, await lists.members.all(), await without('houses', id)),
@@ -149,7 +161,7 @@ export function createHousehold(storage, exclusive, usage) {
     getHousehold,
 
     addHouseholdItem: (list, input) => exclusive(async () => {
-      if (list === 'contracts') return (await addContract(input ?? {}))();
+      if (list === 'contracts') return input?.insurance ? addPhone(input) : (await addContract(input ?? {}))();
       const values = await checked(list)(input);
       const item = await lists[list].add(values);
       await learn[list]?.(values);

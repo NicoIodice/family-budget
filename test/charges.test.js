@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { contributions, divide, monthlyCharges, chargePeriods } from '../public/js/charges.js';
-import { billSlots, phonesOf } from '../public/js/household.js';
+import { billSlots, phoneLines } from '../public/js/household.js';
 import { migrate } from '../server/migrate.js';
 import { createStore } from '../server/store.js';
 import { createMemoryStorage, dummyCar, dummyHouse } from './helpers/dummy.js';
@@ -100,20 +100,41 @@ test('a member can have several phones, each with its bills, its payer and its n
 test('an insurance is of the phone with the same name, and follows a new name', async () => {
   const { store, ana, rui } = await family();
   const add = (values) => store.addHouseholdItem('contracts', { memberId: ana, kind: 'mobile', provider: 'A', holderId: ana, from: '2030-01-01', shares: only(ana), ...values });
-  const insured = async (day = '2030-06-01') => phonesOf((await store.getHousehold()).contracts, ana, day).map(({ contract, insurance }) => [contract.phone, insurance?.provider ?? null]);
+  const insured = async (day = '2030-06-01') => phoneLines((await store.getHousehold()).contracts, ana, day).phones.map(({ phone, active, insurance }) => [phone, active, insurance?.active ? insurance.contract.provider : null]);
   await add({});
   await add({ memberId: rui, kind: 'phoneinsurance', provider: 'De outro' });
-  assert.deepEqual(await insured(), [['', null]]);
+  assert.deepEqual(await insured(), [['', true, null]]);
   const insurance = await add({ kind: 'phoneinsurance', provider: 'Seguro', phone: 'Trabalho', to: '2030-08-31' });
-  assert.deepEqual(await insured(), [['', 'Seguro']]); // the only phone, so the name does not matter
-  assert.deepEqual(await insured('2030-09-01'), [['', null]]);
-  assert.deepEqual(await insured('2029-12-31'), []);
+  assert.deepEqual(await insured(), [['', true, 'Seguro']]); // the only phone, so the name does not matter
+  assert.deepEqual(await insured('2030-09-01'), [['', true, null]]);
+  assert.deepEqual(await insured('2029-12-31'), [['', false, null]]);
   const work = await add({ phone: 'trabalho' });
-  assert.deepEqual(await insured(), [['', null], ['trabalho', 'Seguro']]);
+  assert.deepEqual(await insured(), [['', true, null], ['trabalho', true, 'Seguro']]);
   await store.updateHouseholdItem('contracts', work.id, { ...work, phone: 'Trabalho' });
   await store.updateHouseholdItem('contracts', work.id, { ...work, phone: 'Empresa' });
-  assert.deepEqual(await insured(), [['', null], ['Empresa', 'Seguro']]);
+  assert.deepEqual(await insured(), [['', true, null], ['Empresa', true, 'Seguro']]);
   assert.equal((await store.getHousehold()).contracts.find(({ id }) => id === insurance.id).phone, 'Empresa');
+});
+
+test('a new phone can come with its insurance, and says what is paid every month', async () => {
+  const { store, ana } = await family();
+  const phone = { memberId: ana, kind: 'mobile', phone: 'Pessoal', provider: 'A', amount: 12.5, holderId: ana, from: '2030-02-10', shares: only(ana) };
+  await refuses([
+    [() => store.addHouseholdItem('contracts', { ...phone, amount: 0 }), 'invalidAmount'],
+    [() => store.addHouseholdItem('contracts', { ...phone, insurance: { provider: ' ' } }), 'invalidContract'],
+    [() => store.addHouseholdItem('contracts', { ...phone, insurance: 'x' }), 'invalidRequest'],
+  ]);
+  const own = async () => (await store.getHousehold()).contracts.filter(({ memberId }) => memberId);
+  assert.equal((await own()).length, 0); // nothing is saved when a part is wrong
+  const { id } = await store.addHouseholdItem('contracts', { ...phone, insurance: { provider: 'Seguro', amount: 3 } });
+  assert.deepEqual((await own()).map(({ kind, phone: name, amount, from }) => [kind, name, amount, from]), [['mobile', 'Pessoal', 12.5, '2030-02-10'], ['phoneinsurance', 'Pessoal', 3, '2030-02-10']]);
+  assert.equal((await store.getHousehold()).charges.length, 2);
+  // The next contract has its own amount, and each month has the one that is valid on its first day.
+  await store.endContract(id, { to: '2030-05-31', next: { provider: 'B', amount: 9, holderId: ana, from: '2030-06-01', to: null } });
+  const { contracts } = await store.getHousehold();
+  const [mobile] = billSlots(2030, { houses: [], contracts, members: await store.getMembers() });
+  assert.deepEqual(mobile.expected.slice(0, 7), [null, 12.5, 12.5, 12.5, 12.5, 9, 9]);
+  assert.deepEqual(phoneLines(contracts, ana, '2030-07-01').others, []);
 });
 
 test('food is paid by taxpayer A, unless another member is chosen', async () => {
@@ -223,7 +244,7 @@ test('contracts saved before are converted, and the phone of a house stays until
   await migrate(storage);
   assert.equal(await migrate(storage), null);
   const store = createStore(storage);
-  assert.deepEqual((await store.getHousehold()).contracts, [{ memberId: null, lineId: null, phone: '', holderId: null, linkedTo: null, ...contract }]);
+  assert.deepEqual((await store.getHousehold()).contracts, [{ memberId: null, lineId: null, phone: '', amount: null, holderId: null, linkedTo: null, ...contract }]);
   await store.updateBill(2030, 'mobile', 'h', 0, { amount: 10, paid: true });
   await store.updateHouseholdItem('contracts', 'c', { ...contract, holderId: 'm' });
   await store.endContract('c', { to: '2030-01-31' });

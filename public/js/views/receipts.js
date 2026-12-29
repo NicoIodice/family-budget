@@ -3,6 +3,7 @@ import { api } from '../api.js';
 import { MONTHS, UNITS, itemTotals, parseAmount, searchItems, sum } from '../budget.js';
 import { h } from '../dom.js';
 import { errorText, formatCount, formatMoney, formatNumber, formatShortDate, monthName, t } from '../i18n.js';
+import { createDialog } from '../popups.js';
 import { asList, button, field, itemForm } from './forms.js';
 
 const about = (entry) => [entry.date && formatShortDate(entry.date), entry.description].filter(Boolean).join(' · ');
@@ -16,8 +17,7 @@ const unitPrice = (item) => item.price ?? (item.quantity ? item.amount / item.qu
 export function openReceipt(year, purchase, { change, state }, editPurchase) {
   let entry = purchase;
   const closed = state.config.closedYears.includes(year);
-  const dialog = h('dialog', { class: 'receipt', 'aria-labelledby': 'receipt-title' });
-  const close = () => dialog.close();
+  const { dialog, close, open } = createDialog('receipt', 'receipt-title');
 
   const save = (items) => change(async () => { entry = await api.saveReceipt(year, entry.id, items); }).then((saved) => saved && draw());
 
@@ -74,14 +74,7 @@ export function openReceipt(year, purchase, { change, state }, editPurchase) {
   }
 
   draw();
-  dialog.addEventListener('close', () => {
-    window.removeEventListener('hashchange', close);
-    dialog.remove();
-  });
-  dialog.addEventListener('click', ({ target }) => { if (target === dialog) close(); });
-  window.addEventListener('hashchange', close);
-  document.body.append(dialog);
-  dialog.showModal();
+  open();
 }
 
 const SHOWN = 300;

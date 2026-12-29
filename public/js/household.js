@@ -79,16 +79,24 @@ export function kindsClash(a, b) {
  */
 export const placeOf = ({ houseId, lineId, memberId }) => houseId ?? lineId ?? memberId;
 /**
- * The phones a member has on a day: [{ contract, insurance }]. An insurance is of the phone with the same name. With only one
- * phone, the name does not matter.
+ * The phones of a member and their insurances on a day: { phones, others }. Each line is { kind, id, phone, contract, active,
+ * ended }, with the contract of that day, and a phone has its "insurance". An insurance is of the phone with the same name or,
+ * when that name is of none, of the only phone in use. "others" are the insurances of no phone.
  */
-export function phonesOf(contracts, memberId, day) {
-  const current = (kind) => contracts.filter((item) => item.memberId === memberId && item.kind === kind && item.from <= day && (!item.to || item.to >= day));
-  const [phones, insurances] = [current('mobile'), current('phoneinsurance')];
-  return phones.map((contract) => ({
-    contract,
-    insurance: insurances.find(({ phone }) => phone.toLowerCase() === contract.phone.toLowerCase()) ?? (phones.length === 1 ? insurances[0] : null) ?? null,
+export function phoneLines(contracts, memberId, day) {
+  const isActive = ({ from, to }) => from <= day && (!to || to >= day);
+  const linesOf = (kind) => Object.entries(Object.groupBy(contracts.filter((item) => item.memberId === memberId && item.kind === kind), placeOf)).map(([id, list]) => {
+    const own = list.toSorted((a, b) => a.from.localeCompare(b.from));
+    return { kind, id, phone: own.at(-1).phone, contract: own.findLast(({ from }) => from <= day) ?? own[0], active: own.some(isActive), ended: own.every(({ to }) => to && to < day) };
+  });
+  const isSame = (a, b) => a.phone.toLowerCase() === b.phone.toLowerCase();
+  const [phones, insurances] = [linesOf('mobile'), linesOf('phoneinsurance')];
+  const unnamed = insurances.filter((insurance) => !phones.some((phone) => isSame(phone, insurance)));
+  const inUse = phones.filter(({ ended }) => !ended);
+  const result = phones.map((phone) => ({
+    ...phone, insurance: insurances.find((insurance) => isSame(phone, insurance)) ?? (inUse.length === 1 && inUse[0] === phone ? unnamed[0] : null) ?? null,
   }));
+  return { phones: result, others: insurances.filter((insurance) => !result.some((phone) => phone.insurance === insurance)) };
 }
 export const isSameCompany = (a, b) => a.provider.trim().toLowerCase() === b.provider.trim().toLowerCase();
 
@@ -133,7 +141,7 @@ const hasData = (data, key) => Boolean(data.bills[key]?.months.some((month) => m
 /**
  * The bills to show for a year: those with a contract in it, or with amounts in the data of the years given.
  * { key, kind, placeId, house, member, providers, active, expected }, with the house or the member (and the name of the phone) it belongs to, where "active" says which months have a contract, and "expected"
- * the rent or condominium defined for each month.
+ * the amount defined for each month, of a rent, a condominium or the contract of a member.
  */
 export function billSlots(year, { houses, contracts, amounts = [], members = [] }, ...years) {
   const ofHouses = houses.flatMap((house) => BILL_KINDS.flatMap((kind) => {
@@ -165,7 +173,7 @@ export function billSlots(year, { houses, contracts, amounts = [], members = [] 
     return [{
       key, kind, placeId, house: null, member, phone: own.at(-1).phone,
       active: MONTHS.map((_, month) => valid.some((contract) => monthsBetween(year, contract)[month])),
-      expected: MONTHS.map(() => null),
+      expected: expectedAmounts(year, own),
       providers: [...new Set((valid.length ? valid : own.slice(-1)).map((contract) => contract.provider))],
     }];
   })));

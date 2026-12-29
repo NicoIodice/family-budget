@@ -59,13 +59,13 @@ for (const [kind, placeId, from, shares] of [
 ]) await store.addHouseholdItem('charges', { kind, placeId, from, shares });
 const line = (await store.getHousehold()).contracts.find(({ kind }) => kind === 'telecom');
 for (const [member, payer, provider] of [[ana, ana, line.provider], [rui, rui, 'Outra Rede'], [eva, ana, line.provider]]) {
-  await store.addHouseholdItem('contracts', { memberId: member.id, kind: 'mobile', provider, holderId: payer.id, linkedTo: provider === line.provider ? line.id : null, from: `${year}-01-01`, shares: only(payer) });
+  await store.addHouseholdItem('contracts', { memberId: member.id, kind: 'mobile', provider, amount: 10, holderId: payer.id, linkedTo: provider === line.provider ? line.id : null, from: `${year}-01-01`, shares: only(payer) });
   for (let month = 0; month < months; month += 1) await store.updateBill(year, 'mobile', member.id, month, { amount: 10 });
   for (let month = 0; month < months - 1; month += 1) await store.updateBill(year, 'mobile', member.id, month, { paid: true });
 }
-await store.addHouseholdItem('contracts', { memberId: rui.id, kind: 'mobile', phone: 'Trabalho', provider: line.provider, holderId: rui.id, linkedTo: line.id, from: `${year}-02-01`, shares: only(rui) });
+await store.addHouseholdItem('contracts', { memberId: rui.id, kind: 'mobile', phone: 'Trabalho', provider: line.provider, amount: 15, holderId: rui.id, linkedTo: line.id, from: `${year}-02-01`, shares: only(rui),
+  insurance: { provider: 'Seguros Exemplo', amount: 4.5 } });
 await store.addHouseholdItem('contracts', { memberId: ana.id, kind: 'phoneinsurance', provider: line.provider, holderId: ana.id, linkedTo: line.id, from: `${year}-03-01`, to: `${year}-08-31`, shares: only(ana) });
-await store.addHouseholdItem('contracts', { memberId: rui.id, kind: 'phoneinsurance', phone: 'Trabalho', provider: 'Seguros Exemplo', holderId: rui.id, from: `${year}-02-01`, shares: only(rui) });
 // Two receipts with lines, one of them different from the amount paid.
 await store.addReceipt({ source: 'demo:1', date: `${year}-12-05`, amount: 18.4, description: 'Mercado', items: [
   { name: 'Arroz agulha', quantity: 2, unit: 'un', price: 1.5, amount: 3 }, { name: 'Maçã', quantity: 1.25, unit: 'kg', price: 2, amount: 2.5 },

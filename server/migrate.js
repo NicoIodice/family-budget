@@ -32,7 +32,7 @@ const completeProperty = (house) => ({
   owners: [], mainHome: false, taxRecord: emptyTaxRecord(), ...convertProperty(house), address: withPlaceCodes(house.address ?? emptyAddress()),
 });
 /** In whose name a contract is was not kept before: it is asked for when the contract is edited. */
-const completeContract = (contract) => ({ memberId: null, lineId: null, phone: '', holderId: null, linkedTo: null, ...contract });
+const completeContract = (contract) => ({ memberId: null, lineId: null, phone: '', amount: null, holderId: null, linkedTo: null, ...contract });
 const completeVehicle = (car) => ({ endedOn: null, endReason: null, registration: emptyRegistration(), ...car });
 
 /** Until version 1, each year was one file and everything else was apart. */

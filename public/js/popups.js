@@ -279,3 +279,19 @@ export function dateInput(attributes) {
         svg('path', { d: 'M2.5 4h11v9.5h-11zM2.5 7h11M5.5 2v3M10.5 2v3', fill: 'none', stroke: 'currentColor', 'stroke-width': 1.4 }))));
   return wrapper;
 }
+
+/**
+ * A window over the page: { dialog, close, open }. It closes with Escape, with a click outside, unless something is being
+ * typed in it, and when the page changes. Its parts are added by the caller.
+ */
+export function createDialog(className, titleId) {
+  const dialog = h('dialog', { class: `popup ${className}`, 'aria-labelledby': titleId });
+  const close = () => dialog.close();
+  dialog.addEventListener('close', () => {
+    window.removeEventListener('hashchange', close);
+    dialog.remove();
+  });
+  dialog.addEventListener('click', ({ target }) => { if (target === dialog && !dialog.querySelector('.entry-form.editing')) close(); });
+  window.addEventListener('hashchange', close);
+  return { dialog, close, open: () => { document.body.append(dialog); dialog.showModal(); } };
+}

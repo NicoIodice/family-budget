@@ -1,4 +1,4 @@
-// Drawings of the vehicles, of the properties and of the phones, in the colour of the text around them.
+// Drawings of the vehicles, of the properties, of what is paid and of the actions, in the colour of the text around them.
 import { svg } from './dom.js';
 
 const wheels = (left, right, y, r) => [[left, y, r], [right, y, r]];
@@ -31,9 +31,30 @@ const PHONES = {
   insured: { lines: [...PHONE, 'M12 7.4v6.4', 'M8.8 10.6h6.4'], circles: [] },
 };
 
+/** By the kind of bill. */
+const BILLS = {
+  electricity: ['M13 3L5.5 13.5H11L10 21l8-11h-5.6z'],
+  gas: ['M12 3c.6 3.2 5 5.4 5 10.3a5 5 0 0 1-10 0c0-2.2 1.1-3.6 2.2-4.8.3 1.3.9 2 1.7 2.3C10.7 8 10.9 5.2 12 3z'],
+  water: ['M12 3.5c3 3.7 5.5 6.7 5.5 10a5.5 5.5 0 0 1-11 0c0-3.3 2.5-6.3 5.5-10z'],
+  telecom: ['M4 8h16v11H4z', 'M8.5 3.5L12 8l3.5-4.5'],
+  phoneinsurance: ['M12 3.5l7 2.5v5.5c0 4.5-3 7.5-7 9-4-1.5-7-4.5-7-9V6z', 'M12 9v6', 'M9 12h6'],
+  condominium: ['M6 20.5V4h12v16.5', 'M4 20.5h16', 'M9.5 8h.5', 'M14 8h.5', 'M9.5 12h.5', 'M14 12h.5', 'M10.5 20.5v-4h3v4'],
+};
+const ACTIONS = {
+  add: ['M12 5v14', 'M5 12h14'],
+  edit: ['M4 20l1-4.2L16.3 4.5l3.2 3.2L8.2 19z', 'M14 6.8l3.2 3.2'],
+  remove: ['M5 7h14', 'M9.5 7V4.5h5V7', 'M7 7l.8 12.5h8.4L17 7', 'M10.5 10.5v5.5', 'M13.5 10.5v5.5'],
+};
+
 export const vehicleIcon = (kind, size) => draw(DRAWINGS[kind] ?? DRAWINGS.other, kind, size);
 export const houseIcon = (status, size) => draw(HOUSES[status], status, size);
 export const phoneIcon = (isInsured, size) => draw(PHONES[isInsured ? 'insured' : 'phone'], isInsured ? 'insured' : 'phone', size);
+export function billIcon(kind, size) {
+  if (kind === 'mobile') return phoneIcon(false, size);
+  if (kind === 'rent') return draw(HOUSES.rented, kind, size);
+  return draw({ lines: BILLS[kind === 'energy' ? 'electricity' : kind], circles: [] }, kind, size);
+}
+export const actionIcon = (action, size) => draw({ lines: ACTIONS[action], circles: [] }, action, size);
 
 function draw({ lines, circles }, kind, size) {
   return svg('svg', { class: 'drawing', 'data-kind': kind, viewBox: '0 0 24 24', width: size, height: size, 'aria-hidden': 'true', fill: 'none', stroke: 'currentColor',

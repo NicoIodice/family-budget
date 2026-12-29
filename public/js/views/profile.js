@@ -12,9 +12,10 @@ import {
 import { formatMoney, formatNumber, formatPlain, formatShortDate, t } from '../i18n.js';
 import { GENDERS, GENDER_SYMBOLS, TAX_ROLES, formatNif, savedNif } from '../members.js';
 import { comboInput, dateInput } from '../popups.js';
-import { houseIcon, vehicleIcon } from '../icons.js';
-import { contractsOf, goTo, memberCharges, payersOf, period, phoneBadges, unassignedNote, vehiclePayers } from './charges.js';
+import { actionIcon, houseIcon, vehicleIcon } from '../icons.js';
+import { contractsOf, goTo, payersOf, period, vehiclePayers } from './charges.js';
 import { endText, powertrainName, powertrainText } from './car.js';
+import { chargeTiles, openNewCharge, tile, unassignedNote, yearPart } from './member-charges.js';
 import { button as textButton, field, itemForm, markSent, options, section, star } from './forms.js';
 
 const checkbox = (label, attributes) => h('label', {}, h('input', { type: 'checkbox', ...attributes }), label);
@@ -32,39 +33,45 @@ const memberFields = (member) => [
 ];
 const readMember = ({ elements }) => ({ name: elements.name.value, nif: savedNif(elements.nif.value), gender: elements.gender.value || null, taxRole: elements.taxRole.value || null });
 
-const memberBadges = ({ gender, taxRole }) => [
-  gender && h('span', { class: `badge gender ${gender}`, role: 'img', tabindex: '0', 'aria-label': t(`genders.${gender}`), 'data-tip': t(`genders.${gender}`) }, `${GENDER_SYMBOLS[gender]}\uFE0E`),
-  taxRole && h('span', { class: 'badge' }, t(`taxRoles.${taxRole}`)),
-];
+const genderSymbol = ({ gender }) => gender
+  && h('span', { class: `gender ${gender}`, role: 'img', tabindex: '0', 'aria-label': t(`genders.${gender}`), 'data-tip': t(`genders.${gender}`) }, `${GENDER_SYMBOLS[gender]}\uFE0E`);
 
 /** Those in use come first. */
 const inUseFirst = (cars) => cars.toSorted((a, b) => Boolean(a.endedOn) - Boolean(b.endedOn));
 
-const vehicleBadge = (car) => h('button', {
-  type: 'button', class: car.endedOn ? 'badge link-badge vehicle-badge ended' : 'badge link-badge vehicle-badge', 'aria-label': t('seeVehicle', { name: car.name }), 'data-tip': endText(car), onclick: () => goTo(document.getElementById(`vehicle-${car.id}`)),
-}, vehicleIcon(car.kind, 18), car.name);
+const vehicleTile = (car) => tile({
+  className: `vehicle-badge${car.endedOn ? ' ended' : ''}`, about: [car.name, endText(car)].filter(Boolean).join(' · '),
+  icon: vehicleIcon(car.kind, 24), onclick: () => goTo(document.getElementById(`vehicle-${car.id}`)),
+});
 
 const isGone = (house, now) => Boolean(house.to) && house.to < `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
 /** The colour and the drawing say what the property is for the family. One that was sold or left is grey. */
 const houseClass = (house, now) => `house-${houseStatus(house)}${isGone(house, now) ? ' ended' : ''}`;
 
-function houseBadge(house, member, now) {
-  const about = [t(`houseStatuses.${houseStatus(house)}`), house.owners.includes(member.id) && t('ownsIt'), house.residents.includes(member.id) && t(isHome(house) ? 'livesThere' : 'usesIt'),
+function houseTile(house, member, now) {
+  const about = [house.name, t(`houseStatuses.${houseStatus(house)}`), house.owners.includes(member.id) && t('ownsIt'), house.residents.includes(member.id) && t(isHome(house) ? 'livesThere' : 'usesIt'),
     house.to && t(house.ownership === 'rented' ? 'until' : 'soldSince', { date: formatShortDate(house.to) })].filter(Boolean).join(' · ');
-  return h('button', {
-    type: 'button', class: `badge link-badge house-badge ${houseClass(house, now)}`, 'aria-label': `${t('seeHouse', { name: house.name })}: ${about}`, 'data-tip': about, onclick: () => goTo(document.getElementById(`house-${house.id}`)),
-  }, houseIcon(houseStatus(house), 18), house.name);
+  return tile({ className: `house-badge ${houseClass(house, now)}`, about, icon: houseIcon(houseStatus(house), 24), onclick: () => goTo(document.getElementById(`house-${house.id}`)) });
 }
 
-function memberRow(member, badges, change, edit, charges) {
+/** A part of the row of a member, with small cards, or a text when there are none. */
+const memberPart = (key, tiles, extra) => h('section', { class: `member-part ${key}` },
+  h('h4', {}, t(key), extra), tiles.length ? h('div', { class: 'tiles' }, tiles) : h('p', { class: 'muted' }, t(`none.${key}`)));
+
+/** Who the member is, what they have and what they are in charge of, kept apart. */
+function memberRow(member, { change, edit, addCharge, belongings, charges, part }) {
   const row = h('li', { class: 'member', 'data-member': member.id });
   const button = (key, onclick, className) => h('button', { type: 'button', class: className, onclick }, t(key));
+  const iconButton = (icon, key, onclick, className = '') =>
+    h('button', { type: 'button', class: `icon-button ${className}`.trim(), 'aria-label': t(key), 'data-tip': t(key), onclick }, actionIcon(icon, 20));
+  const about = [member.taxRole && t(`taxRoles.${member.taxRole}`), member.nif && `${t('nif')}: ${formatNif(member.nif)}`].filter(Boolean).join(' · ');
 
   const view = () => row.replaceChildren(
-    h('div', { class: 'grow' }, member.name, member.nif && h('div', { class: 'muted' }, `${t('nif')}: ${formatNif(member.nif)}`), badges.length > 0 && h('div', { class: 'link-badges' }, badges)),
-    ...memberBadges(member).filter(Boolean),
-    h('span', { class: 'actions' }, button('edit', () => edit(member, row)), button('remove', askRemove, 'danger')),
-    charges);
+    h('div', { class: 'member-head' },
+      h('div', { class: 'grow' }, h('h3', {}, h('span', { class: 'member-name' }, member.name), genderSymbol(member)), about && h('p', { class: 'muted' }, about)),
+      h('span', { class: 'actions' },
+        iconButton('add', 'addCharge', addCharge), iconButton('edit', 'edit', () => edit(member, row)), iconButton('remove', 'remove', askRemove, 'danger'))),
+    h('div', { class: 'member-parts' }, memberPart('belongings', belongings), memberPart('charges', charges, part)));
 
   const askRemove = () => {
     const cancel = button('cancel', view);
@@ -83,11 +90,10 @@ function membersCard(context, catalog) {
   const { state, change, now } = context;
   const { members } = state.config;
   const { cars, houses } = state.household;
-  const badgesOf = (member) => [
-    ...inUseFirst(cars.filter(({ ownerId }) => ownerId === member.id)).map(vehicleBadge),
+  const belongingsOf = (member) => [
+    ...inUseFirst(cars.filter(({ ownerId }) => ownerId === member.id)).map(vehicleTile),
     ...houses.filter(({ owners, residents }) => owners.includes(member.id) || residents.includes(member.id))
-      .toSorted((a, b) => isGone(a, now) - isGone(b, now)).map((house) => houseBadge(house, member, now)),
-    ...phoneBadges(member, context),
+      .toSorted((a, b) => isGone(a, now) - isGone(b, now)).map((house) => houseTile(house, member, now)),
   ];
   const { form, show } = itemForm({
     id: 'member',
@@ -104,10 +110,13 @@ function membersCard(context, catalog) {
     h('h2', {}, t('members')),
     h('p', { class: 'muted' }, t('membersHint')),
     members.length
-      ? h('ul', { class: 'rows' }, members.map((member) => memberRow(member, badgesOf(member), change, show, memberCharges(member, context, catalog))))
+      ? h('ul', { class: 'rows' }, members.map((member) => memberRow(member, {
+        change, edit: show, addCharge: () => openNewCharge(member, context, catalog),
+        belongings: belongingsOf(member), charges: chargeTiles(member, context, catalog), part: yearPart(member, context),
+      })))
       : h('p', {}, t('noMembers')),
     form,
-    members.length > 0 && unassignedNote(context));
+    members.length > 0 && unassignedNote(context, catalog));
 }
 
 /** One kind of amount of a property: every value it had, with the current one first, and a form for the next one. */

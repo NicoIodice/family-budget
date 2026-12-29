@@ -8,11 +8,12 @@ import { formatMoney, formatNumber, formatShortDate, t } from '../i18n.js';
 import { actionIcon, billIcon } from '../icons.js';
 import { dateInput } from '../popups.js';
 import { chosenShares, dateText, namesOfShares, payerSection, payersFor, payersOf, peopleOf, period, periodSection } from './charges.js';
-import { field, fold, iconButton, itemForm, markSent, section } from './forms.js';
+import { field, fold, iconButton, itemForm, markSent, options, section } from './forms.js';
 import { related, removedMessage, savedMessage } from './messages.js';
 
-/** The last day of each month to pay the condominium. */
-export const dueDayField = (day, required = true) => field(t('dueDay'), h('input', { type: 'number', name: 'dueDay', required, min: 1, max: 31, step: 1, value: day }));
+const DAYS = Array.from({ length: 31 }, (_, index) => index + 1);
+/** The last day of each month to pay the condominium, chosen from a list. */
+export const dueDayField = (day, required = true) => field(t('dueDay'), h('select', { name: 'dueDay', required }, !day && h('option', { value: '' }, t('choose')), options(DAYS, day, String)));
 /** From when and until when. The condominium is defined for 12 months, until another end is chosen. */
 export function periodFields([fromName, toName], from, to, isYearly = true) {
   let chosen = !isYearly;

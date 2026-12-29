@@ -1678,6 +1678,7 @@ test('the profile: members, houses, contracts and cars', async (t) => {
     // The next one starts with the same day, and a correction can change who pays.
     open(form);
     assert.equal(input(form, 'dueDay').value, '8');
+    assert.deepEqual([...input(form, 'dueDay').options].map(({ value }) => Number(value)), Array.from({ length: 31 }, (_, index) => index + 1));
     cancel(form);
     section('condominium').querySelector('[data-amount] [aria-label="Editar"]').click();
     people(form)[0].click();

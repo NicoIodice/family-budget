@@ -1,12 +1,11 @@
 // The overview: the revenues and the expenses of a year, with what is left. A year without anything shows the same, empty.
 import { api } from '../api.js';
-import { MONTHS, average, forMember, managedMonth, sum, summarise } from '../budget.js';
+import { MONTHS, average, managedMonth, sum, summarise } from '../budget.js';
 import { trendChart } from '../chart.js';
 import { h } from '../dom.js';
 import { rentIncomeLines } from '../household.js';
 import { formatDate, formatNumber, monthName, t } from '../i18n.js';
 import { incomesOfYear } from '../incomes.js';
-import { isMemberIn } from '../members.js';
 import { expensesOfYear } from './expenses.js';
 import { incomeName } from './incomes.js';
 
@@ -74,19 +73,8 @@ function trendCard(data, currentMonth) {
     trendChart(available, currentMonth));
 }
 
-function memberCard(member, owners, data, currentMonth) {
-  const own = forMember(data, owners, member.id);
-  const isFilled = hasLines(own);
-  return h('section', { class: 'card', id: `member-${member.id}`, 'data-member': member.id },
-    h('h2', {}, member.name),
-    h('p', { class: 'muted' }, t(isFilled ? 'memberHint' : 'noLines', { name: member.name, year: data.year }),
-      ' ', h('a', { href: '#/settings' }, t('assignLink'))),
-    isFilled && budgetTable(member.name, own, currentMonth));
-}
-
 export async function overviewView(context) {
   const { state, now, closing } = context;
-  const { members, owners } = closing ?? state.config;
   const data = await readOverview(state.year, context);
   const currentMonth = managedMonth(state.year, now);
   return h('div', {},
@@ -102,7 +90,5 @@ export async function overviewView(context) {
         h('ul', {},
           h('li', {}, h('strong', {}, t('sourceAutomatic')), ` ${t('sourceProfile')} `, pageLinks('profile')),
           h('li', {}, h('strong', {}, t('sourceManual')), ` ${t('sourceTyped')} `, pageLinks('monthly', 'car')))),
-      budgetTable(t('family'), data, currentMonth)),
-    // Who left the family is only in the years when they were in it, or that have lines of them.
-    members.filter((member) => isMemberIn(member, state.year) || hasLines(forMember(data, owners, member.id))).map((member) => memberCard(member, owners, data, currentMonth)));
+      budgetTable(t('family'), data, currentMonth)));
 }

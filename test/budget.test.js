@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import {
-  average, billMonth, compareAverages, expenseTotals, forMember, itemTotals, missingData, monthlyTotals, yearsToChoose,
+  average, billMonth, compareAverages, expenseTotals, itemTotals, missingData, monthlyTotals, yearsToChoose,
   budgetMonth, managedMonth, monthsSoFar, monthsToCheck, parseAmount, searchItems,
   sum, summarise, withConsumption, yearEnd,
 } from '../public/js/budget.js';
@@ -31,12 +31,6 @@ test('available money is revenues minus expenses, and can be negative', () => {
 test('available money is empty when revenues or expenses are missing', () => {
   const { available } = summarise({ revenues: [line(10, 10)], expenses: [line(4)] });
   assert.deepEqual(available.slice(0, 3), [6, null, null]);
-});
-
-test('a member only gets the lines assigned to them', () => {
-  const own = forMember(dummyYear(2030), { 'revenues:vencimento-ana': 'a', 'expenses:casa': 'b' }, 'a');
-  assert.deepEqual(own.revenues.map((item) => item.id), ['vencimento-ana']);
-  assert.deepEqual(own.expenses, []);
 });
 
 test('the years to choose have data, are the current one, or are being shown', () => {

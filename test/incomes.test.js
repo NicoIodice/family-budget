@@ -1,6 +1,5 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { forMember } from '../public/js/budget.js';
 import { incomeLines, incomesOfYear } from '../public/js/incomes.js';
 import { closingOf } from '../server/closing.js';
 import { dummyStore } from './helpers/dummy.js';
@@ -22,12 +21,6 @@ test('incomes with another name are apart, and stop when they end or the member 
   const incomes = [salary({ to: '2030-04' }), salary({ id: 'b', name: 'Extra', amount: 10 })];
   const left = [{ ...members[0], endedOn: '2030-06-15' }];
   assert.deepEqual(incomesOfYear(2030, incomes, left).map(({ values }) => values.map((value) => value ?? 0).join()), ['0,1000,1000,1000,0,0,0,0,0,0,0,0', '0,10,10,10,10,10,0,0,0,0,0,0']);
-});
-
-test('an income belongs to its member without choosing it in the settings', () => {
-  const data = { revenues: incomesOfYear(2030, [salary()], members), expenses: [] };
-  assert.equal(forMember(data, {}, 'm').revenues.length, 1);
-  assert.equal(forMember(data, {}, 'x').revenues.length, 0);
 });
 
 test('incomes are checked, kept and removed', async () => {

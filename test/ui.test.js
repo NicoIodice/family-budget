@@ -73,7 +73,7 @@ test('the interface works from the landing page to the settings', async (t) => {
     }
   });
 
-  await t.test('overview opens on the current year with the trend and one table per member', async () => {
+  await t.test('overview opens on the current year with the trend and only the table of the family', async () => {
     await go('overview');
     assert.equal($('#year').value, String(YEAR));
     assert.deepEqual([...$('#year').options].map((option) => option.value), [String(YEAR), String(YEAR - 1)]);
@@ -81,9 +81,7 @@ test('the interface works from the landing page to the settings', async (t) => {
     assert.match($('#family .result .total').textContent, /^7\s315,00$/);
     assert.ok($('#family .negative'));
     assert.ok($('#family td.now'));
-    assert.match($(`[data-member="${ana.id}"] tbody .total`).textContent, /^12\s000,00$/);
-    assert.equal(document.querySelectorAll('[data-member]').length, 2);
-    assert.equal(document.querySelectorAll('[data-member] table').length, 1);
+    assert.deepEqual([...document.querySelectorAll('#view .card')].map(({ id }) => id), ['trend', 'family']);
   });
 
   await t.test('another year can be selected', async () => {
@@ -246,10 +244,8 @@ test('the rent received is in the overview, and can belong to a member', async (
   fire(before, 'change');
   await until(() => select() !== before); // drawn again after saving
   await go('overview');
-  const line = (card) => [...document.querySelectorAll(`${card} tbody tr`)].find((row) => row.firstChild.textContent === 'Renda · Garagem');
-  for (const card of ['#family', `[data-member="${ana.id}"]`]) {
-    assert.deepEqual([...line(card).children].slice(9, 14).map((cell) => cell.textContent), ['–', '80,00', '80,00', '–', '160,00']);
-  }
+  const line = [...document.querySelectorAll('#family tbody tr')].find((row) => row.firstChild.textContent === 'Renda · Garagem');
+  assert.deepEqual([...line.children].slice(9, 14).map((cell) => cell.textContent), ['–', '80,00', '80,00', '–', '160,00']);
   assert.match($('#family .result .total').textContent, /^7\s475,00$/);
   await go('profile');
   assert.match($('#houses .item').textContent, /vendido em 30\/11/);
@@ -299,7 +295,7 @@ test('the overview is ready without data, and shows what is added in the other p
 test('what a member receives is added in the profile, and is in the overview', async (t) => {
   const { url, store } = await startApp(t, { members: ['Ana', 'Rui'], today: `${YEAR}-06-10` });
   baseUrl = url;
-  const [ana, rui] = await store.getMembers();
+  const [ana] = await store.getMembers();
   await main.start();
   await go('profile');
   const own = (selector) => $(`[data-member="${ana.id}"] ${selector}`);
@@ -339,12 +335,10 @@ test('what a member receives is added in the profile, and is in the overview', a
   leaveDialog();
 
   await go('overview');
-  for (const card of ['#family', `[data-member="${ana.id}"]`]) {
-    const line = (name) => [...document.querySelectorAll(`${card} tbody tr`)].find((row) => row.firstChild.textContent === name);
-    assert.deepEqual([...line('Vencimento · Ana').children].slice(6, 8).map((cell) => cell.textContent), ['1\u00a0000,00', '1\u00a0100,00']);
-    assert.equal(line('Subsídio de Natal · Ana').children[11].textContent, '900,00');
-  }
-  assert.match($(`[data-member="${rui.id}"]`).textContent, /Ainda não há linhas/);
+  const line = (name) => [...document.querySelectorAll('#family tbody tr')].find((row) => row.firstChild.textContent === name);
+  assert.deepEqual([...line('Vencimento · Ana').children].slice(6, 8).map((cell) => cell.textContent), ['1\u00a0000,00', '1\u00a0100,00']);
+  assert.equal(line('Subsídio de Natal · Ana').children[11].textContent, '900,00');
+  assert.doesNotMatch($('#view').textContent, /Rui/); // without revenues there is no line
 });
 
 test('the expenses page', async (t) => {

@@ -106,6 +106,7 @@ export function payersOf(target, context, periods = chargePeriods(context.state.
   const { form, show, place } = itemForm({
     id: `payers-${target.kind}-${target.placeId}`,
     addLabel: periods.length ? 'changePayer' : 'setPayer',
+    nameOf: () => t('whoPays'),
     about,
     build: (charge) => [
       ...payerFields(members, (charge ?? periods.at(-1))?.shares).fields,
@@ -181,6 +182,9 @@ function endForm(place, context, catalog) {
     id: `end-contract-${place}`,
     build,
     saveLabel: 'endContract',
+    editTitle: 'endContract',
+    nameOf: (contract) => t(`billKinds.${contract.kind}`),
+    about: state.household.houses.find(({ id }) => id === place)?.name,
     save: (contract, { elements }) => change(() => {
       const next = elements.startsNext.checked
         ? { provider: elements.provider.value, amount: parseAmount(elements.amount?.value ?? ''), holderId: elements.holderId.value, from: elements.nextFrom.value || null, to: null, shares: readShares(form, members) } : null;
@@ -209,6 +213,7 @@ export function contractsOf(place, context, catalog) {
   const houseName = houses.find(({ id }) => id === place.houseId)?.name;
   const { form, show, place: formPlace } = itemForm({
     id: `contract-${formId}`,
+    nameOf: (contract) => contractName(contract.kind, contract.provider),
     about: houseName,
     addLabel: place.houseId ? 'addContract' : !place.id && 'addInsurance',
     build: (contract) => {

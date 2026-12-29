@@ -135,6 +135,7 @@ function refuelsCard(car, cars, data, year, { change, selectYear, closing }) {
   const { form, show, place } = itemForm({
     id: 'refuel',
     addLabel: 'addRefuel',
+    nameOf: (entry) => [fuelName(entry.fuel), formatShortDate(entry.date)].join(' · '),
     build: (entry) => [
       ...dateFields(entry, budgetMonth),
       field(t('fuel'), h('select', { name: 'fuel' }, options(fuels, entry?.fuel ?? refuels.at(-1)?.fuel, fuelName))),
@@ -219,6 +220,7 @@ function maintenanceCard(car, cars, data, year, { change, selectYear, closing })
   const { form, show, place } = itemForm({
     id: 'maintenance',
     addLabel: 'addMaintenance',
+    nameOf: (entry) => [typeName(entry.type), formatShortDate(entry.date)].join(' · '),
     build: (entry) => [
       field(t('costType'), h('select', { name: 'type' }, ['yearly', 'upkeep'].map((group) => h('optgroup', { label: t(`costGroups.${group}`) },
         options(Object.keys(COST_TYPES).filter((type) => COST_TYPES[type] === group), entry?.type, typeName))))),

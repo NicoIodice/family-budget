@@ -118,14 +118,23 @@ test('the interface works from the landing page to the settings', async (t) => {
     await until(() => /Já existe um membro/.test($('dialog .problem').textContent)); // in the popup, which stays open
     [...document.querySelectorAll('#member-form button')].at(-1).click();
     assert.equal($('dialog'), null);
-    // A form in the page shows it at the top.
+    // It is the same when editing.
     $('#members [aria-label="Editar"]').click();
     $('#member-form input').value = 'rui';
     fire($('#member-form'), 'submit');
-    await until(() => /Já existe um membro/.test($('.toast')?.textContent));
+    await until(() => /Já existe um membro/.test($('dialog .problem').textContent));
+    $('dialog .page-head button').click();
   });
 
-  await t.test('a mistake stays until it is closed', () => {
+  await t.test('a mistake stays until it is closed', async () => {
+    // Without a popup, it is at the top of the page.
+    const line = $('#members .member');
+    line.querySelector('.danger').click();
+    globalThis.fetch = () => Promise.reject(new Error('no server'));
+    line.querySelector('.danger').click();
+    await until(() => $('.toast'));
+    globalThis.fetch = (address, options) => realFetch(new URL(address, baseUrl), options);
+    [...line.querySelectorAll('button')].find((button) => button.textContent === 'Cancelar').click();
     assert.equal($('.toast-time'), null);
     $('.toast [aria-label="Fechar"]').click();
     assert.equal($('.toast'), null);
@@ -828,12 +837,12 @@ test('the car page', async (t) => {
     await until(() => $('#alerts [data-part="oil"] .status').textContent === 'Trocar');
   });
 
-  await t.test('a refuel is edited in its row of the table', () => {
-    const row = $('#refuels tbody tr');
-    row.querySelector('.link').click();
-    assert.deepEqual([row.hidden, row.nextSibling.contains($('#refuel-form')), row.nextSibling.firstChild.colSpan], [true, true, 9]);
+  await t.test('a refuel is edited in a popup, with what it has', () => {
+    $('#refuels tbody .link').click();
+    assert.match($('dialog h2').textContent, /^Editar · Gasolina · 26\/08/);
+    assert.deepEqual([input('refuel', 'km').value, input('refuel', 'amount').value, input('refuel', 'date').value], ['1500', '20,00', `${YEAR}-08-26`]);
     [...document.querySelectorAll('#refuel-form .actions button')].find((button) => button.textContent === 'Cancelar').click();
-    assert.deepEqual([row.hidden, $('#refuel-form'), $('.edit-line')], [false, null, null]);
+    assert.equal($('dialog'), null);
   });
 
   await t.test('parts changed need the km', async () => {
@@ -1158,7 +1167,7 @@ test('the profile: members, houses, contracts and cars', async (t) => {
     assert.match($('.billsToPay').textContent, new RegExp(`janeiro de ${YEAR}`));
     type(form, { to: `${YEAR}-03-31` });
     submit(form);
-    await until(() => /tem contas por pagar/.test($('.toast')?.textContent));
+    await until(() => /tem contas por pagar/.test($('dialog .problem').textContent));
     await store.updateBill(YEAR, 'water', house.id, 0, { paid: true });
     assert.equal($('.next-contract').hidden, true);
     tick(form, 'startsNext');
@@ -1301,7 +1310,7 @@ test('the profile: members, houses, contracts and cars', async (t) => {
     });
     assert.match($('.car-type').textContent, /potência/);
     submit('vehicle');
-    await until(() => /potência/.test($('.toast')?.textContent));
+    await until(() => /potência/.test($('dialog .problem').textContent));
     assert.equal((await store.getHousehold()).cars[0].registration.color, ''); // nothing is lost in silence
     type('vehicle', { power: '40.5' });
     assert.doesNotMatch($('.car-type').textContent, /potência/);
@@ -1316,15 +1325,19 @@ test('the profile: members, houses, contracts and cars', async (t) => {
     cancel('vehicle');
   });
 
-  await t.test('what is edited opens in its place, and goes back when it is cancelled', async () => {
-    const edit = (selector) => $(`${selector} [aria-label="Editar"]`).click();
-    for (const [form, item, place] of [['vehicle', '[data-car]', '[data-car]'], ['house', '#houses .about', '.about'], [`contract-${house.id}`, '#houses [data-contract]', '[data-contract]']]) {
-      edit(item);
-      assert.ok($(`#${form}-form`).closest(place).classList.contains('in-place'));
-      assert.equal(document.querySelectorAll(`#${form}-form`).length, 1);
+  await t.test('what is edited opens in a popup, with what it has', () => {
+    for (const [form, item, title, name, value] of [
+      ['member', '#members .member', 'Editar · Ana', 'name', 'Ana'], ['vehicle', '[data-car]', 'Editar · Renault Clio', 'model', 'Clio'],
+      ['house', '#houses .about', 'Editar · Casa <b>', 'name', 'Casa <b>'],
+      [`contract-${house.id}`, '#houses [data-service="water"] [data-contract]', 'Editar · Água · Outra Água', 'provider', 'Outra Água'],
+      [`rent-${house.id}`, '[data-amount]', 'Editar', 'amount', '520,50'],
+    ]) {
+      $(`${item} [aria-label="Editar"]`).click();
+      assert.equal($('dialog h2').textContent, title);
+      assert.ok($('dialog').contains($(`#${form}-form`)));
+      assert.equal(input(form, name).value, value);
       cancel(form);
-      assert.equal($(`#${form}-form`), null);
-      assert.equal($('.in-place'), null);
+      assert.equal($('dialog'), null);
     }
   });
 

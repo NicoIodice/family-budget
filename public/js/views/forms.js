@@ -82,12 +82,13 @@ export const iconButton = (icon, key, onclick, className = '') =>
   h('button', { type: 'button', class: `icon-button ${className}`.trim(), 'aria-label': t(key), 'data-tip': t(key), onclick }, actionIcon(icon, 20));
 
 /**
- * A form that adds an item in a popup, or edits the one passed to show(item, target). With a target, such as its row in a
- * list, the form opens in its place. "place" goes in the page, with the button that adds or, without "addLabel", empty.
- * Inside a popup the form opens where the button is, and "alwaysOpen" shows it without a button. "about" says in the popup
- * what the item is for. save(item, form) gives a promise that is true when it was saved.
+ * A form in a popup, that adds an item or edits the one passed to show(item, target). "place" goes in the page, with the
+ * button that adds or, without "addLabel", empty. When the page is already a popup, the form opens inside it: where the
+ * button is or, to edit, in the place of the target, such as a row of a list. "alwaysOpen" shows it there without a button.
+ * "about" says in the popup what the item is for, and nameOf(item) which one is edited. save(item, form) gives a promise
+ * that is true when it was saved.
  */
-export function itemForm({ id, build, save, remove, addLabel, saveLabel = 'save', removeLabel = 'remove', editTitle = 'edit', about, wide = false, alwaysOpen = false }) {
+export function itemForm({ id, build, save, remove, addLabel, saveLabel = 'save', removeLabel = 'remove', editTitle = 'edit', nameOf = (item) => item.name, about, wide = false, alwaysOpen = false }) {
   const form = h('form', { class: 'entry-form', id: `${id}-form` });
   const place = h('div', { class: 'form-place' });
   let leave = null; // takes the form out of where it is open
@@ -133,10 +134,11 @@ export function itemForm({ id, build, save, remove, addLabel, saveLabel = 'save'
 
   function open(item, target) {
     fill(item);
-    if (item && target) leave = putInPlace(form, target);
-    else if (alwaysOpen || place.closest('dialog')) place.replaceChildren(form);
+    const inPopup = alwaysOpen || place.closest('dialog');
+    if (inPopup && item && target) leave = putInPlace(form, target);
+    else if (inPopup) place.replaceChildren(form);
     else {
-      const close = putInPopup(form, { title: t(item ? editTitle : addLabel), about, wide, onclose: () => { if (leave === close) rest(); } });
+      const close = putInPopup(form, { title: item ? [t(editTitle), nameOf(item)].filter(Boolean).join(' · ') : t(addLabel), about, wide, onclose: () => { if (leave === close) rest(); } });
       leave = close;
     }
   }

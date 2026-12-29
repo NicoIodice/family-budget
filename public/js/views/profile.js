@@ -524,8 +524,7 @@ function carsCard(context, catalog) {
     editTitle: 'removeVehicle',
     saveLabel: 'moveToHistory',
     removeLabel: 'deleteMistake',
-    build: (car) => [
-      h('p', {}, h('strong', {}, car.name)),
+    build: () => [
       field(t('endReason'), h('select', { name: 'reason', required: true }, h('option', { value: '' }, t('choose')), options(END_REASONS, null, (value) => t(`endReasons.${value}`)))),
       field(t('endedOn'), dateInput({ type: 'date', name: 'date', required: true })),
       h('p', { class: 'muted' }, t('vehicleEndHint')),

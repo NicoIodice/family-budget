@@ -59,7 +59,7 @@ const memberPart = (key, tiles, extra) => h('section', { class: `member-part ${k
 
 /** Who the member is, what they have and what they are in charge of, kept apart. */
 function memberRow(member, { change, picture, edit, addCharge, belongings, charges, part }) {
-  const row = h('li', { class: 'member', 'data-member': member.id });
+  const row = h('li', { class: 'item member', 'data-member': member.id });
   const button = (key, onclick, className) => h('button', { type: 'button', class: className, onclick }, t(key));
   const about = [member.taxRole && t(`taxRoles.${member.taxRole}`), member.nif && `${t('nif')}: ${formatNif(member.nif)}`].filter(Boolean).join(' · ');
 
@@ -111,7 +111,7 @@ function membersCard(context, catalog) {
     h('h2', {}, t('members')),
     h('p', { class: 'muted' }, t('membersHint')),
     members.length
-      ? h('ul', { class: 'rows' }, members.map((member) => memberRow(member, {
+      ? h('ul', { class: 'members' }, members.map((member) => memberRow(member, {
         change, edit: show, picture: pictureButton('members', member, personIcon(28), context), addCharge: () => openNewCharge(member, context, catalog),
         belongings: belongingsOf(member), charges: chargeTiles(member, context, catalog), part: yearPart(member, context),
       })))

@@ -317,7 +317,7 @@ select:disabled::picker-icon { display: none; }
 .car-type .status { white-space: normal; }
 
 /* Profile */
-.vehicles { list-style: none; }
+.vehicles, .members { list-style: none; }
 .vehicle, .house { scroll-margin-top: 130px; }
 .vehicle:focus, .house:focus { outline: none; }
 .item:is(.vehicle, .house) .item-head { gap: 8px 12px; }
@@ -366,7 +366,7 @@ select:disabled::picker-icon { display: none; }
 .pending-bills > .billsToPay { background: var(--warning-soft); }
 .pending-bills ul { display: flex; flex-wrap: wrap; gap: 4px 14px; list-style: none; }
 /* The members: who they are, what they have (filled cards) and what they are in charge of (cards with a border) */
-.rows > .member { display: block; padding: 16px 0; }
+.member:not(:has(.member-head)) { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .member-head { display: flex; align-items: flex-start; gap: 12px; }
 .member-head h3 { display: flex; align-items: center; gap: 8px; margin: 0; font-size: 1.05rem; }
 .member-head .gender { padding: 0; }
@@ -482,9 +482,9 @@ input[type='radio'] { accent-color: var(--accent); margin: 0; }
   .page-head .field select { width: 100%; }
   .stats { gap: 12px 32px; margin-top: 18px; }
   .vehicle, .house { padding: 12px; }
-  .item:is(.vehicle, .house) .item-head { flex-wrap: wrap; }
-  .item:is(.vehicle, .house) .item-head > .grow { flex-basis: calc(100% - 72px); }
-  .item:is(.vehicle, .house) .item-head > :is(.icon-button, .actions) { margin-left: auto; }
+  .item:is(.vehicle, .house) .item-head, .member-head { flex-wrap: wrap; }
+  .item:is(.vehicle, .house) .item-head > .grow, .member-head > .grow { flex-basis: calc(100% - 72px); }
+  .item:is(.vehicle, .house) .item-head > :is(.icon-button, .actions), .member-head > .actions { margin-left: auto; }
   .facts { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .stats dd { font-size: 1.35rem; }
   .empty { padding: 24px 16px; }

@@ -8,7 +8,7 @@ import { formatCount, formatMoney, formatMonth, formatNumber, formatPlain, forma
 import { actionIcon, billIcon, personIcon } from '../icons.js';
 import { currentMembers } from '../members.js';
 import { comboInput, dateInput } from '../popups.js';
-import { field, iconButton, itemForm, markSent, options, star } from './forms.js';
+import { field, fold, iconButton, itemForm, markSent, options, star } from './forms.js';
 import { related, removedMessage, savedMessage } from './messages.js';
 import { pictureOf } from './pictures.js';
 
@@ -385,15 +385,23 @@ export function contractsOf(place, context, catalog) {
   const services = CONTRACT_KINDS.flatMap((kind) => Object.entries(Object.groupBy(own.filter((contract) => contract.kind === kind), placeOf)).map(([id, list]) => ({ kind, id, list })));
   const without = place.houseId ? servicesWithout(now.getFullYear(), { houses: houses.filter(({ id }) => id === placeId), contracts }).filter(({ months }) => months.includes(now.getMonth())) : [];
   return [
+    place.houseId && !services.length && h('p', { class: 'muted' }, t('noContracts')),
+    without.length > 0 && h('p', { class: 'muted without-contract' }, t('withoutContract', { services: without.map(({ service }) => t(`billKinds.${service}`)).join(', ') })),
     place.houseId && serviceTiles(place.houseId, own, add, dateText(now)),
     services.length > 0
-      ? services.map(({ kind, id, list }) => h('div', { class: 'service', 'data-service': kind },
-        h('div', { class: 'service-head' }, place.houseId && h('span', { class: `service-icon service-${covers(kind)[0]}` }, billIcon(kind, 22)),
-          h('h5', { class: 'grow' }, [t(`billKinds.${kind}`), list[0].phone].filter(Boolean).join(' · ')), place.houseId && iconButton('add', 'anotherContract', () => add(kind))),
-        h('ul', { class: 'rows' }, list.toSorted((a, b) => b.from.localeCompare(a.from)).map(row)),
-        payersOf({ kind, placeId: id }, context)))
-      : place.houseId && h('p', { class: 'muted' }, t('noContracts')),
-    without.length > 0 && h('p', { class: 'muted without-contract' }, t('withoutContract', { services: without.map(({ service }) => t(`billKinds.${service}`)).join(', ') })),
+      ? services.map(({ kind, id, list }) => {
+        const title = [t(`billKinds.${kind}`), list[0].phone].filter(Boolean).join(' · ');
+        const content = [h('ul', { class: 'rows' }, list.toSorted((a, b) => b.from.localeCompare(a.from)).map(row)), payersOf({ kind, placeId: id }, context)];
+        if (!place.houseId) return h('div', { class: 'service', 'data-service': kind }, h('h5', {}, title), content);
+        const today = dateText(now);
+        const isNow = ({ from, to }) => (!from || from <= today) && (!to || to >= today);
+        const shares = chargePeriods(state.household.charges, { kind, placeId: id }).find(isNow)?.shares;
+        return fold(`${kind}-of-${id}`, {
+          class: `service-${covers(kind)[0]}`, 'data-service': kind, icon: billIcon(kind, 22), title,
+          end: [shares && peopleOf(shares, state), h('span', { class: 'muted' }, list.find(isNow)?.provider ?? t('nobody'))],
+        }, content, h('button', { type: 'button', onclick: () => add(kind) }, t('anotherContract')));
+      })
+      : null,
     !place.houseId && formPlace, end.place, // for a property, the drawings open the form
   ];
 }

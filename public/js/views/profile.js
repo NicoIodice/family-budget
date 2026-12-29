@@ -13,13 +13,13 @@ import {
 import { formatMoney, formatNumber, formatPlain, formatShortDate, t } from '../i18n.js';
 import { GENDERS, GENDER_SYMBOLS, MEMBER_END_REASONS, TAX_ROLES, currentMembers, formatNif, savedNif } from '../members.js';
 import { comboInput, dateInput } from '../popups.js';
-import { billIcon, houseIcon, personIcon, vehicleIcon } from '../icons.js';
+import { actionIcon, billIcon, houseIcon, personIcon, vehicleIcon } from '../icons.js';
 import { chosenShares, contractsOf, costPayers, dateText, goTo, namesOfShares, payerFields, payersFor, payersOf, peopleOf, period, targetName } from './charges.js';
 import { endText, powertrainName, powertrainText } from './car.js';
 import { chargeTiles, openNewCharge, openTarget, tile, unassignedNote, yearPart } from './member-charges.js';
 import { related, removedMessage, savedMessage } from './messages.js';
 import { pictureButton, pictureField } from './pictures.js';
-import { field, iconButton, itemForm, markSent, options, section, star } from './forms.js';
+import { field, fold, iconButton, itemForm, markSent, options, section, star } from './forms.js';
 
 const checkbox = (label, attributes) => h('label', {}, h('input', { type: 'checkbox', ...attributes }), label);
 const checked = (form, name) => [...form.querySelectorAll(`[name="${name}"]:checked`)].map((input) => input.value);
@@ -155,6 +155,7 @@ function membersCard(context, catalog) {
   return h('section', { class: 'card', id: 'members' },
     h('h2', {}, t('members')),
     h('p', { class: 'muted' }, t('membersHint')),
+    members.length > 0 && unassignedNote(context, catalog),
     current.length
       ? h('ul', { class: 'members' }, current.map((member) => memberRow(member, {
         edit: show, leave, picture: pictureFor(member), addCharge: () => openNewCharge(member, context, catalog),
@@ -162,13 +163,10 @@ function membersCard(context, catalog) {
       })))
       : h('p', {}, t('noMembers')),
     place,
-    members.length > 0 && unassignedNote(context, catalog),
-    former.length > 0 && h('details', { class: 'history', id: 'member-history' }, h('summary', {}, t('memberHistory', { count: former.length })),
+    former.length > 0 && fold('member-history', { id: 'member-history', icon: actionIcon('history', 22), title: t('memberHistory', { count: former.length }), level: 'h3' },
       h('p', { class: 'muted' }, t('memberHistoryHint')),
       h('ul', { class: 'members' }, former.map((member) => formerMember(member, { edit: show, picture: pictureFor(member), contributions })))));
 }
-
-const openSections = new Set(); // those that were opened stay open after a change
 
 /** One kind of amount of a property, in a section that closes: what it is now, every value it had and a form for the next one, with who pays. */
 function amountsOf(house, kind, context) {
@@ -199,10 +197,10 @@ function amountsOf(house, kind, context) {
   const isNow = ({ from, to }) => from <= today && (!to || to >= today);
   const current = periods.find(isNow);
   const payers = kind !== 'rentIncome' && chargePeriods(state.household.charges, target).find(isNow);
-  const id = `${kind}-of-${house.id}`;
-  return h('details', { class: 'amounts', 'data-amounts': kind, open: openSections.has(id), ontoggle: ({ currentTarget }) => openSections[currentTarget.open ? 'add' : 'delete'](id) },
-    h('summary', {}, h('span', { class: 'service-icon' }, billIcon(kind === 'rentIncome' ? 'rent' : kind, 22)), h('h4', { class: 'grow' }, t(`amounts.${kind}`)),
-      payers && peopleOf(payers.shares, state), current ? h('strong', {}, formatMoney(current.amount)) : h('span', { class: 'muted' }, t('nobody'))),
+  return fold(`${kind}-of-${house.id}`, {
+    'data-amounts': kind, icon: billIcon(kind === 'rentIncome' ? 'rent' : kind, 22), title: t(`amounts.${kind}`),
+    end: [payers && peopleOf(payers.shares, state), current ? h('strong', {}, formatMoney(current.amount)) : h('span', { class: 'muted' }, t('nobody'))],
+  },
     periods.length > 0
       ? h('ul', { class: 'rows' }, periods.map((item) => h('li', { 'data-amount': item.item.id },
         h('span', { class: 'grow' }, t('perMonth', { amount: formatMoney(item.amount) }), item.item.dueDay && ` · ${t('dueUntil', { day: item.item.dueDay })}`, h('span', { class: 'muted' }, ` ${period({ from: item.from, to: [item.to, house.to].filter(Boolean).sort()[0] })}`)),
@@ -228,13 +226,13 @@ const houseDetails = (house) => [
 const factList = (items) => h('dl', { class: 'facts' }, items.filter(([, value]) => value).map(([name, value]) => h('div', {}, h('dt', {}, name), h('dd', {}, value))));
 
 /** What the tax office has about a property. Nothing when none of it is known. */
-function taxFacts(record) {
+function taxFacts({ id, taxRecord: record }) {
   const facts = [
     ...TAX_VALUES.map((name) => [name, record?.[name] != null && formatNumber(record[name])]),
     ['buildingId', record?.buildingId], ['buildingType', record?.buildingType && t(`taxRecord.buildingTypes.${record.buildingType}`)],
     ['article', record?.article], ['fraction', record?.fraction], ['floor', record?.floor], ['matrixYear', record?.matrixYear],
   ].filter(([, value]) => value).map(([name, value]) => [t(`taxRecord.${name}`), value]);
-  return facts.length > 0 && h('details', { class: 'all-data' }, h('summary', {}, t('taxRecord.title')), factList(facts));
+  return facts.length > 0 && fold(`tax-of-${id}`, { icon: actionIcon('document', 22), title: t('taxRecord.title') }, factList(facts));
 }
 
 /** The address in one line. The country alone says nothing. */
@@ -406,7 +404,7 @@ function housesCard(context, catalog, districts) {
         house.owners.length > 0 && h('p', {}, h('span', { class: 'muted' }, `${t('houseOwners')}: `), members.filter(({ id }) => house.owners.includes(id)).map((member) => member.name).join(', ')),
         currentMembers(members).some(({ id }) => house.residents.includes(id)) && h('p', {}, h('span', { class: 'muted' }, `${t(isHome(house) ? 'residents' : 'users')}: `),
           currentMembers(members).filter(({ id }) => house.residents.includes(id)).map((member) => member.name).join(', ')),
-        taxFacts(house.taxRecord)),
+        taxFacts(house)),
       amountKindsShown(house, context).map((kind) => amountsOf(house, kind, context)),
       h('h4', { class: 'contracts-title' }, t('contracts')),
       contractsOf({ houseId: house.id }, context, catalog))),
@@ -593,7 +591,7 @@ function vehicleCard(car, members, { edit, leave }, context) {
       h('span', { class: 'actions' }, iconButton('edit', 'edit', ({ target }) => edit(car, target.closest('li'))),
         !car.endedOn && iconButton('remove', 'removeVehicle', () => leave(car), 'danger'))),
     factList(facts),
-    others.length > 0 && h('details', { class: 'all-data' }, h('summary', {}, t('seeAllData')), factList(others)),
+    others.length > 0 && fold(`data-of-${car.id}`, { icon: actionIcon('document', 22), title: t('seeAllData') }, factList(others)),
     // Who is in charge is with the members. Of a vehicle that left the family there is only the history.
     car.endedOn && VEHICLE_COSTS.filter((kind) => context.state.household.charges.some((charge) => charge.kind === kind && charge.placeId === car.id))
       .map((kind) => h('div', { class: 'service' }, h('h5', {}, t(`billKinds.${kind}`)), costPayers({ kind, placeId: car.id }, context))));
@@ -657,7 +655,7 @@ function carsCard(context, catalog) {
       type: 'checkbox', id: 'no-car', checked: state.config.preferences.noCar, onchange: ({ target }) => change(() => api.savePreferences({ noCar: target.checked })),
     }), t('noCarHint')),
     members.length ? place : needs('errors.needMember'),
-    history.length > 0 && h('details', { class: 'history', id: 'vehicle-history' }, h('summary', {}, t('vehicleHistory', { count: history.length })),
+    history.length > 0 && fold('vehicle-history', { id: 'vehicle-history', icon: actionIcon('history', 22), title: t('vehicleHistory', { count: history.length }), level: 'h3' },
       h('p', { class: 'muted' }, t('vehicleHistoryHint')), list(history)));
 }
 

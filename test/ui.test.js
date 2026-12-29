@@ -1020,7 +1020,7 @@ test('the profile: members, houses, contracts and cars', async (t) => {
   });
 
   await t.test('a member has a gender and a place in the tax return, shown with the name', async () => {
-    const row = () => $('#members li');
+    const row = () => $('#members .members > li');
     row().querySelector('[aria-label="Editar"]').click();
     const { elements } = $('#member-form');
     [elements.gender.value, elements.taxRole.value] = ['female', 'taxpayerA'];
@@ -1065,16 +1065,16 @@ test('the profile: members, houses, contracts and cars', async (t) => {
   });
 
   await t.test('the tax number of a member and the tax document of a property can be read without editing', async () => {
-    const row = () => $('#members li');
+    const row = () => $('#members .members > li');
     row().querySelector('[aria-label="Editar"]').click();
     $('#member-form').elements.nif.value = '123456789';
     fire($('#member-form'), 'submit');
     await until(() => /Sujeito A · NIF: 123 456 789/.test(row().textContent));
-    assert.equal($('#houses .about details'), null); // nothing is known yet
+    assert.equal($('#houses .about .fold'), null); // nothing is known yet
     $('#houses .about [aria-label="Editar"]').click();
     type('house', { initialValue: '1 000,50', parish: 'Freguesia Exemplo', buildingType: 'urban', article: '12', matrixYear: '1999' });
     submit('house');
-    await until(() => $('#houses .about .all-data'));
+    await until(() => $('#houses .about .fold'));
     const facts = [...document.querySelectorAll('#houses .about .facts > div')].map((fact) => [...fact.children].map((part) => part.textContent.replace(/\s/g, ' ')));
     assert.deepEqual(facts, [['Valor inicial (€)', '1 000,50'], ['Tipo de prédio', 'Urbano'], ['Artigo', '12'], ['Ano de inscrição na matriz', '1999']]);
     $('#houses .about [aria-label="Editar"]').click();
@@ -1276,11 +1276,14 @@ test('the profile: members, houses, contracts and cars', async (t) => {
     await go('profile');
   });
 
-  await t.test('what nobody was chosen to pay is shown under the members, until someone is', async () => {
+  await t.test('what nobody was chosen to pay is shown above the members, until someone is', async () => {
     const [ana] = await store.getMembers();
     const items = () => texts('#members .unassigned li');
     const rent = () => [...document.querySelectorAll('#members .unassigned button')].find((button) => button.textContent.startsWith('Renda'));
     assert.ok(rent(), items().join());
+    const isBefore = (first, second) => Boolean($(first).compareDocumentPosition($(second)) & window.Node.DOCUMENT_POSITION_FOLLOWING);
+    assert.ok(isBefore('#members .unassigned', '#members .members')); // what is missing is said first
+    assert.ok(isBefore('#houses .without-contract', '#houses .services'));
     rent().click();
     assert.equal(document.activeElement.dataset.payers, `rent-${house.id}`);
     const charge = await store.addHouseholdItem('charges', { kind: 'rent', placeId: house.id, from: `${YEAR}-01-01`, shares: [{ memberId: ana.id, percent: 100 }] });

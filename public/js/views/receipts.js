@@ -63,6 +63,7 @@ export function openReceipt(year, purchase, { change, state }, editPurchase) {
           button('close', close))),
       h('p', { class: 'problem negative', role: 'alert' }),
       h('p', { class: 'muted' }, [about(entry), formatMoney(entry.amount)].filter(Boolean).join(' · ')),
+      items.length > 0 && difference !== 0 && h('p', { class: 'status warning' }, t('receiptDifference', { amount: formatMoney(difference) })),
       items.length > 0 && asList(h('div', { class: 'table-scroll', tabindex: '0', role: 'region', 'aria-label': t('receipt') },
         h('table', {},
           h('thead', {}, h('tr', {}, ['product', 'quantity', 'unitPrice', 'amount'].map((key) => h('th', { scope: 'col' }, t(key))))),
@@ -72,7 +73,6 @@ export function openReceipt(year, purchase, { change, state }, editPurchase) {
               h('td', {}, quantity(item)), h('td', {}, formatNumber(unitPrice(item))),
               h('td', { class: item.amount < 0 && 'negative' }, formatNumber(item.amount)))),
             h('tr', { class: 'result' }, h('th', { scope: 'row' }, t('allExpenses')), h('td', { colspan: 2 }), h('td', {}, formatNumber(total))))))),
-      items.length > 0 && difference !== 0 && h('p', { class: 'status warning' }, t('receiptDifference', { amount: formatMoney(difference) })),
       !closed && place));
   }
 

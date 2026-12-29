@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
 import { monthsInUse } from '../public/js/car.js';
-import { ADDRESS_TEXTS, amountPeriods, billSlots, carsOf, emptyAddress, emptyTaxRecord, expectedAmounts, houseOf, houseStatus, placeOptions, kindsClash, missingSetup, monthsBetween, oldTariffs, rentIncomeLines, servicesWithout } from '../public/js/household.js';
+import { amountKindsOf, ADDRESS_TEXTS, amountPeriods, billSlots, carsOf, emptyAddress, emptyTaxRecord, expectedAmounts, houseOf, houseStatus, placeOptions, kindsClash, missingSetup, monthsBetween, oldTariffs, rentIncomeLines, servicesWithout } from '../public/js/household.js';
 import { DISTRICTS, prepareCatalog, withPlaceCodes } from '../server/catalog.js';
 import { closingOf } from '../server/closing.js';
 import { migrate } from '../server/migrate.js';
@@ -553,4 +553,10 @@ test('a vehicle that left the family no longer counts in the months after', () =
   const [sold, used] = [{ endedOn: '2030-04-10' }, { endedOn: null }];
   assert.deepEqual([monthsInUse([sold], 2029, 12), monthsInUse([sold], 2030, 9), monthsInUse([sold], 2030, 2), monthsInUse([sold], 2031, 5)], [12, 4, 2, 0]);
   assert.deepEqual([monthsInUse([sold, used], 2031, 5), monthsInUse([], 2031, 5)], [5, 5]);
+});
+
+test('a rent is paid only to a landlord, and a property let to others can have a home loan and a rent received', () => {
+  assert.deepEqual(amountKindsOf({ ownership: 'rented' }), ['rent']);
+  assert.deepEqual(amountKindsOf({ ownership: 'owned', paysCondominium: true }), ['mortgage', 'condominium']);
+  assert.deepEqual(amountKindsOf({ ownership: 'letOut' }), ['mortgage', 'rentIncome']);
 });

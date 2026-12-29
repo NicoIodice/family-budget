@@ -17,12 +17,22 @@ const mustFill = (control) => [control, ...control.querySelectorAll('input, sele
 /** A control with its name above. "size" is wide (two columns of the form) or full (the whole row). */
 export const field = (label, control, size) => h('label', { class: `field ${size ?? ''}`.trim() }, h('span', {}, label, mustFill(control) && star()), control);
 
+const openFolds = new Set(); // those that were opened stay open after a change
+
+/** A section that closes, with a drawing, a title and what matters of it at the end. With an "id" it is remembered whether it is open. */
+export function fold(id, { icon, title, end, level = 'h4', class: className = '', ...attributes }, ...content) {
+  return h('details', {
+    ...attributes, class: `fold ${className}`.trim(), open: openFolds.has(id),
+    ontoggle: ({ currentTarget }) => id && openFolds[currentTarget.open ? 'add' : 'delete'](id),
+  }, h('summary', {}, icon && h('span', { class: 'fold-icon' }, icon), h(level, { class: 'grow' }, title), end), content);
+}
+
 /** Part of a long form, with a title. A part that is seldom needed can start closed. */
 export function section(title, fields, { closed = false, ...attributes } = {}) {
   const content = h('div', { class: 'fields' }, fields);
   const className = `section ${attributes.class ?? ''}`.trim();
   return closed
-    ? h('details', { ...attributes, class: className }, h('summary', {}, title), content)
+    ? fold(null, { ...attributes, icon: actionIcon('document', 22), title, level: 'h3' }, content)
     : h('div', { ...attributes, class: className, role: 'group', 'aria-label': title }, h('h3', {}, title), content);
 }
 

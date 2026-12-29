@@ -333,7 +333,7 @@ function billCard(slot, tools, context, data, previous, tariffs) {
   return h('section', { class: 'card', id: key },
     h('h2', {}, name),
     !closing && h('p', { class: 'muted' }, t('billHint')),
-    meter && [meter.tariffs, meter.form],
+    meter && [meter.missing, meter.tariffs, meter.form],
     tools.table(name,
       meter && meter.rows,
       tools.totals(t('amountToPay'), expenseTotals({ months }), expenseTotals(billsOf(previous, slot)), { cells: months.map(amountCell) }),
@@ -341,7 +341,7 @@ function billCard(slot, tools, context, data, previous, tariffs) {
       slot.expected.some((amount) => amount !== null) && tools.row(t('definedAmount'), slot.expected.map(definedCell)),
       slot.due?.some(Boolean) && tools.row(t('payUntil'), slot.due.map(dueCell)),
       tools.row(t('paidQuestion'), months.map(paidCell))),
-    meter && [meter.details, meter.missing, meter.note]);
+    meter && [meter.details, meter.note]);
 }
 
 /** One chart per expense, with the average of each year and how they compare. */

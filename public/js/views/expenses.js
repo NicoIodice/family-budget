@@ -14,6 +14,7 @@ import { isMemberIn, usualPayer } from '../members.js';
 import { tariffsOf, withEstimates, withPeriods } from '../tariffs.js';
 import { dateInput } from '../popups.js';
 import { amountCell } from './car.js';
+import { dateText } from './charges.js';
 import { button, field, itemForm, markSent } from './forms.js';
 import { openReceipt, searchCard } from './receipts.js';
 import { related, removedMessage, savedMessage } from './messages.js';
@@ -316,15 +317,18 @@ function billCard(slot, tools, context, data, previous, tariffs) {
     type: 'button', id: `${key}-defined-${month}`, class: 'cell use', 'data-tip': t('useAmount'), 'aria-label': `${t('useAmount')}: ${name}, ${monthName(month, 'long')}`,
     onclick: () => change(() => api.updateBill(tools.year, kind, placeId, month, { amount })),
   }, formatNumber(amount)));
-  const paidText = (bill) => t(bill.paid ? 'paid' : 'unpaid');
-  const paidCell = (bill, month) => bill.amount !== null && (closing ? h('span', { class: `status ${bill.paid ? 'good' : 'bad'}` }, paidText(bill)) : h('button', {
+  // The last day to pay counts too.
+  const isLate = (month) => Boolean(slot.due?.[month]) && slot.due[month] < dateText(context.now) && !months[month].paid;
+  const dueCell = (date, month) => date && h('span', { class: isLate(month) && 'negative' }, formatShortDate(date));
+  const paidText = (bill, month) => t(bill.paid ? 'paid' : isLate(month) ? 'late' : 'unpaid');
+  const paidCell = (bill, month) => bill.amount !== null && (closing ? h('span', { class: `status ${bill.paid ? 'good' : 'bad'}` }, paidText(bill, month)) : h('button', {
     type: 'button',
     id: `${key}-paid-${month}`,
     class: `status ${bill.paid ? 'good' : 'bad'}`,
     'aria-pressed': String(bill.paid),
     'aria-label': `${t('paid')}: ${name}, ${monthName(month, 'long')}`,
     onclick: () => change(() => api.updateBill(tools.year, kind, placeId, month, { paid: !bill.paid })),
-  }, paidText(bill)));
+  }, paidText(bill, month)));
 
   return h('section', { class: 'card', id: key },
     h('h2', {}, name),
@@ -335,6 +339,7 @@ function billCard(slot, tools, context, data, previous, tariffs) {
       tools.totals(t('amountToPay'), expenseTotals({ months }), expenseTotals(billsOf(previous, slot)), { cells: months.map(amountCell) }),
       meter && meter.estimates,
       slot.expected.some((amount) => amount !== null) && tools.row(t('definedAmount'), slot.expected.map(definedCell)),
+      slot.due?.some(Boolean) && tools.row(t('payUntil'), slot.due.map(dueCell)),
       tools.row(t('paidQuestion'), months.map(paidCell))),
     meter && [meter.details, meter.missing, meter.note]);
 }

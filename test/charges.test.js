@@ -39,7 +39,7 @@ test('bills and vehicles count for who pays them, and what has nobody is kept ap
   const months = (amount) => ({ months: Array.from({ length: 12 }, () => ({ amount, paid: false })) });
   const charges = [
     { id: 'w', kind: 'water', placeId: 'h-1', from: '2030-01-01', shares: [{ memberId: 'a', percent: 70 }, { memberId: 'b', percent: 30 }] },
-    { id: 'v', kind: 'vehicle', placeId: 'car', from: '2030-07-01', shares: only('b') },
+    { id: 'v', kind: 'maintenance', placeId: 'car', from: '2030-07-01', shares: only('b') },
   ];
   const result = contributions(2030, {
     bills: { 'water-h-1': months(10), 'rent-h-1': months(1) }, charges, cars: [{ id: 'car', ownerId: 'a' }],
@@ -49,12 +49,15 @@ test('bills and vehicles count for who pays them, and what has nobody is kept ap
 });
 
 test('a cost of a vehicle is of who was in charge on its day', () => {
-  const charges = [{ id: 'v', kind: 'vehicle', placeId: 'car', from: '2030-06-15', shares: only('b') }];
+  const charges = [{ id: 'v', kind: 'maintenance', placeId: 'car', from: '2030-06-15', shares: only('b') }];
   const entry = (date, amount) => ({ carId: 'car', month: '2030-06', date, amount });
   const entries = [entry('2030-06-14', 10), entry('2030-06-15', 5), entry('2030-06-30', 1)];
   assert.deepEqual(contributions(2030, { bills: {}, charges, cars: [{ id: 'car', ownerId: 'a' }], entries }).members, { a: 10, b: 6 });
   // Without an owner, what came before in the month is of the first one in charge.
   assert.deepEqual(contributions(2030, { bills: {}, charges, cars: [{ id: 'car', ownerId: null }], entries }).members, { b: 16 });
+  // The refuels are apart, and a cost can say that someone else paid it.
+  const others = [{ ...entry('2030-06-20', 7), fuel: 'petrol' }, { ...entry('2030-06-20', 2), payerId: 'c' }];
+  assert.deepEqual(contributions(2030, { bills: {}, charges, cars: [{ id: 'car', ownerId: 'a' }], entries: others }), { members: { a: 7, c: 2 }, unassigned: 0, total: 9, charges: {}, missing: {} });
 });
 
 test('a phone belongs to a member, and can be related to a contract of the same company', async () => {
@@ -173,7 +176,7 @@ test('who pays can change, be divided, and must add up to 100', async () => {
     [add({ from: '2031-01-01', shares: [{ memberId: ana, percent: 50 }, { memberId: ana, percent: 50 }] }), 'invalidShares'],
     [add({ from: '2031-01-01', shares: [] }), 'invalidShares'],
     [add({ from: '2031-01-01', shares: only('x') }), 'memberNotFound'],
-    [add({ kind: 'vehicle', shares: only(ana) }), 'entryNotFound'],
+    [add({ kind: 'refuels', shares: only(ana) }), 'entryNotFound'],
     [add({ kind: 'rentIncome', shares: only(ana) }), 'invalidRequest'],
   ]);
   for (let month = 0; month < 12; month += 1) await store.updateBill(2030, 'condominium', house.id, month, { amount: 10 });
@@ -242,18 +245,22 @@ test('who leaves the family stays in the history, after what they pay is given t
   const phone = await store.addHouseholdItem('contracts', { memberId: rui, kind: 'mobile', provider: 'A', holderId: rui, from: '2030-01-01', shares: only(ana) });
   const car = await dummyCar(store, { ownerId: rui });
   const names = async (day) => chargesAfter(rui, day, await store.getHousehold()).map(({ kind }) => kind);
-  assert.deepEqual(await names('2030-06-15'), ['water', 'mobile', 'vehicle']);
+  assert.deepEqual(await names('2030-06-15'), ['water', 'mobile', 'refuels', 'maintenance']);
   await refuses([
     [() => leave({ endedOn: null }), 'memberEndIncomplete'], [() => leave({ endReason: null }), 'memberEndIncomplete'], [() => leave({ endReason: 'x' }), 'invalidRequest'],
     [() => leave(), 'memberStillInCharge'],
   ]);
   await store.addHouseholdItem('charges', { ...charge, from: '2030-06-16', shares: only(ana) });
-  await store.addHouseholdItem('charges', { kind: 'vehicle', placeId: car.id, from: '2030-06-01', shares: only(ana) });
+  for (const kind of ['refuels', 'maintenance']) await store.addHouseholdItem('charges', { kind, placeId: car.id, from: '2030-06-01', shares: only(ana) });
   await store.endContract(phone.id, { to: '2030-06-15' });
   assert.deepEqual([await names('2030-06-15'), await names('2030-06-14')], [[], ['water', 'mobile']]);
   const food = await store.addFood(2030, { month: 6, amount: 5, payerId: rui });
   await refuses([[() => leave(), 'paidAfterEnd']]);
   await store.updateFood(2030, food.id, { ...food, month: 5 });
+  const repair = { carId: car.id, type: 'repair', date: '2030-06-16', month: '2030-06', amount: 9, payerId: rui };
+  const cost = await store.addCarEntry('maintenance', repair);
+  await refuses([[() => leave(), 'paidAfterEnd']]);
+  await store.updateCarEntry('maintenance', cost.id, { ...repair, date: '2030-06-15' });
   assert.deepEqual([(await leave()).endedOn, (await store.getMembers()).length], ['2030-06-15', 2]);
 
   // Nothing new is theirs, and what they paid stays. Someone else can be taxpayer A, and pays the food.
@@ -261,7 +268,8 @@ test('who leaves the family stays in the history, after what they pay is given t
     [() => store.addHouseholdItem('charges', { ...charge, from: '2030-07-01' }), 'memberLeft'],
     [() => store.addFood(2030, { month: 6, amount: 1, payerId: rui }), 'memberLeft'],
     [() => store.addHouseholdItem('contracts', { memberId: ana, kind: 'mobile', provider: 'A', holderId: rui, from: '2030-01-01', shares: only(ana) }), 'memberLeft'],
-    [() => dummyCar(store, { ownerId: rui, model: 'Outro' }), 'memberLeft'],
+    [() => dummyCar(store, { ownerId: rui, model: 'Outro' }), 'memberLeft'], [() => store.addCarEntry('maintenance', repair), 'memberLeft'],
+    [() => store.addCarEntry('maintenance', { ...repair, payerId: 'x' }), 'memberNotFound'],
     [() => store.removeMember(rui), 'memberInUse'],
   ]);
   await store.updateMember(ana, { ...await member(ana), taxRole: 'taxpayerA' });
@@ -281,13 +289,53 @@ test('a new owner of a vehicle does not change who paid it before', async () => 
   await give(ana); // nobody was chosen, so it is a correction
   assert.deepEqual(await paid(), { [ana]: 5 });
   await give(rui);
-  const charge = await store.addHouseholdItem('charges', { kind: 'vehicle', placeId: car.id, from: '2030-02-01', shares: only(ana) });
+  const charge = await store.addHouseholdItem('charges', { kind: 'refuels', placeId: car.id, from: '2030-02-01', shares: only(ana) });
   await give(ana);
   assert.deepEqual(await paid(), { [rui]: 5 });
   await store.updateHouseholdItem('cars', car.id, { ...car, ownerId: ana, notes: 'x' });
   assert.deepEqual(await paid(), { [rui]: 5 });
   await store.removeHouseholdItem('charges', charge.id);
   assert.deepEqual(await paid(), { [ana]: 5 });
+});
+
+test('a new owner pays what the last one paid, from the day chosen', async () => {
+  const { store, ana, rui } = await family();
+  const car = await dummyCar(store, { ownerId: rui });
+  const give = (ownerId, chargesFrom) => store.updateHouseholdItem('cars', car.id, { ...car, ownerId, chargesFrom });
+  const charges = async () => (await store.getHousehold()).charges.map(({ kind, from, shares }) => [kind, from, shares[0].memberId === ana ? 'ana' : 'rui']);
+  for (const month of ['01', '03']) {
+    await store.addCarEntry('refuels', { carId: car.id, fuel: 'petrol', date: `2030-${month}-10`, month: `2030-${month}`, km: 1, price: null, amount: 5 });
+    await store.addCarEntry('maintenance', { carId: car.id, type: 'repair', date: `2030-${month}-10`, month: `2030-${month}`, amount: 20 });
+  }
+  const paid = async () => (await store.getContributions()).find(({ year }) => year === 2030).members;
+  await refuses([[() => give(ana, '2030-02-31'), 'invalidDate']]);
+  await give(ana, '2030-02-01');
+  assert.deepEqual([await charges(), await paid()], [[['refuels', '2030-02-01', 'ana'], ['maintenance', '2030-02-01', 'ana']], { [ana]: 25, [rui]: 25 }]);
+  // What someone else pays is not of the owner, so it stays.
+  const refuels = (await store.getHousehold()).charges[0];
+  await store.updateHouseholdItem('charges', refuels.id, { ...refuels, shares: only(rui) });
+  await give(rui, '2030-03-01');
+  await give(ana, '2030-04-01');
+  assert.deepEqual((await charges()).filter(([kind]) => kind === 'refuels'), [['refuels', '2030-02-01', 'rui'], ['refuels', '2030-04-01', 'ana']]);
+  // Without a date it was always of the new owner.
+  const other = await dummyCar(store, { ownerId: rui, model: 'Outro' });
+  await store.updateHouseholdItem('cars', other.id, { ...other, ownerId: ana, chargesFrom: null });
+  assert.deepEqual((await store.getHousehold()).charges.filter(({ placeId }) => placeId === other.id), []);
+});
+
+test('who was in charge of a vehicle is in charge of its refuels and of its maintenance', async () => {
+  const storage = createMemoryStorage();
+  const shares = only('m');
+  const charge = { id: 'v', kind: 'vehicle', placeId: 'c', from: '2030-01-01', shares };
+  await storage.write('household/charges', { schemaVersion: 1, charges: [charge, { ...charge, id: 'w', kind: 'water' }] });
+  await storage.write('household/amounts', { schemaVersion: 1, amounts: [{ id: 'a', kind: 'condominium', amount: 5 }] });
+  await storage.write('years/2030/vehicle-refuels', { schemaVersion: 1, year: 2030, entries: [{ id: 'r', amount: 5 }] });
+  await migrate(storage);
+  const { schemaVersion, charges } = await storage.read('household/charges');
+  assert.deepEqual([schemaVersion, charges.map(({ kind }) => kind), new Set(charges.map(({ id }) => id)).size], [2, ['refuels', 'maintenance', 'water'], 3]);
+  assert.equal((await storage.read('household/amounts')).amounts[0].dueDay, null);
+  assert.deepEqual((await storage.read('years/2030/vehicle-refuels')).entries, [{ payerId: null, id: 'r', amount: 5 }]);
+  assert.equal(await migrate(storage), null);
 });
 
 test('a closed year keeps who paid it', async () => {

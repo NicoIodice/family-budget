@@ -1,7 +1,7 @@
 // The contracts of a property or of a member, who pays each bill, and how much each one has paid. Parts of the profile.
 import { api } from '../api.js';
 import { parseAmount, sum } from '../budget.js';
-import { chargeOn, chargePeriods, chargeTargets, periodsOf, sameShares, vehiclePeriods } from '../charges.js';
+import { VEHICLE_COSTS, chargeOn, chargePeriods, chargeTargets, periodsOf, sameShares } from '../charges.js';
 import { h } from '../dom.js';
 import { CONTRACT_KINDS, HOUSE_CONTRACTS, placeOf, servicesWithout, slotKey } from '../household.js';
 import { formatCount, formatMoney, formatMonth, formatNumber, formatPlain, formatShortDate, t } from '../i18n.js';
@@ -107,14 +107,14 @@ function paidIn(charge, years) {
  * and a "chooser" of who is in charge, that comes before the list.
  */
 export function payersOf(target, context, periods = chargePeriods(context.state.household.charges, target), {
-  label = 'whoPays', created = 'payer', hint = 'payerHint', addLabel = periods.length ? 'changePayer' : 'setPayer', several, chooser, shown = periods,
+  label = 'whoPays', created = 'payer', hint = 'payerHint', addLabel = periods.length ? 'changePayer' : 'setPayer', addIcon, several, chooser, shown = periods,
 } = {}) {
   const { state, change, contributions } = context;
   const { members } = state.config;
   const about = targetName(target, context);
   const { form, show, place } = itemForm({
     id: `payers-${target.kind}-${target.placeId}`,
-    addLabel,
+    addLabel, addIcon,
     nameOf: () => t(label),
     about,
     build: (charge) => [
@@ -139,45 +139,48 @@ export function payersOf(target, context, periods = chargePeriods(context.state.
       charge.id && iconButton('edit', 'edit', ({ target: clicked }) => show(charge, clicked.closest('li'))));
   };
   return h('div', { class: 'payers', 'data-payers': slotKey(target.kind, target.placeId) },
-    h('h5', {}, t(label)), chooser,
+    h('h5', {}, t(label)), chooser, chooser && place,
     chooser && shown.length > 0 && h('p', { class: 'muted' }, t('inChargeHistory')),
     shown.length > 0 ? h('ul', { class: 'rows' }, shown.toReversed().map(row)) : !chooser && h('p', { class: 'muted' }, t('noPayer')),
-    place);
+    !chooser && place);
 }
 
-/** Who is in charge of the costs of a vehicle: every member, with the one of today marked. Another one is chosen with a click. */
-export function vehiclePayers(car, context) {
+/** Gives something to pay to other members from a day on. What was before is kept, with its days. */
+export function giveCharge(target, periods, { from, shares }) {
+  const [last, before] = [periods.at(-1), periods.at(-2)];
+  if (!from) throw new Error('invalidDate');
+  if (last?.id && from < last.from) throw new Error('chargeBeforeLast');
+  if (!last?.id || from > last.from) return api.addToHousehold('charges', { ...target, from, shares });
+  // On the same day it is a correction. When it goes back to who was before, nothing changed.
+  return before && sameShares(before.shares, shares) ? api.removeFromHousehold('charges', last.id) : api.updateInHousehold('charges', last.id, { ...target, from, shares });
+}
+
+/** Who is in charge of the refuels or of the maintenance of a vehicle: every member, with the one of today marked. Another one is chosen with a click. */
+export function costPayers(target, context) {
   const { state, change, now } = context;
   const { members } = state.config;
-  const target = { kind: 'vehicle', placeId: car.id };
-  const periods = vehiclePeriods(state.household.charges, car);
+  const car = state.household.cars.find(({ id }) => id === target.placeId);
+  const name = targetName(target, context);
+  const periods = periodsOf(state.household, target);
   const words = { label: 'inCharge', created: 'inCharge', hint: 'inChargeHint' };
   if (car.endedOn) return payersOf(target, context, periods, { ...words, addLabel: null }); // it is only history
 
   const today = dateText(now);
   const current = periods.findLast(({ from }) => !from || from <= today);
-  /** Asks to confirm, with the day it starts. What was before is kept, with its days. */
-  const { show } = itemForm({
-    id: `in-charge-${car.id}`,
+  /** Asks to confirm, with the day it starts. */
+  const { show, place } = itemForm({
+    id: `in-charge-${target.kind}-${car.id}`,
     editTitle: 'changeInCharge',
     saveLabel: 'confirmChange',
-    nameOf: () => car.name,
+    nameOf: () => name,
     build: (member) => [
-      h('p', { class: 'full' }, h('strong', {}, t('inChargeNow', { member: member.name, name: car.name }))),
+      h('p', { class: 'full' }, h('strong', {}, t('inChargeNow', { member: member.name, name }))),
       field(t('startDate'), dateInput({ type: 'date', name: 'from', required: true, value: today })),
       h('p', { class: 'muted form-hint' }, [current && t('inChargeBefore', { names: sharesText(current.shares, members) }), t('inChargeHint')].filter(Boolean).join(' ')),
     ],
-    save: (member, { elements }) => change(() => {
-      const from = elements.from.value;
-      const shares = [{ memberId: member.id, percent: 100 }];
-      const [last, before] = [periods.at(-1), periods.at(-2)];
-      if (!from) throw new Error('invalidDate');
-      if (last?.id && from < last.from) throw new Error('chargeBeforeLast');
-      if (!last?.id || from > last.from) return api.addToHousehold('charges', { ...target, from, shares });
-      // On the same day it is a correction. When it goes back to who was before, nothing changed.
-      return before && sameShares(before.shares, shares) ? api.removeFromHousehold('charges', last.id) : api.updateInHousehold('charges', last.id, { ...target, from, shares });
-    }, savedMessage(null, 'inCharge', car.name, related('inCharge', member.name), elements.from.value && related('startDate', formatShortDate(elements.from.value)),
-      current && related('beforeInCharge', sharesText(current.shares, members)))),
+    save: (member, { elements }) => change(() => giveCharge(target, periods, { from: elements.from.value, shares: [{ memberId: member.id, percent: 100 }] }),
+      savedMessage(null, 'inCharge', name, related('inCharge', member.name), elements.from.value && related('startDate', formatShortDate(elements.from.value)),
+        current && related('beforeInCharge', sharesText(current.shares, members)))),
   });
   const choices = currentMembers(members, current?.shares.map(({ memberId }) => memberId));
   const person = (member) => {
@@ -188,8 +191,8 @@ export function vehiclePayers(car, context) {
       h('span', {}, member.name, percent > 0 && percent < 100 && ` ${percentText(percent)}`));
   };
   return payersOf(target, context, periods, {
-    ...words, addLabel: choices.length > 1 && 'shareCharge', several: true, shown: periods.some(({ id }) => id) ? periods : [],
-    chooser: h('div', { class: 'in-charge', role: 'group', 'aria-label': t('inCharge') }, choices.map(person)),
+    ...words, addLabel: choices.length > 1 && 'shareCharge', addIcon: 'share', several: true, shown: periods.some(({ id }) => id) ? periods : [],
+    chooser: [h('div', { class: 'in-charge', role: 'group', 'aria-label': t('inCharge') }, choices.map(person)), place],
   });
 }
 
@@ -341,7 +344,7 @@ export function contractsOf(place, context, catalog) {
 /** The name of what is paid: "Water · House". */
 export function targetName({ kind, placeId }, { state }) {
   const { contracts, houses, cars } = state.household;
-  if (kind === 'vehicle') return cars.find(({ id }) => id === placeId)?.name ?? '?';
+  if (VEHICLE_COSTS.includes(kind)) return `${t(`billKinds.${kind}`)} · ${cars.find(({ id }) => id === placeId)?.name ?? '?'}`;
   const contract = contracts.findLast((item) => item.kind === kind && item.memberId && placeOf(item) === placeId);
   const place = contract ? [contract.phone, nameOf(state.config.members, contract.memberId)].filter(Boolean).join(' · ') : houses.find(({ id }) => id === placeId)?.name;
   return `${t(`billKinds.${kind}`)} · ${place ?? '?'}`;

@@ -1,9 +1,14 @@
 // Charges: who pays each bill and each vehicle, since when, and how much each member has paid. No DOM and no server code.
 import { MONTHS, sum } from './budget.js';
+import { powertrain } from './car.js';
 import { BILL_KINDS, monthsBetween, placeOf, slotKey } from './household.js';
 
-/** What a member can be in charge of: every kind of bill, and a vehicle. */
-export const CHARGE_KINDS = [...BILL_KINDS, 'vehicle'];
+/** What a vehicle costs, each with someone in charge. Its place is the vehicle. */
+export const VEHICLE_COSTS = ['refuels', 'maintenance'];
+/** One without a motor has nothing to fill up. */
+export const costsOf = (car) => VEHICLE_COSTS.filter((kind) => kind !== 'refuels' || powertrain(car));
+/** What a member can be in charge of: every kind of bill, and the costs of a vehicle. */
+export const CHARGE_KINDS = [...BILL_KINDS, ...VEHICLE_COSTS];
 
 export const isSameCharge = (a, b) => a.kind === b.kind && a.placeId === b.placeId;
 
@@ -43,9 +48,16 @@ export function divide(amount, shares) {
 
 const add = (totals, id, amount) => { totals[id] = sum([totals[id] ?? 0, amount]); };
 
+/** Who pays one cost of a vehicle: { shares }, or null. It is the member it says or, without one, who was in charge on its day. */
+export function chargeOfCost({ payerId, date, month }, periods) {
+  if (payerId) return { shares: [{ memberId: payerId, percent: 100 }] };
+  const onDay = date && periods.findLast(({ from }) => !from || from <= date);
+  return onDay || monthlyCharges(Number(month.slice(0, 4)), periods)[Number(month.slice(5)) - 1];
+}
+
 /**
  * How much of the bills and vehicles of a year each member had to pay: { members, unassigned, total, charges, missing }.
- * "charges" says it for each charge, and "missing" says where the unassigned part is: { "water-<house>", "vehicle-<id>", "food" }. A vehicle without a charge belongs to its owner, and each purchase of food says who paid it.
+ * "charges" says it for each charge, and "missing" says where the unassigned part is: { "water-<house>", "refuels-<vehicle>", "food" }. The costs of a vehicle without a charge are of its owner, and each purchase of food says who paid it.
  */
 export function contributions(year, { bills, cars, entries, charges, food = [] }) {
   const result = { members: {}, unassigned: 0, total: 0, charges: {}, missing: {} };
@@ -77,12 +89,10 @@ export function contributions(year, { bills, cars, entries, charges, food = [] }
     months.forEach(({ amount }, month) => count(key, amount, valid[month]));
   }
   for (const car of cars) {
-    const periods = vehiclePeriods(charges, car);
-    const valid = monthlyCharges(year, periods);
-    // A cost has its own day, so it is of who was in charge then.
-    for (const { month, date, amount } of entries.filter((entry) => entry.carId === car.id && entry.month.startsWith(`${year}-`))) {
-      const onDay = date && periods.findLast(({ from }) => !from || from <= date);
-      count(slotKey('vehicle', car.id), amount, onDay || valid[Number(month.slice(5)) - 1]);
+    const periods = Object.fromEntries(VEHICLE_COSTS.map((kind) => [kind, costPeriods(charges, car, kind)]));
+    for (const entry of entries.filter(({ carId, month }) => carId === car.id && month.startsWith(`${year}-`))) {
+      const kind = entry.fuel ? 'refuels' : 'maintenance';
+      count(slotKey(kind, car.id), entry.amount, chargeOfCost(entry, periods[kind]));
     }
   }
   return result;
@@ -92,12 +102,12 @@ export function contributions(year, { bills, cars, entries, charges, food = [] }
 export const chargeTargets = ({ contracts, houses, cars }, isActive) => [
   ...contracts.filter(isActive).map((contract) => ({ kind: contract.kind, placeId: placeOf(contract) })),
   ...houses.filter(isActive).flatMap((house) => [house.ownership === 'rented' && 'rent', house.paysCondominium && 'condominium'].filter(Boolean).map((kind) => ({ kind, placeId: house.id }))),
-  ...cars.filter(({ endedOn }) => isActive({ from: null, to: endedOn })).map((car) => ({ kind: 'vehicle', placeId: car.id })),
+  ...cars.filter(({ endedOn }) => isActive({ from: null, to: endedOn })).flatMap((car) => costsOf(car).map((kind) => ({ kind, placeId: car.id }))),
 ];
 
 /** Who pays something, from the oldest. */
 export const periodsOf = ({ charges, cars }, target) =>
-  (target.kind === 'vehicle' ? vehiclePeriods(charges, cars.find(({ id }) => id === target.placeId)) : chargePeriods(charges, target));
+  (VEHICLE_COSTS.includes(target.kind) ? costPeriods(charges, cars.find(({ id }) => id === target.placeId), target.kind) : chargePeriods(charges, target));
 
 /** What a member still has in their name, or has to pay, after a day. It has to be given to someone else before they leave. */
 export function chargesAfter(memberId, day, household) {
@@ -108,9 +118,9 @@ export function chargesAfter(memberId, day, household) {
   return [...targets.values()].filter((target) => isHeld(target) || isPaid(target));
 }
 
-/** Who pays a vehicle. Until someone is chosen it is its owner, or who it was then when the owner changed after that. */
-export function vehiclePeriods(charges, car) {
-  const periods = chargePeriods(charges, { kind: 'vehicle', placeId: car.id });
+/** Who pays a kind of cost of a vehicle. Until someone is chosen it is its owner, or who it was then when the owner changed after that. */
+export function costPeriods(charges, car, kind) {
+  const periods = chargePeriods(charges, { kind, placeId: car.id });
   const first = (periods.length && car.firstPayerId) || car.ownerId;
   if (!first) return periods;
   return [{ id: null, from: null, to: periods.length ? dayBefore(periods[0].from) : null, shares: [{ memberId: first, percent: 100 }] }, ...periods];

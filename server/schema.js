@@ -96,7 +96,7 @@ function validateAmount(value) {
   return Math.round(value * 100) / 100;
 }
 
-function validateDate(value) {
+export function validateDate(value) {
   if (value === null || value === undefined || value === '') return null;
   const date = typeof value === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(value) ? new Date(`${value}T00:00:00Z`) : null;
   // Comparing the text refuses dates such as 31 February, which JavaScript would move to March.
@@ -236,7 +236,9 @@ export function validateHouseAmount(input, houses, others) {
   const period = validatePeriod(input);
   if (!period.from) throw new ValidationError('invalidDate');
   if (others.some((other) => other.houseId === houseId && other.kind === kind && other.from === period.from)) throw new ValidationError('duplicateAmount', 409);
-  return { houseId, kind, amount, ...period };
+  const dueDay = kind === 'condominium' ? input.dueDay : null;
+  if (kind === 'condominium' && !(Number.isInteger(dueDay) && dueDay >= 1 && dueDay <= 31)) throw new ValidationError('invalidDueDay');
+  return { houseId, kind, amount, dueDay, ...period };
 }
 
 export function validatePeriod(input) {
@@ -311,7 +313,7 @@ export function validateCharge(input, { members, houses, cars, contracts }, othe
   if (!isObject(input) || !CHARGE_KINDS.includes(input.kind)) throw new ValidationError('invalidRequest');
   const { kind, placeId } = input;
   const phones = contracts.filter((contract) => contract.memberId && contract.kind === kind).map((contract) => ({ id: placeOf(contract) }));
-  const places = { vehicle: cars, mobile: [...members, ...houses, ...phones], phoneinsurance: [...members, ...phones] }[kind] ?? houses;
+  const places = { refuels: cars, maintenance: cars, mobile: [...members, ...houses, ...phones], phoneinsurance: [...members, ...phones] }[kind] ?? houses;
   if (!places.some((place) => place.id === placeId)) throw new ValidationError('entryNotFound', 404);
   const shares = validateShares(input.shares, members);
   const from = validateDate(input.from);

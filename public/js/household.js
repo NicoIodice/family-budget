@@ -123,15 +123,29 @@ export function amountPeriods(amounts, houseId, kind) {
   });
 }
 
-/** The amount of each month of a year: the one valid on its first day or, when there is none, the first that starts in it. */
-export function expectedAmounts(year, periods) {
+/** The last of the 12 months that start on a date. */
+export function yearAfter(date) {
+  const [year, month, day] = date.split('-').map(Number);
+  return dayBefore(new Date(Date.UTC(year + 1, month - 1, day)).toISOString().slice(0, 10));
+}
+
+/** The period of each month of a year: the one valid on its first day or, when there is none, the first that starts in it. */
+function monthlyPeriods(year, periods) {
   const active = periods.map((period) => monthsBetween(year, period));
   return MONTHS.map((_, month) => {
     const first = `${year}-${String(month + 1).padStart(2, '0')}-01`;
     const valid = periods.filter((_period, index) => active[index][month]);
-    return (valid.find(({ from }) => from <= first) ?? valid[0])?.amount ?? null;
+    return valid.find(({ from }) => from <= first) ?? valid[0] ?? null;
   });
 }
+export const expectedAmounts = (year, periods) => monthlyPeriods(year, periods).map((period) => period?.amount ?? null);
+
+/** The last day to pay in each month of a year, or null. A month without that day ends before. */
+export const dueDates = (year, periods) => monthlyPeriods(year, periods).map((period, month) => {
+  if (!period?.item.dueDay) return null;
+  const day = Math.min(period.item.dueDay, new Date(Date.UTC(year, month + 1, 0)).getUTCDate());
+  return [year, month + 1, day].map((part) => String(part).padStart(2, '0')).join('-');
+});
 
 /** A year of bills without any value. */
 export const emptyBills = () => ({ months: MONTHS.map(() => ({ amount: null, paid: false })) });
@@ -141,7 +155,7 @@ const hasData = (data, key) => Boolean(data.bills[key]?.months.some((month) => m
 /**
  * The bills to show for a year: those with a contract in it, or with amounts in the data of the years given.
  * { key, kind, placeId, house, member, providers, active, expected }, with the house or the member (and the name of the phone) it belongs to, where "active" says which months have a contract, and "expected"
- * the amount defined for each month, of a rent, a condominium or the contract of a member.
+ * the amount defined for each month, of a rent, a condominium or the contract of a member. A condominium also has "due", the last day to pay each month.
  */
 export function billSlots(year, { houses, contracts, amounts = [], members = [] }, ...years) {
   const ofHouses = houses.flatMap((house) => BILL_KINDS.flatMap((kind) => {
@@ -161,6 +175,7 @@ export function billSlots(year, { houses, contracts, amounts = [], members = [] 
     return [{
       key, kind, placeId: house.id, house, member: null, active,
       expected: expectedAmounts(year, defined).map((amount, month) => (active[month] ? amount : null)),
+      ...(kind === 'condominium' && { due: dueDates(year, defined).map((date, month) => (active[month] ? date : null)) }),
       providers: !CONTRACT_KINDS.includes(kind) ? [] : [...new Set((valid.length ? valid : own.slice(-1)).map((contract) => contract.provider))],
     }];
   }));

@@ -1,4 +1,5 @@
 // Everything that opens over the page in the style of the application: hints, form messages and calendars.
+import { showInvalid, unmarkField } from './problems.js';
 import { h, svg } from './dom.js';
 import { formatMonth, monthName, t, weekdayName } from './i18n.js';
 
@@ -52,9 +53,11 @@ export function installPopups() {
   for (const event of ['focusout', 'pointerdown', 'input']) document.addEventListener(event, hideTip);
   document.addEventListener('scroll', () => { hideTip(); closeMenu(); }, true);
   document.addEventListener('keydown', ({ key }) => { if (key === 'Escape') hideTip(); });
+  for (const event of ['input', 'change']) document.addEventListener(event, ({ target }) => unmarkField(target));
   document.addEventListener('invalid', (event) => {
     event.preventDefault();
     const { target } = event;
+    showInvalid(target);
     if (target.form && [...target.form.elements].find((item) => item.validity && !item.validity.valid) !== target) return;
     target.focus();
     showTip(target, t(target.validity.valueMissing ? 'fillIn' : 'invalidValue'));

@@ -2,6 +2,7 @@
 import { h } from '../dom.js';
 import { t } from '../i18n.js';
 import { actionIcon } from '../icons.js';
+import { clearProblem } from '../problems.js';
 import { createDialog } from '../popups.js';
 
 export const button = (key, onclick, className) => h('button', { type: 'button', class: className, onclick }, t(key));
@@ -70,8 +71,8 @@ function putInPopup(form, { title, about, wide, onclose }) {
   dialog.append(h('div', {},
     h('div', { class: 'page-head' }, h('h2', { id: `${form.id}-title` }, title), button('close', close)),
     about && h('p', { class: 'muted' }, about),
-    form,
-    h('p', { class: 'problem negative', role: 'alert' })));
+    h('p', { class: 'problem negative', role: 'alert' }),
+    form));
   dialog.addEventListener('close', onclose);
   open();
   return close;
@@ -84,11 +85,12 @@ export const iconButton = (icon, key, onclick, className = '') =>
 /**
  * A form in a popup, that adds an item or edits the one passed to show(item, target). "place" goes in the page, with the
  * button that adds or, without "addLabel", empty. When the page is already a popup, the form opens inside it: where the
- * button is or, to edit, in the place of the target, such as a row of a list. "alwaysOpen" shows it there without a button.
+ * button is or, to edit, in the place of the target, such as a row of a list. "alwaysOpen" shows it there without a button,
+ * and "addIcon" makes the button a drawing.
  * "about" says in the popup what the item is for, and nameOf(item) which one is edited. save(item, form) gives a promise
  * that is true when it was saved.
  */
-export function itemForm({ id, build, save, remove, addLabel, saveLabel = 'save', removeLabel = 'remove', editTitle = 'edit', nameOf = (item) => item.name, about, wide = false, alwaysOpen = false }) {
+export function itemForm({ id, build, save, remove, addLabel, addIcon, saveLabel = 'save', removeLabel = 'remove', editTitle = 'edit', nameOf = (item) => item.name, about, wide = false, alwaysOpen = false }) {
   const form = h('form', { class: 'entry-form', id: `${id}-form` });
   const place = h('div', { class: 'form-place' });
   let leave = null; // takes the form out of where it is open
@@ -99,7 +101,10 @@ export function itemForm({ id, build, save, remove, addLabel, saveLabel = 'save'
     leave = null;
     undo?.();
     if (alwaysOpen) open(undefined);
-    else place.replaceChildren(...(addLabel ? [h('button', { type: 'button', id: `${id}-add`, onclick: () => show() }, t(addLabel))] : []));
+    else if (addIcon && addLabel) {
+      place.replaceChildren(iconButton(addIcon, addLabel, () => show()));
+      place.firstChild.id = `${id}-add`;
+    } else place.replaceChildren(...(addLabel ? [h('button', { type: 'button', id: `${id}-add`, onclick: () => show() }, t(addLabel))] : []));
   }
 
   function fill(item) {
@@ -107,8 +112,7 @@ export function itemForm({ id, build, save, remove, addLabel, saveLabel = 'save'
       event.preventDefault();
       if (saving) return; // pressing twice would add it twice
       saving = true;
-      const problem = form.closest('dialog')?.querySelector('.problem');
-      if (problem) problem.textContent = '';
+      clearProblem(form.closest('dialog'));
       try {
         const popup = leave;
         const saved = await save(item, form);

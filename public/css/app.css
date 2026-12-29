@@ -242,7 +242,9 @@ input.cell { min-height: 28px; padding: 0 4px; border-color: var(--line); border
 .popup .page-head { align-items: center; }
 .receipt .status { margin-top: 12px; }
 .receipt .entry-form { padding-top: 14px; border-top: 1px solid var(--line); }
-.popup .problem { position: sticky; bottom: -22px; margin: 12px -22px -22px; padding: 10px 22px; background: var(--surface); }
+.popup .problem { position: sticky; z-index: 2; top: -22px; margin: 12px -22px; padding: 10px 22px; background: color-mix(in srgb, var(--danger) 14%, var(--surface)); font-weight: 600; }
+:is(input, select)[aria-invalid='true'] { border-color: var(--danger); box-shadow: 0 0 0 1px var(--danger); }
+fieldset[aria-invalid='true'] { outline: 2px solid var(--danger); outline-offset: 6px; border-radius: 4px; }
 .popup .problem:empty { display: none; }
 .charge-popup { width: min(640px, calc(100vw - 24px)); }
 .charge-popup :is(.entry-form, .fields) { grid-template-columns: repeat(2, minmax(0, 1fr)); }
@@ -353,6 +355,8 @@ select:disabled::picker-icon { display: none; }
 .payers .rows > li { padding: 4px 0; border-bottom: 0; }
 .payers > .form-place { margin-top: 6px; }
 .in-charge { display: flex; flex-wrap: wrap; gap: 8px; margin: 8px 0; }
+.in-charge:has(+ .form-place + .form-place > .icon-button) { display: inline-flex; margin-right: 8px; vertical-align: middle; }
+.payers > .form-place:has(> .icon-button) { display: inline-block; margin-top: 0; vertical-align: middle; }
 .person { display: flex; align-items: center; gap: 8px; min-height: 44px; padding: 4px 14px 4px 5px; border-radius: 999px; }
 .person[aria-pressed='true'] { border-color: var(--accent); background: var(--soft); color: var(--accent); font-weight: 600; }
 .person-picture { display: grid; flex: none; place-items: center; width: 34px; height: 34px; border-radius: 50%; background: var(--soft); color: var(--accent); }
@@ -383,7 +387,7 @@ select:disabled::picker-icon { display: none; }
 .mini.charge-tile { border-color: var(--line); background: var(--surface); color: var(--text); }
 .mini.charge-tile:hover { border-color: var(--accent); color: var(--accent); }
 .mini.ended, .mini.charge-tile.ended { border-style: dashed; border-color: var(--line); background: var(--raised); color: var(--muted); }
-.insurance { margin: 0; }
+.insurance, .condominium { margin: 0; }
 .unassigned { margin-top: 16px; padding: 10px 14px; border-radius: 10px; background: var(--warning-soft); font-size: 0.92rem; }
 .unassigned ul { display: flex; flex-wrap: wrap; gap: 4px 18px; margin-top: 4px; list-style: none; }
 .unassigned .link { color: var(--text); text-align: left; }
@@ -492,7 +496,7 @@ input[type='radio'] { accent-color: var(--accent); margin: 0; }
   .member-parts { grid-template-columns: minmax(0, 1fr); }
   .popup { padding: 16px; }
   .charge-popup .field { grid-column: 1 / -1; }
-  .popup .problem { bottom: -16px; margin: 12px -16px -16px; padding: 10px 16px; }
+  .popup .problem { top: -16px; margin: 12px -16px; padding: 10px 16px; }
 
   .entry-form, .fields { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .entry-form .field:has(.picker, [name='type'], [name='ownership'], [name='carId'], [name='gender'], [name='taxRole'], [name='kind'], [name='holderId'], [name='payer'], [name='linkedTo']) { grid-column: 1 / -1; }

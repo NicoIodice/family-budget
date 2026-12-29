@@ -368,7 +368,7 @@ test('refuels and maintenance are checked, saved and removed', async (t) => {
 
   const refuel = { carId: car.id, fuel: 'lpg', date: '2030-12-27', month: '2031-01', km: 1000, price: 0.924, amount: 34.84 };
   const [status, saved] = await call('POST', 'refuels', refuel);
-  assert.deepEqual([status, saved], [201, { id: saved.id, ...refuel }]);
+  assert.deepEqual([status, saved], [201, { id: saved.id, ...refuel, payerId: null }]);
   for (const [change, code, error] of [[{ carId: 'x' }, 404, 'carNotFound'], [{ fuel: 'diesel' }, 400, 'invalidFuel'], [{ price: -1 }, 400, 'invalidPrice'],
     [{ km: 1.5 }, 400, 'invalidKm'], [{ km: null }, 400, 'invalidKm'], [{ month: '2031-13' }, 400, 'invalidMonth'], [{ date: '' }, 400, 'invalidDate'], [{ amount: null }, 400, 'invalidAmount']]) {
     await refuse('POST', 'refuels', { ...refuel, ...change }, code, error);

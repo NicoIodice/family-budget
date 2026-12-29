@@ -1045,6 +1045,16 @@ test('the profile: members, houses, contracts and cars', async (t) => {
     assert.match(endName(), /^Até$/);
     assert.deepEqual([isHidden(), input('house', 'to').value], [false, '']); // a sale is not the end of a rent
     assert.equal(input('house', 'paysCondominium').checked, false);
+    // Nobody is chosen at first. The mistake is at the top, with the field in red until it is corrected.
+    assert.equal(document.querySelectorAll('#house-form [name="residents"]:checked').length, 0);
+    submit('house');
+    const group = () => input('house', 'residents').closest('fieldset');
+    await until(() => group().getAttribute('aria-invalid') === 'true');
+    assert.match($('dialog .problem').textContent, /pelo menos uma pessoa/);
+    assert.ok($('dialog .problem').compareDocumentPosition($('#house-form')) & 4); // the form comes after
+    await until(() => true);
+    for (const { value } of document.querySelectorAll('#house-form [name="residents"]')) tick('house', 'residents', value);
+    assert.equal(group().hasAttribute('aria-invalid'), false);
     submit('house');
     await until(() => $('#houses .item') && !$('dialog'));
     assert.match($('.toast').textContent, /^Novo imóvel criado: Casa <b>Quem vive nele: Ana, Rui/);
@@ -1361,7 +1371,7 @@ test('the profile: members, houses, contracts and cars', async (t) => {
   await t.test('only what has to be filled in has a mark', () => {
     open('house');
     const marked = [...document.querySelectorAll('#house-form .star')].map((mark) => mark.parentElement.textContent);
-    assert.deepEqual(marked, ['Nome do imóvel *', 'Quem vive nele *']);
+    assert.deepEqual(marked, ['Nome do imóvel *', 'Quem vive nele *', 'Valor por mês *', 'Pagar até ao dia *', 'Desde *']);
     assert.match($('#house-form .required-note').textContent, /Obrigatório/);
     cancel('house');
   });
@@ -1470,41 +1480,93 @@ test('the profile: members, houses, contracts and cars', async (t) => {
     assert.deepEqual((await store.getPictures()).members, {});
   });
 
-  await t.test('who is in charge of a vehicle is chosen by picture, confirmed, and stays in the history', async () => {
+  await t.test('the owner of a vehicle is in charge of its refuels and maintenance, which are given to others in the row of the member', async () => {
     const { id: placeId, ownerId } = (await store.getHousehold()).cars[0];
-    const people = () => [...document.querySelectorAll('[data-car] .person')];
+    const rui = (await store.getMembers()).find(({ name }) => name === 'Rui');
+    const tiles = (id) => [...document.querySelectorAll(`[data-member="${id}"] .charge-tile`)].filter((tile) => /Clio/.test(tile.dataset.tip));
+    const names = (id) => tiles(id).map((tile) => tile.dataset.tip);
+    const people = () => [...document.querySelectorAll('dialog .person')];
     const chosen = () => people().filter((person) => person.getAttribute('aria-pressed') === 'true').map((person) => person.textContent);
-    const saved = async () => (await store.getHousehold()).charges.filter((charge) => charge.kind === 'vehicle');
-    const id = `in-charge-${placeId}`;
-    assert.equal($('[data-car] .payers h5').textContent, 'Responsável pelo encargo');
-    assert.deepEqual(chosen(), ['Ana']);
-    people().find((person) => person.textContent === 'Ana').click(); // already in charge
-    assert.equal($('dialog'), null);
+    const saved = async (kind) => (await store.getHousehold()).charges.filter((charge) => charge.kind === kind).map(({ from, shares }) => [from, shares.map(({ memberId, percent }) => (memberId === ownerId ? `ana ${percent}` : `rui ${percent}`)).join()]);
+    assert.equal($('[data-car] .payers'), null); // it is not in the vehicle
+    assert.deepEqual([names(ownerId), names(rui.id)], [['Abastecimentos · Renault Clio', 'Manutenções · Renault Clio'], []]);
+    assert.deepEqual(tiles(ownerId).map((tile) => tile.querySelector('svg').dataset.kind), ['refuels', 'maintenance']);
 
-    const choose = (name) => people().find((person) => person.textContent === name).click();
-    choose('Rui');
+    const id = `in-charge-refuels-${placeId}`;
+    tiles(ownerId)[0].click();
+    assert.deepEqual([$('dialog h2').textContent, chosen()], ['Abastecimentos · Renault Clio', ['Ana']]);
+    assert.equal($('dialog [aria-label="Dividir por várias pessoas"]').textContent, ''); // only a drawing, with a hint
+    people().find((person) => person.textContent === 'Rui').click();
     assert.match($('dialog').textContent, /Rui passa a ser responsável.*Ana fica no histórico/);
     const today = input(id, 'from').value;
-    assert.match(today, /^\d{4}-\d\d-\d\d$/);
-    cancel(id);
-    assert.deepEqual([chosen(), await saved()], [['Ana'], []]);
-    choose('Rui');
     submit(id);
-    await until(() => chosen().join() === 'Rui' && !$('dialog'));
-    assert.match($('.toast').textContent, /^Novo responsável pelo encargo: Renault Clio.*Antes: Ana/);
-    assert.deepEqual((await saved()).map(({ from, shares }) => [from, shares[0].memberId === ownerId]), [[today, false]]);
-    assert.match(texts('[data-car] .payers li')[1], /^Ana .*até/);
+    await until(() => names(rui.id).length === 1 && !$('dialog'));
+    assert.match($('.toast').textContent, /^Novo responsável pelo encargo: Abastecimentos · Renault Clio.*Antes: Ana/);
+    assert.deepEqual([names(ownerId), names(rui.id), await saved('refuels'), await saved('maintenance')],
+      [['Manutenções · Renault Clio'], ['Abastecimentos · Renault Clio'], [[today, 'rui 100']], []]);
 
     // The date cannot be before the last change, and going back on the same day leaves nothing.
-    choose('Ana');
+    tiles(rui.id)[0].click();
+    assert.match(texts('dialog .payers li')[1], /^Ana .*até/);
+    people().find((person) => person.textContent === 'Ana').click();
     type(id, { from: '2001-01-01' });
     submit(id);
     await until(() => /última mudança/.test($('dialog .problem').textContent));
+    assert.equal(input(id, 'from').getAttribute('aria-invalid'), 'true');
     await until(() => true);
     type(id, { from: today });
     submit(id);
-    await until(() => chosen().join() === 'Ana' && !$('dialog'));
-    assert.deepEqual(await saved(), []);
+    await until(() => names(rui.id).length === 0 && !$('dialog'));
+    assert.deepEqual(await saved('refuels'), []);
+
+    // Anything of the family can be added to a member, alone or with a part.
+    $(`[data-member="${rui.id}"] [aria-label="Adicionar encargo"]`).click();
+    const kinds = [...input('charge', 'kind').options].map((option) => option.textContent);
+    assert.ok(kinds[0] === 'Novo telemóvel' && kinds.includes('Manutenções') && kinds.includes('Renda'), kinds.join());
+    type('charge', { kind: 'maintenance' });
+    assert.match($('#charge-form').textContent, /Agora paga: Ana/);
+    type('charge', { payer: 'several', [`share-${ownerId}`]: '60', [`share-${rui.id}`]: '30' });
+    submit('charge');
+    await until(() => /somar 100/.test($('dialog .problem').textContent));
+    await until(() => true);
+    type('charge', { [`share-${rui.id}`]: '40' });
+    submit('charge');
+    await until(() => names(rui.id).length === 1 && !$('dialog'));
+    assert.deepEqual([names(rui.id), await saved('maintenance')], [['Manutenções · Renault Clio · paga 40%'], [[today, 'ana 60,rui 40']]]);
+    await store.removeHouseholdItem('charges', (await store.getHousehold()).charges.find(({ kind }) => kind === 'maintenance').id);
+    await main.start();
+
+    // Another member can pay a single cost.
+    await go('car');
+    openForm('maintenance');
+    const options = () => [...input('maintenance', 'payerId').options].map((option) => option.textContent);
+    assert.deepEqual(options(), ['Ana (responsável)', 'Rui']);
+    type('maintenance', { type: 'repair', date: `${YEAR}-02-03`, amount: '15', payerId: rui.id });
+    submit('maintenance');
+    await until(() => /Rui/.test($('#maintenance tbody')?.textContent) && !$('dialog'));
+    const [cost] = (await store.getCar()).maintenance;
+    assert.equal(cost.payerId, rui.id);
+    await store.removeCarEntry('maintenance', cost.id);
+    await go('profile');
+    await main.start();
+  });
+
+  await t.test('a new owner pays the costs from the day chosen', async () => {
+    const [ana, rui] = await store.getMembers();
+    const car = (await store.getHousehold()).cars[0];
+    $('[data-car] [aria-label="Editar"]').click();
+    const block = () => input('vehicle', 'chargesFrom').closest('.fields');
+    assert.equal(block().hidden, true);
+    type('vehicle', { ownerId: rui.id });
+    assert.equal(block().hidden, false);
+    submit('vehicle');
+    await until(() => /Responsável pelo encargo: Rui \(Abastecimentos, Manutenções\)/.test($('.toast')?.textContent) && !$('dialog'));
+    const { charges, cars } = await store.getHousehold();
+    const own = charges.filter(({ placeId }) => placeId === car.id);
+    assert.deepEqual([own.map(({ kind }) => kind), cars[0].firstPayerId], [['refuels', 'maintenance'], ana.id]);
+    for (const { id } of own) await store.removeHouseholdItem('charges', id);
+    await store.updateHouseholdItem('cars', car.id, { ...cars[0], ownerId: ana.id });
+    await main.start();
   });
 
   await t.test('who has a house or a car is not deleted, and leaves after someone else pays', async () => {
@@ -1515,14 +1577,14 @@ test('the profile: members, houses, contracts and cars', async (t) => {
     await until(() => /usa ou possui um imóvel, ou tem um veículo.*histórico/.test($('dialog .problem').textContent));
     // What is still theirs is listed, and leads to where it is given to someone else.
     const list = () => [...document.querySelectorAll('#end-member-form .billsToPay .link')]; // it changes with the date
-    assert.ok(list().some((link) => link.textContent === 'Renault Clio'), list().map((link) => link.textContent).join());
+    assert.ok(list().some((link) => link.textContent === 'Abastecimentos · Renault Clio'), list().map((link) => link.textContent).join());
     await until(() => true);
     type('end-member', { reason: 'other', date: `${YEAR}-12-31` });
     submit('end-member');
     await until(() => /ainda paga/.test($('dialog .problem').textContent));
-    list().find((link) => link.textContent === 'Renault Clio').click();
-    assert.equal($('dialog'), null);
-    assert.equal(document.activeElement.dataset.payers, `vehicle-${carId}`);
+    list().find((link) => link.textContent === 'Abastecimentos · Renault Clio').click();
+    assert.equal($('dialog .payers').dataset.payers, `refuels-${carId}`);
+    $('dialog .page-head button').click();
   });
 
   await t.test('with two houses, the expenses show one of them or all together', async () => {

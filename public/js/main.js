@@ -4,6 +4,7 @@ import { movableCards } from './cards.js';
 import { h, svg } from './dom.js';
 import { errorText, setLanguage, t } from './i18n.js';
 import { installPopups } from './popups.js';
+import { showProblem } from './problems.js';
 import { carView } from './views/car.js';
 import { closedNotice, closingView, notices } from './views/closing.js';
 import { expensesView } from './views/expenses.js';
@@ -84,7 +85,7 @@ function showError(error) {
   // An open popup covers the page, so it shows its own message.
   const problem = [...document.querySelectorAll('dialog .problem')].at(-1);
   if (problem) {
-    problem.textContent = errorText(error);
+    showProblem(problem.closest('dialog'), error);
     return;
   }
   showMessage(errorText(error)); // stays until it is closed, so that it can be read

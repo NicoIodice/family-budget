@@ -273,7 +273,7 @@ test('a folder where the settings were together is converted, with its closed ye
       [['car', 'none', 'petrol,lpg'], ['car', 'hev', 'petrol'], ['car', 'phev', 'diesel,electric'], ['car', 'bev', 'electric']]);
     assert.ok(list.every((item) => !('plugIn' in item)));
   }
-  assert.deepEqual([closing.schemaVersion, closing.amounts, closing.houses[0].type, closing.members[0].taxRole], [3, [], null, null]);
+  assert.deepEqual([closing.schemaVersion, closing.amounts, closing.houses[0].type, closing.members[0].taxRole], [4, [], null, null]);
   assert.deepEqual(closing.charges, []);
   assert.deepEqual((await store.getHousehold()).houses, [{ owners: [], mainHome: false, address: emptyAddress(), taxRecord: emptyTaxRecord(), type: null, ...house }]);
   assert.equal((await store.getMembers())[0].nif, null);
@@ -411,7 +411,7 @@ test('the end of a property that was bought is its sale, and only a home needs w
 test('a new rent or condominium ends the one before it, and opens it again when it is removed', async () => {
   const store = newStore();
   const { id: houseId } = await dummyHouse(store);
-  const add = (from, amount, more) => store.addHouseholdItem('amounts', { houseId, kind: 'condominium', from, amount, ...more });
+  const add = (from, amount, more) => store.addHouseholdItem('amounts', { houseId, kind: 'condominium', from, amount, dueDay: 8, ...more });
   const periods = async () => amountPeriods((await store.getHousehold()).amounts, houseId, 'condominium').map(({ amount, from, to }) => [amount, from, to]);
   await add('2029-01-01', 40);
   const { id } = await add('2030-03-01', 45.5);
@@ -424,7 +424,17 @@ test('a new rent or condominium ends the one before it, and opens it again when 
     [() => add('2029-01-01', 1), 'duplicateAmount'], [() => add('2031-01-01', 0), 'invalidAmount'], [() => add(null, 1), 'invalidDate'],
     [() => add('2031-01-01', 1, { to: '2030-01-01' }), 'invalidPeriod'], [() => add('2031-01-01', 1, { houseId: 'x' }), 'houseNotFound'],
     [() => add('2031-01-01', 1, { kind: 'x' }), 'invalidRequest'],
+    ...[null, 0, 32, 1.5, '8'].map((dueDay) => [() => add('2031-01-01', 1, { dueDay }), 'invalidDueDay']),
   ]);
+  assert.equal((await add('2031-01-01', 300, { kind: 'rent' })).dueDay, null);
+});
+
+test('the condominium has a last day to pay in each month', () => {
+  const amount = (from, dueDay) => ({ houseId: 'a', kind: 'condominium', amount: 5, from, to: null, dueDay });
+  const amounts = [amount('2030-02-01', 31), amount('2030-04-01', 8), amount('2030-12-01', null)];
+  const [slot] = billSlots(2030, { houses: [{ id: 'a', ownership: 'owned', paysCondominium: true, residents: [], from: null, to: '2030-06-30' }], contracts: [], amounts });
+  assert.deepEqual(slot.due.slice(0, 7), [null, '2030-02-28', '2030-03-31', '2030-04-08', '2030-05-08', '2030-06-08', null]);
+  assert.equal(slot.due[11], null); // saved before there was a last day
 });
 
 test('the rent is a bill while the house is rented, with the amount of each month', () => {

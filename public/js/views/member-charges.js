@@ -1,20 +1,17 @@
 // What each member is in charge of, as small cards in their row, with a popup to add a charge and another for each phone.
 import { api } from '../api.js';
 import { parseAmount, sum } from '../budget.js';
-import { chargeOn } from '../charges.js';
+import { CHARGE_KINDS, VEHICLE_COSTS, chargeOn, periodsOf } from '../charges.js';
 import { h } from '../dom.js';
-import { BILL_KINDS, phoneLines, placeOf, slotKey } from '../household.js';
-import { formatMoney, t } from '../i18n.js';
-import { billIcon, phoneIcon, vehicleIcon } from '../icons.js';
+import { phoneLines, placeOf, slotKey } from '../household.js';
+import { formatMoney, formatShortDate, t } from '../i18n.js';
+import { billIcon, phoneIcon } from '../icons.js';
 import { createDialog, dateInput } from '../popups.js';
 import {
-  amountField, contractName, contractsOf, currentCharges, dateText, goTo, holderSelect, nameOf, namesOfShares, payerFields, percentText, providerInput, readShares, relatedField, sharesText, targetName,
+  amountField, contractName, contractsOf, costPayers, currentCharges, dateText, giveCharge, goTo, holderSelect, nameOf, namesOfShares, payerFields, percentText, providerInput, readShares, relatedField, sharesText, targetName,
 } from './charges.js';
 import { related, savedMessage } from './messages.js';
 import { button, field, itemForm, markSent, options } from './forms.js';
-
-/** What can be added to a member. A phone can come with its insurance. */
-const NEW_CHARGES = ['mobile'];
 
 /** A small square card with a drawing. What it is appears as a hint, and is read aloud. */
 export const tile = ({ className, about, icon, onclick }) =>
@@ -30,55 +27,115 @@ function openPopup(context, { title, about, draw }) {
   };
   dialog.append(h('div', {},
     h('div', { class: 'page-head' }, h('h2', { id: 'charge-title' }, title), button('close', close)),
+    h('p', { class: 'problem negative', role: 'alert' }),
     about && h('p', { class: 'muted' }, about),
-    draw({ ...context, change }),
-    h('p', { class: 'problem negative', role: 'alert' })));
+    draw({ ...context, change })));
   open();
 }
 
-/** Adds a charge to a member. */
-export function openNewCharge(member, context, catalog) {
+/** A new phone, that can come with its insurance. */
+function newPhone(member, context, catalog) {
   const { members } = context.state.config;
+  const provider = providerInput(catalog, () => 'mobile');
+  const insurer = providerInput(catalog, () => 'phoneinsurance', undefined, 'insurer');
+  const insurance = h('fieldset', { class: 'insurance', hidden: true, disabled: true }, h('div', { class: 'fields' },
+    field(t('insurer'), insurer, 'wide'), amountField(null, 'insuranceAmount')));
+  const isInsured = h('input', { type: 'checkbox', name: 'isInsured', onchange: () => {
+    insurance.hidden = !isInsured.checked;
+    insurance.disabled = insurance.hidden;
+  } });
+  return {
+    fields: [
+      field(t('phoneName'), h('input', { name: 'phone', maxlength: 40, autocomplete: 'off', placeholder: t('phoneExample') }), 'wide'),
+      field(t('provider'), provider, 'wide'),
+      amountField(null),
+      field(t('contractDate'), dateInput({ type: 'date', name: 'from', required: true })),
+      relatedField(context, null, (name) => { provider.querySelector('input').value = name; }),
+      field(t('holder'), holderSelect(members, member.id), 'wide'),
+      payerFields(members, [{ memberId: member.id, percent: 100 }]).fields,
+      h('label', { class: 'full check' }, isInsured, t('hasInsurance')), insurance,
+      h('p', { class: 'muted full' }, `${t('phoneHint')} ${t('amountHint')}`),
+    ],
+    save: (form) => {
+      const { elements } = form;
+      return api.addToHousehold('contracts', {
+        memberId: member.id, kind: 'mobile', phone: elements.phone.value, provider: elements.provider.value, amount: parseAmount(elements.amount.value),
+        holderId: elements.holderId.value, linkedTo: elements.linkedTo?.value || null, from: elements.from.value || null, to: null, shares: readShares(form, members),
+        ...(elements.isInsured.checked && { insurance: { provider: elements.insurer.value, amount: parseAmount(elements.insuranceAmount.value) } }),
+      });
+    },
+    message: (form) => {
+      const { elements } = form;
+      return savedMessage(null, 'contract', contractName('mobile', elements.provider.value), related('member', member.name), related('holder', nameOf(members, elements.holderId.value)),
+        related('whoPays', namesOfShares(form, members)), elements.linkedTo?.value && related('relatedTo', elements.linkedTo.selectedOptions[0].textContent),
+        elements.isInsured.checked && related('insurer', elements.insurer.value));
+    },
+  };
+}
+
+/** Something that already exists, such as the water of a property or the refuels of a vehicle, which the member pays from a day on. */
+function takeOver(targets, member, context) {
+  const { state, now } = context;
+  const { members } = state.config;
+  const keyOf = ({ kind, placeId }) => slotKey(kind, placeId);
+  const chosen = () => targets.find((target) => keyOf(target) === select.value);
+  const before = h('p', { class: 'muted full', role: 'status' });
+  const select = h('select', { name: 'target', onchange: () => update() }, options(targets.map(keyOf), null, (key) => targets.find((target) => keyOf(target) === key).name));
+  const update = () => {
+    const { shares } = chosen();
+    before.textContent = `${shares.length ? t('paysNow', { names: sharesText(shares, members) }) : t('noPayer')} ${t('takeOverHint')}`;
+  };
+  update();
+  return {
+    fields: [
+      field(t('whatToPay'), select, 'wide'),
+      payerFields(members, [{ memberId: member.id, percent: 100 }]).fields,
+      field(t('startDate'), dateInput({ type: 'date', name: 'from', required: true, value: dateText(now) })), before,
+    ],
+    save: (form) => {
+      const { kind, placeId } = chosen();
+      return giveCharge({ kind, placeId }, periodsOf(state.household, { kind, placeId }), { from: form.elements.from.value, shares: readShares(form, members) });
+    },
+    message: (form) => {
+      const { name, shares } = chosen();
+      const { value } = form.elements.from;
+      return savedMessage(null, 'payer', name, related('whoPays', namesOfShares(form, members)), value && related('startDate', formatShortDate(value)),
+        shares.length > 0 && related('beforeInCharge', sharesText(shares, members)));
+    },
+  };
+}
+
+const NEW_PHONE = 'new-phone';
+/** Adds a charge to a member: a new phone, or anything of the family that they do not pay alone yet. */
+export function openNewCharge(member, context, catalog) {
+  const others = currentCharges(context).filter(({ shares }) => !(shares.length === 1 && shares[0].memberId === member.id));
+  const kinds = CHARGE_KINDS.filter((kind) => others.some((target) => target.kind === kind));
   openPopup(context, {
     title: t('newChargeOf', { name: member.name }),
     draw: ({ change }) => {
-      const { form, place } = itemForm({
+      let part = null;
+      const { place } = itemForm({
         id: 'charge',
         addLabel: 'addCharge',
         alwaysOpen: true,
         build: () => {
-          const provider = providerInput(catalog, () => 'mobile');
-          const insurer = providerInput(catalog, () => 'phoneinsurance', undefined, 'insurer');
-          const insurance = h('fieldset', { class: 'insurance', hidden: true, disabled: true }, h('div', { class: 'fields' },
-            field(t('insurer'), insurer, 'wide'), amountField(null, 'insuranceAmount')));
-          const isInsured = h('input', { type: 'checkbox', name: 'isInsured', onchange: () => {
-            insurance.hidden = !isInsured.checked;
-            insurance.disabled = insurance.hidden;
-          } });
-          return [
-            field(t('chargeKind'), h('select', { name: 'kind' }, options(NEW_CHARGES, null, (kind) => t(`billKinds.${kind}`))), 'wide'),
-            field(t('phoneName'), h('input', { name: 'phone', maxlength: 40, autocomplete: 'off', placeholder: t('phoneExample') }), 'wide'),
-            field(t('provider'), provider, 'wide'),
-            amountField(null),
-            field(t('contractDate'), dateInput({ type: 'date', name: 'from', required: true })),
-            relatedField(context, null, (name) => { provider.querySelector('input').value = name; }),
-            field(t('holder'), holderSelect(members, member.id), 'wide'),
-            payerFields(members, [{ memberId: member.id, percent: 100 }]).fields,
-            h('label', { class: 'full check' }, isInsured, t('hasInsurance')), insurance,
-            h('p', { class: 'muted form-hint' }, `${t('phoneHint')} ${t('amountHint')}`),
-          ].flat();
-        },
-        save: (_item, { elements }) => change(() => {
-          const input = {
-            memberId: member.id, kind: elements.kind.value, phone: elements.phone.value, provider: elements.provider.value, amount: parseAmount(elements.amount.value),
-            holderId: elements.holderId.value, linkedTo: elements.linkedTo?.value || null, from: elements.from.value || null, to: null, shares: readShares(form, members),
-            ...(elements.isInsured.checked && { insurance: { provider: elements.insurer.value, amount: parseAmount(elements.insuranceAmount.value) } }),
+          const fields = h('div', { class: 'fields full' });
+          const show = (kind) => {
+            part = kind === NEW_PHONE ? newPhone(member, context, catalog) : takeOver(others.filter((target) => target.kind === kind), member, context);
+            fields.replaceChildren(...part.fields.flat().filter(Boolean));
           };
+          show(NEW_PHONE);
+          return [
+            field(t('chargeKind'), h('select', { name: 'kind', onchange: ({ target }) => show(target.value) },
+              h('option', { value: NEW_PHONE }, t('newPhone')), options(kinds, null, (kind) => t(`billKinds.${kind}`))), 'wide'),
+            fields,
+          ];
+        },
+        save: (_item, form) => change(() => {
+          const saved = part.save(form);
           markSent(form);
-          return api.addToHousehold('contracts', input);
-        }, savedMessage(null, 'contract', contractName(elements.kind.value, elements.provider.value), related('member', member.name), related('holder', nameOf(members, elements.holderId.value)),
-          related('whoPays', namesOfShares(form, members)), elements.linkedTo?.value && related('relatedTo', elements.linkedTo.selectedOptions[0].textContent),
-          elements.isInsured.checked && related('insurer', elements.insurer.value))),
+          return saved;
+        }, part.message(form)),
       });
       return place;
     },
@@ -97,8 +154,12 @@ function openLine(member, line, context, catalog) {
   });
 }
 
-/** Opens where something is paid by someone: the popup of a phone, or the part of a property or of a vehicle. */
+/** Opens where something is paid by someone: the popup of a phone or of a cost of a vehicle, or the part of a property. */
 export function openTarget({ kind, placeId }, context, catalog) {
+  if (VEHICLE_COSTS.includes(kind)) {
+    openPopup(context, { title: targetName({ kind, placeId }, context), draw: (inside) => costPayers({ kind, placeId }, inside) });
+    return true;
+  }
   const { contracts } = context.state.household;
   const contract = contracts.find((item) => item.kind === kind && item.memberId && placeOf(item) === placeId);
   if (contract) {
@@ -128,21 +189,19 @@ function lineTile(line, member, context, catalog) {
   });
 }
 
-/** What a member is in charge of now: their phones, and the bills they pay. Their own vehicles are with what they have. */
+/** What a member is in charge of now: their phones, and the bills and the costs of vehicles they pay. */
 export function chargeTiles(member, context, catalog) {
-  const { household, config } = context.state;
+  const { household } = context.state;
   const { phones, others } = phoneLines(household.contracts, member.id, dateText(context.now));
   const lines = [...phones, ...others].toSorted((a, b) => a.ended - b.ended);
   const shown = new Set(lines.flatMap((line) => [line, line.insurance]).filter(Boolean).map(({ kind, id }) => slotKey(kind, id)));
-  const isOwnVehicle = ({ kind, placeId }) => kind === 'vehicle' && household.cars.some(({ id, ownerId }) => id === placeId && ownerId === member.id);
   const paid = currentCharges(context).flatMap((target) => target.shares.filter(({ memberId }) => memberId === member.id).map(({ percent }) => ({ ...target, percent })))
-    .filter((target) => !shown.has(slotKey(target.kind, target.placeId)) && !isOwnVehicle(target));
+    .filter((target) => !shown.has(slotKey(target.kind, target.placeId)));
   return [
     ...lines.map((line) => lineTile(line, member, context, catalog)),
     ...paid.map((target) => {
-      const car = target.kind === 'vehicle' && household.cars.find(({ id }) => id === target.placeId);
-      const about = [car ? t('costsOf', { name: target.name }) : target.name, car && nameOf(config.members, car.ownerId), target.percent < 100 && t('paysPart', { percent: percentText(target.percent) })].filter(Boolean).join(' · ');
-      return tile({ className: 'charge-tile', about, icon: car ? vehicleIcon(car.kind, 24) : billIcon(target.kind, 24), onclick: () => openTarget(target, context, catalog) });
+      const about = [target.name, target.percent < 100 && t('paysPart', { percent: percentText(target.percent) })].filter(Boolean).join(' · ');
+      return tile({ className: 'charge-tile', about, icon: billIcon(target.kind, 24), onclick: () => openTarget(target, context, catalog) });
     }),
   ];
 }
@@ -164,7 +223,7 @@ export function unassignedNote(context, catalog) {
   const { missing, unassigned } = contributions.find((item) => item.year === year) ?? { missing: {}, unassigned: 0 };
   const targets = new Map(currentCharges(context).filter(({ shares }) => !shares.length).map(({ kind, placeId }) => [slotKey(kind, placeId), { kind, placeId }]));
   for (const key of Object.keys(missing)) {
-    const kind = [...BILL_KINDS, 'vehicle'].find((name) => key.startsWith(`${name}-`));
+    const kind = CHARGE_KINDS.find((name) => key.startsWith(`${name}-`));
     targets.set(key, kind ? { kind, placeId: key.slice(kind.length + 1) } : null); // food has no place
   }
   if (!targets.size) return null;

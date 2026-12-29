@@ -4,6 +4,7 @@ import { MONTHS, UNITS, itemTotals, parseAmount, searchItems, sum } from '../bud
 import { h } from '../dom.js';
 import { errorText, formatCount, formatMoney, formatNumber, formatShortDate, monthName, t } from '../i18n.js';
 import { createDialog } from '../popups.js';
+import { showProblem } from '../problems.js';
 import { asList, button, field, itemForm } from './forms.js';
 
 const about = (entry) => [entry.date && formatShortDate(entry.date), entry.description].filter(Boolean).join(' · ');
@@ -45,7 +46,7 @@ export function openReceipt(year, purchase, { change, state }, editPurchase) {
           return save(item ? items.map((other) => (other === item ? next : other)) : [...items, next])
             .then(() => dialog.querySelector('form input')?.focus());
         } catch (error) {
-          dialog.querySelector('.problem').textContent = errorText(error);
+          showProblem(dialog, error);
           return false;
         }
       },
@@ -60,6 +61,7 @@ export function openReceipt(year, purchase, { change, state }, editPurchase) {
         h('div', { class: 'actions' },
           !closed && button('editPurchase', () => { close(); editPurchase(entry); }),
           button('close', close))),
+      h('p', { class: 'problem negative', role: 'alert' }),
       h('p', { class: 'muted' }, [about(entry), formatMoney(entry.amount)].filter(Boolean).join(' · ')),
       items.length > 0 && asList(h('div', { class: 'table-scroll', tabindex: '0', role: 'region', 'aria-label': t('receipt') },
         h('table', {},
@@ -71,7 +73,6 @@ export function openReceipt(year, purchase, { change, state }, editPurchase) {
               h('td', { class: item.amount < 0 && 'negative' }, formatNumber(item.amount)))),
             h('tr', { class: 'result' }, h('th', { scope: 'row' }, t('allExpenses')), h('td', { colspan: 2 }), h('td', {}, formatNumber(total))))))),
       items.length > 0 && difference !== 0 && h('p', { class: 'status warning' }, t('receiptDifference', { amount: formatMoney(difference) })),
-      h('p', { class: 'problem negative', role: 'alert' }),
       !closed && place));
   }
 

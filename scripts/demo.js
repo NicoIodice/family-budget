@@ -41,7 +41,7 @@ const garage = await store.addHouseholdItem('houses', { name: 'Garagem', type: '
 for (const [houseId, kind, amount, from] of [
   [flat.id, 'rent', 600, `${year - 1}-01-01`], [flat.id, 'rent', 620, `${year}-07-01`], [house.id, 'condominium', 50, `${year - 1}-01-01`],
   [garage.id, 'rentIncome', 80, `${year - 1}-03-01`], [garage.id, 'rentIncome', 85, `${year}-03-01`], [garage.id, 'condominium', 12, `${year - 1}-01-01`],
-]) await store.addHouseholdItem('amounts', { houseId, kind, amount, from });
+]) await store.addHouseholdItem('amounts', { houseId, kind, amount, from, ...(kind === 'condominium' && { dueDay: 8 }) });
 for (let month = 0; month < months; month += 1) {
   await store.updateBill(year - 1, 'electricity', flat.id, month, { amount: 31 + month });
   await store.updateBill(year, 'electricity', flat.id, month, { amount: 30 + month });
@@ -89,6 +89,7 @@ for (let index = 0; index < 50; index += 1) {
   const fuel = index % 5 === 4 ? 'petrol' : 'lpg';
   await store.addCarEntry('refuels', { carId: car.id, fuel, date, month: budgetMonth(date), km: 80_000 + index * 410, price: fuel === 'lpg' ? 0.9 : 1.8, amount: fuel === 'lpg' ? 36 + (index % 4) : 20 });
 }
+await store.addCarEntry('maintenance', { carId: hybrid.id, type: 'repair', date: `${year}-01-09`, month: `${year}-01`, amount: 30, km: 9100, title: 'Lâmpada', notes: '', parts: [], payerId: eva.id });
 for (const [day, type, amount, km, title, parts] of [
   ['01-10', 'iuc', 50, null, '', []], ['03-04', 'service', 120, 90_500, 'Óleo e filtros', ['oil', 'oilFilter', 'airFilter']],
   ['05-12', 'repair', 85, 92_400, 'Sensor', []], ['06-28', 'insurance', 210, null, 'Seguro anual', []], ['09-02', 'repair', 160, 95_800, 'Dois pneus', ['frontTyres']]]) {

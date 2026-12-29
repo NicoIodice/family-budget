@@ -46,13 +46,13 @@ function openPicture({ title, address, save, remove }) {
   } });
   dialog.append(h('div', {},
     h('div', { class: 'page-head' }, h('h2', { id: 'picture-title' }, title), button('close', close)),
+    problem,
     address && h('img', { src: address, alt: title }),
     h('p', { class: 'muted' }, t('pictureHint')),
     input,
     h('div', { class: 'actions' },
       button(address ? 'changePicture' : 'choosePicture', () => input.click(), 'primary'),
-      address && button('removePicture', async () => { if (await remove()) close(); }, 'danger')),
-    problem));
+      address && button('removePicture', async () => { if (await remove()) close(); }, 'danger'))));
   open();
 }
 

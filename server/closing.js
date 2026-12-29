@@ -3,7 +3,7 @@
 import { withDistances } from '../public/js/car.js';
 import { tariffsOf, withEstimates } from '../public/js/tariffs.js';
 
-export const CLOSING_VERSION = 3; // version 2 has members, properties and vehicles with the fields of household/, and version 3 the charges
+export const CLOSING_VERSION = 4; // version 2 has members, properties and vehicles with the fields of household/, version 3 the charges, and version 4 those of a vehicle in two
 
 export function closingOf(year, { config, household, readings, tariffs, refuels }) {
   const inYear = (text) => text.startsWith(`${year}-`);

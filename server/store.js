@@ -38,6 +38,8 @@ function upgradeFood(saved) {
  *   years/<year>/vehicle-maintenance     the maintenance and charges that count for the year
  *   years/<year>/closing                 what was calculated when the year was closed (see closing.js)
  */
+export const COSTS_VERSION = 2; // version 2 of the costs of the vehicles says who paid each one, when it was not who is in charge
+
 /** The month of a purchase, whose number starts at zero: "2030-01". */
 const monthOf = (year, month) => `${year}-${String(month + 1).padStart(2, '0')}`;
 
@@ -52,8 +54,8 @@ export function createStore(adapter) {
     if ((await storage.read('settings/budget'))?.closedYears.includes(year)) throw new ValidationError('yearClosed', 409);
   }
   const carLists = {
-    refuels: yearlyList(storage, 'vehicle-refuels', yearOfMonth('month'), checkOpen),
-    maintenance: yearlyList(storage, 'vehicle-maintenance', yearOfMonth('month'), checkOpen),
+    refuels: yearlyList(storage, 'vehicle-refuels', yearOfMonth('month'), checkOpen, COSTS_VERSION),
+    maintenance: yearlyList(storage, 'vehicle-maintenance', yearOfMonth('month'), checkOpen, COSTS_VERSION),
   };
   const readings = Object.fromEntries(Object.keys(METERS).map((kind) => [kind, yearlyList(storage, `readings-${kind}`, yearOfMonth('billMonth'), checkOpen)]));
   const carEntries = async () => (await Promise.all(Object.values(carLists).map((list) => list.all()))).flat();
@@ -89,7 +91,8 @@ export function createStore(adapter) {
     preparePicture: pictures.preparePicture,
     carEntries: async (id) => (await carEntries()).filter((entry) => entry.carId === id),
     contractHasData: async (contract) => await hasBills(contract.kind, placeOf(contract)) || hasReadings(contract.kind, placeOf(contract)),
-    paidFood: async (id, day = '') => (await listFood()).some((entry) => entry.payerId === id && monthOf(entry.year, entry.month) > day.slice(0, 7)),
+    paidAny: async (id, day = '') => (await listFood()).some((entry) => entry.payerId === id && monthOf(entry.year, entry.month) > day.slice(0, 7))
+      || (await carEntries()).some((entry) => entry.payerId === id && entry.date > day),
     async pendingBills(contract) {
       const { closedYears } = await getConfig();
       const years = (await yearsWith(storage, new RegExp(`^bills-${contract.kind}$`))).filter((year) => !closedYears.includes(year));
@@ -179,8 +182,13 @@ export function createStore(adapter) {
     if (!Object.hasOwn(carLists, list)) throw new ValidationError('notFound', 404);
     return carLists[list];
   };
-  const checkCarEntry = async (list, input) =>
-    ({ refuels: validateRefuel, maintenance: validateMaintenance }[list])(input, (await household.getHousehold()).cars);
+  /** Without a payer, it is of who is in charge of the vehicle on its day. */
+  async function checkCarEntry(list, input) {
+    const entry = { refuels: validateRefuel, maintenance: validateMaintenance }[list](input, (await household.getHousehold()).cars);
+    const payer = input.payerId ? find(await household.getMembers(), input.payerId, 'memberNotFound') : null;
+    if (payer?.endedOn && entry.date > payer.endedOn) throw new ValidationError('memberLeft', 409);
+    return { ...entry, payerId: payer?.id ?? null };
+  }
 
   /** Only what exists has a picture. */
   async function checkPictured(list, id) {

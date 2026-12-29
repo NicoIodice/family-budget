@@ -219,7 +219,8 @@ test('the interface works from the landing page to the settings', async (t) => {
   });
 
   await t.test('language and design are saved', async () => {
-    $('header [lang="en"]').click();
+    assert.deepEqual(texts('header .tools button'), []); // both are only here
+    $('[name="language"][value="en"]').click();
     await until(() => $('h1').textContent === 'Settings');
     assert.equal(document.documentElement.lang, 'en');
     $('[name="theme"][value="dark"]').click();

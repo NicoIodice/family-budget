@@ -34,9 +34,10 @@ function designCard({ state, change }) {
         onchange: () => change(() => api.savePreferences({ [name]: value })),
       }),
       name === 'accent' && h('span', { class: `swatch ${value}` }),
-      t(`${label}.${value}`)))));
+      h('span', { lang: name === 'language' && value }, t(`${label}.${value}`))))));
   return h('section', { class: 'card', id: 'design' },
     h('h2', {}, t('design')),
+    choice('language', ['pt-PT', 'en'], 'languages'),
     choice('theme', ['light', 'dark', 'system'], 'themes'),
     choice('accent', ['teal', 'blue', 'violet', 'rose'], 'accents'),
     choice('messageTime', [3, 5, 10, 20, 0], 'messageTimes'));

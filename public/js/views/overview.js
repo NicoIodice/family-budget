@@ -19,8 +19,8 @@ function receivedIn(year, { state, closing }) {
 
 /**
  * The overview of a year, with the rents received, which are defined in the profile. A year that came from a workbook
- * already has its expenses and what each member receives. The others have what is typed in the other pages, so nothing
- * is counted twice.
+ * already has its expenses and what each member receives. The others have what is defined in the profile and what is typed
+ * in the other pages, so nothing is counted twice.
  */
 export async function readOverview(year, { state, now, closing }) {
   const data = state.years.includes(year) ? await api.year(year) : { year, revenues: receivedIn(year, { state, closing }), expenses: await expensesOfYear(year, { state, now, closing }) };
@@ -31,17 +31,17 @@ export async function readOverview(year, { state, now, closing }) {
 function budgetTable(title, data, currentMonth) {
   const summary = summarise(data);
   const now = (month) => (month === currentMonth ? 'now' : null);
-  const amount = (value, className) =>
-    h('td', { class: [className, value < 0 && 'negative'].filter(Boolean).join(' ') || null }, formatNumber(value));
-  const row = (name, values, className) => h('tr', { class: className },
+  const amount = (value, className, isPlanned) => h('td', { class: [className, value < 0 && 'negative'].filter(Boolean).join(' ') || null },
+    isPlanned ? h('span', { class: 'planned', tabindex: '0', 'data-tip': t('plannedAmount') }, formatNumber(value)) : formatNumber(value));
+  const row = (name, values, className, planned = []) => h('tr', { class: className },
     h('th', { scope: 'row' }, name),
-    values.map((value, month) => amount(value, now(month))),
+    values.map((value, month) => amount(value, now(month), planned[month])),
     amount(values.some((value) => value !== null) ? sum(values) : null, 'total'),
     amount(average(values), 'total'));
   const group = (name, rows, empty) => h('tbody', {},
     h('tr', { class: 'group' }, h('th', { scope: 'rowgroup', colspan: MONTHS.length + 3 }, h('span', {}, name))),
     rows.length ? rows : h('tr', { class: 'no-lines' }, h('th', { scope: 'row', colspan: MONTHS.length + 3 }, h('span', {}, empty))));
-  const lines = (list) => list.map((line) => row(line.name, line.values));
+  const lines = (list) => list.map((line) => row(line.name, line.values, null, line.planned));
 
   return h('div', { class: 'table-scroll', tabindex: '0', role: 'region', 'aria-label': title },
     h('table', {},
@@ -58,6 +58,8 @@ function budgetTable(title, data, currentMonth) {
       group(t('revenues'), lines(data.revenues), t('noRevenues')),
       group(t('expenses'), lines(data.expenses), t('noExpenses'))));
 }
+
+const pageLinks = (...pages) => pages.flatMap((page, index) => [index > 0 && ' · ', h('a', { href: `#/${page}` }, t(`tabs.${page}`))]);
 
 export const hasLines = ({ revenues, expenses }) => revenues.length + expenses.length > 0;
 
@@ -95,7 +97,11 @@ export async function overviewView(context) {
     trendCard(data, currentMonth),
     h('section', { class: 'card', id: 'family' },
       h('h2', {}, t('family')),
-      !state.years.includes(state.year) && h('p', { class: 'muted' }, t('overviewSource'), ' ', ['monthly', 'car', 'profile'].flatMap((page, index) => [index > 0 && ' · ', h('a', { href: `#/${page}` }, t(`tabs.${page}`))])),
+      !state.years.includes(state.year) && h('div', { class: 'muted sources' },
+        h('p', {}, t('overviewSource')),
+        h('ul', {},
+          h('li', {}, h('strong', {}, t('sourceAutomatic')), ` ${t('sourceProfile')} `, pageLinks('profile')),
+          h('li', {}, h('strong', {}, t('sourceManual')), ` ${t('sourceTyped')} `, pageLinks('monthly', 'car')))),
       budgetTable(t('family'), data, currentMonth)),
     // Who left the family is only in the years when they were in it, or that have lines of them.
     members.filter((member) => isMemberIn(member, state.year) || hasLines(forMember(data, owners, member.id))).map((member) => memberCard(member, owners, data, currentMonth)));

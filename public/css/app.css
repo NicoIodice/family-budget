@@ -309,6 +309,9 @@ select:disabled::picker-icon { display: none; }
 .chart svg { display: block; width: 100%; }
 .grid { stroke: var(--line); }
 .zero { stroke: var(--muted); }
+.planned { color: var(--muted); font-style: italic; }
+.sources ul { margin: 4px 0 0; padding-left: 20px; }
+.sources p { margin: 0; }
 .tick { fill: var(--muted); font-size: 12px; }
 .tick.now { fill: var(--text); font-weight: 700; }
 .area { fill: var(--accent); opacity: 0.1; }

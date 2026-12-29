@@ -275,13 +275,23 @@ test('the overview is ready without data, and shows what is added in the other p
   assert.equal(line('Comida').children[3].textContent, '30,00');
   assert.equal(line('Água').children[3].textContent, '20,00');
   assert.deepEqual(texts('#family .no-lines'), ['Ainda sem receitas.']);
+  assert.match($('#family .sources').textContent, /só mostra.*Automático:.*Perfil.*Manual:.*Despesas Mensais · Veículos/);
+
+  // The condominium defined in the profile is there without a bill, and the bill counts when there is one.
+  await store.addHouseholdItem('amounts', { houseId: house.id, kind: 'condominium', amount: 40, dueDay: 8, from: `${YEAR}-02-01`, to: `${YEAR}-04-30` });
+  await store.updateBill(YEAR, 'condominium', house.id, 2, { amount: 45 });
+  await main.start();
+  await go('overview');
+  assert.deepEqual([...line('Condomínio').children].slice(1, 6).map((cell) => [cell.textContent, Boolean(cell.querySelector('.planned'))]),
+    [['–', false], ['40,00', true], ['45,00', false], ['40,00', true], ['–', false]]);
+  await store.updateBill(YEAR, 'condominium', house.id, 2, { amount: null });
   assert.match($('#trend .needs').textContent, /receitas e despesas no mesmo mês/);
 
   await store.addHouseholdItem('amounts', { houseId: (await store.addHouseholdItem('houses', { name: 'Garagem', type: 'garage', ownership: 'letOut', paysCondominium: false })).id, kind: 'rentIncome', amount: 80, from: `${YEAR}-03-01` });
   await main.start();
   await go('overview');
   assert.equal($('#trend .needs'), null);
-  assert.equal($('#family .result').children[3].textContent, '30,00');
+  assert.equal($('#family .result').children[3].textContent, '-10,00');
   await go('settings');
   assert.ok($('[data-line="expenses:food"]')); // it can be given to a member
 });

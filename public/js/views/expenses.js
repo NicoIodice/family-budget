@@ -6,7 +6,7 @@ import {
 import { costTotals, entriesByMonth, inYear, isUsedIn, monthsInUse, totalsByMonth } from '../car.js';
 import { barChart } from '../chart.js';
 import { h } from '../dom.js';
-import { BILL_KINDS, billSlots, carsOf, emptyBills, houseOf, mainHouseIn } from '../household.js';
+import { BILL_KINDS, billSlots, carsOf, emptyBills, houseOf, mainHouseIn, withDefined } from '../household.js';
 import {
   formatCount, formatMonth, formatMoney, formatNumber, formatPercent, formatRate, formatShortDate, monthName, t,
 } from '../i18n.js';
@@ -94,14 +94,21 @@ function expenseLines(slots, hasCars, car, now) {
   ];
 }
 
-/** What was typed in a year, as lines of the overview: { id, name, values }. A line without any amount is left out. */
+/**
+ * What was typed in a year and what is defined in the profile, as lines of the overview: { id, name, values, planned },
+ * where planned says which months have an amount that is only defined. A line without any amount is left out.
+ */
 export async function expensesOfYear(year, { state, now, closing }) {
   const { houses, contracts, amounts, loans } = closing ?? state.household;
   const [data, saved] = await Promise.all([api.expenses(year), api.car()]);
   const car = closing ? { ...saved, cars: closing.cars } : saved;
   const slots = billSlots(year, { houses, contracts, amounts, loans, members: (closing ?? state.config).members }, data);
+  const { data: filled, planned } = withDefined(data, slots);
   return expenseLines(slots, true, car, now)
-    .map(({ id, name, valuesOf }) => ({ id, name, values: valuesOf(data).values }))
+    .map(({ id, name, valuesOf }) => ({
+      id, name, values: valuesOf(filled).values,
+      planned: MONTHS.map((_, month) => slots.some(({ key, kind }) => kind === id && planned[key][month])),
+    }))
     .filter(({ values }) => values.some(Boolean));
 }
 

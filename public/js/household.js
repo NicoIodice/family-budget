@@ -232,6 +232,22 @@ export function billSlots(year, { houses, contracts, amounts: saved = [], loans 
   return [...ofHouses, ...ofMembers];
 }
 
+/**
+ * The bills of a year, where a month without an amount has the one defined in the profile (rents, home loans, condominiums
+ * and phones): it is due even before it is written. What was written always counts. planned[key][month] is true for those
+ * that are only defined.
+ */
+export function withDefined(data, slots) {
+  const planned = {};
+  const bills = { ...data.bills };
+  for (const { key, expected } of slots) {
+    const { months, ...bill } = bills[key] ?? emptyBills();
+    planned[key] = months.map(({ amount }, month) => amount === null && expected[month] !== null);
+    bills[key] = { ...bill, months: months.map((item, month) => (planned[key][month] ? { ...item, amount: expected[month] } : item)) };
+  }
+  return { data: { ...data, bills }, planned };
+}
+
 /** The rent received from each house in a year, as lines of revenue: { id, house, values }. It stops when the house is sold. */
 export const rentIncomeLines = (year, { houses, amounts = [] }) => houses.flatMap((house) => {
   const owned = monthsBetween(year, { to: house.to });

@@ -3,6 +3,8 @@ import { api } from '../api.js';
 import { MONTHS, UNITS, itemTotals, parseAmount, searchItems, sum } from '../budget.js';
 import { h } from '../dom.js';
 import { errorText, formatCount, formatMoney, formatNumber, formatShortDate, monthName, t } from '../i18n.js';
+import { createDialog } from '../popups.js';
+import { showProblem } from '../problems.js';
 import { asList, button, field, itemForm } from './forms.js';
 
 const about = (entry) => [entry.date && formatShortDate(entry.date), entry.description].filter(Boolean).join(' · ');
@@ -16,16 +18,16 @@ const unitPrice = (item) => item.price ?? (item.quantity ? item.amount / item.qu
 export function openReceipt(year, purchase, { change, state }, editPurchase) {
   let entry = purchase;
   const closed = state.config.closedYears.includes(year);
-  const dialog = h('dialog', { class: 'receipt', 'aria-labelledby': 'receipt-title' });
-  const close = () => dialog.close();
+  const { dialog, close, open } = createDialog('receipt', 'receipt-title');
 
   const save = (items) => change(async () => { entry = await api.saveReceipt(year, entry.id, items); }).then((saved) => saved && draw());
 
   function draw() {
     const { items } = entry;
-    const { form, show } = itemForm({
+    const { show, place } = itemForm({
       id: 'receipt-item',
       addLabel: 'addItem',
+      alwaysOpen: true,
       build: (item) => [
         field(t('product'), h('input', { name: 'name', required: true, maxlength: 120, autocomplete: 'off', value: item?.name }), 'wide'),
         field(t('quantity'), h('input', { type: 'number', name: 'quantity', min: 0, step: 'any', value: item?.quantity })),
@@ -41,10 +43,11 @@ export function openReceipt(year, purchase, { change, state }, editPurchase) {
           const amount = parseAmount(elements.amount.value) ?? (count !== null && price !== null ? sum([count * price]) : null);
           if (amount === null) throw new Error('itemAmountMissing');
           const next = { name: elements.name.value, quantity: count, unit: elements.unit.value, price, amount };
-          save(item ? items.map((other) => (other === item ? next : other)) : [...items, next])
+          return save(item ? items.map((other) => (other === item ? next : other)) : [...items, next])
             .then(() => dialog.querySelector('form input')?.focus());
         } catch (error) {
-          dialog.querySelector('.problem').textContent = errorText(error);
+          showProblem(dialog, error);
+          return false;
         }
       },
       remove: (item) => save(items.filter((other) => other !== item)),
@@ -58,7 +61,9 @@ export function openReceipt(year, purchase, { change, state }, editPurchase) {
         h('div', { class: 'actions' },
           !closed && button('editPurchase', () => { close(); editPurchase(entry); }),
           button('close', close))),
+      h('p', { class: 'problem negative', role: 'alert' }),
       h('p', { class: 'muted' }, [about(entry), formatMoney(entry.amount)].filter(Boolean).join(' · ')),
+      items.length > 0 && difference !== 0 && h('p', { class: 'status warning' }, t('receiptDifference', { amount: formatMoney(difference) })),
       items.length > 0 && asList(h('div', { class: 'table-scroll', tabindex: '0', role: 'region', 'aria-label': t('receipt') },
         h('table', {},
           h('thead', {}, h('tr', {}, ['product', 'quantity', 'unitPrice', 'amount'].map((key) => h('th', { scope: 'col' }, t(key))))),
@@ -68,20 +73,11 @@ export function openReceipt(year, purchase, { change, state }, editPurchase) {
               h('td', {}, quantity(item)), h('td', {}, formatNumber(unitPrice(item))),
               h('td', { class: item.amount < 0 && 'negative' }, formatNumber(item.amount)))),
             h('tr', { class: 'result' }, h('th', { scope: 'row' }, t('allExpenses')), h('td', { colspan: 2 }), h('td', {}, formatNumber(total))))))),
-      items.length > 0 && difference !== 0 && h('p', { class: 'status warning' }, t('receiptDifference', { amount: formatMoney(difference) })),
-      h('p', { class: 'problem negative', role: 'alert' }),
-      !closed && form));
+      !closed && place));
   }
 
   draw();
-  dialog.addEventListener('close', () => {
-    window.removeEventListener('hashchange', close);
-    dialog.remove();
-  });
-  dialog.addEventListener('click', ({ target }) => { if (target === dialog) close(); });
-  window.addEventListener('hashchange', close);
-  document.body.append(dialog);
-  dialog.showModal();
+  open();
 }
 
 const SHOWN = 300;

@@ -1,4 +1,5 @@
 // Everything that opens over the page in the style of the application: hints, form messages and calendars.
+import { showInvalid, unmarkField } from './problems.js';
 import { h, svg } from './dom.js';
 import { formatMonth, monthName, t, weekdayName } from './i18n.js';
 
@@ -52,9 +53,11 @@ export function installPopups() {
   for (const event of ['focusout', 'pointerdown', 'input']) document.addEventListener(event, hideTip);
   document.addEventListener('scroll', () => { hideTip(); closeMenu(); }, true);
   document.addEventListener('keydown', ({ key }) => { if (key === 'Escape') hideTip(); });
+  for (const event of ['input', 'change']) document.addEventListener(event, ({ target }) => unmarkField(target));
   document.addEventListener('invalid', (event) => {
     event.preventDefault();
     const { target } = event;
+    showInvalid(target);
     if (target.form && [...target.form.elements].find((item) => item.validity && !item.validity.valid) !== target) return;
     target.focus();
     showTip(target, t(target.validity.valueMissing ? 'fillIn' : 'invalidValue'));
@@ -278,4 +281,20 @@ export function dateInput(attributes) {
       svg('svg', { viewBox: '0 0 16 16', width: 16, height: 16, 'aria-hidden': 'true' },
         svg('path', { d: 'M2.5 4h11v9.5h-11zM2.5 7h11M5.5 2v3M10.5 2v3', fill: 'none', stroke: 'currentColor', 'stroke-width': 1.4 }))));
   return wrapper;
+}
+
+/**
+ * A window over the page: { dialog, close, open }. It closes with Escape, with a click outside, unless something is being
+ * typed in it, and when the page changes. Its parts are added by the caller.
+ */
+export function createDialog(className, titleId) {
+  const dialog = h('dialog', { class: `popup ${className}`, 'aria-labelledby': titleId });
+  const close = () => dialog.close();
+  dialog.addEventListener('close', () => {
+    window.removeEventListener('hashchange', close);
+    dialog.remove();
+  });
+  dialog.addEventListener('click', ({ target }) => { if (target === dialog && !dialog.querySelector('.entry-form.editing')) close(); });
+  window.addEventListener('hashchange', close);
+  return { dialog, close, open: () => { document.body.append(dialog); dialog.showModal(); } };
 }

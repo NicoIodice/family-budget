@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
 import { test } from 'node:test';
 import { errorText, formatNumber, monthName, setLanguage, t, translations } from '../public/js/i18n.js';
 
@@ -23,4 +24,17 @@ test('texts, numbers and months follow the language', () => {
   assert.equal(errorText(new Error('unknown')), translations.en.errors.serverError);
   setLanguage('unknown');
   assert.equal(t('tabs.home'), 'Início');
+});
+
+test('no text has the name of another one, which would take its place', async () => {
+  const blocks = [new Set()];
+  const repeated = [];
+  for (const line of (await readFile(new URL('../public/js/i18n.js', import.meta.url), 'utf8')).split('\n')) {
+    const name = /^\s*'?([\w-]+)'?:/.exec(line)?.[1];
+    if (name && blocks.at(-1).has(name)) repeated.push(name);
+    if (name) blocks.at(-1).add(name);
+    if (/\{\s*$/.test(line)) blocks.push(new Set());
+    else if (/^\s*\}/.test(line) && blocks.length > 1) blocks.pop();
+  }
+  assert.deepEqual(repeated, []);
 });

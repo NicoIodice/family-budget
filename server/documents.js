@@ -55,9 +55,9 @@ export function itemList(storage, key, schemaVersion = 1) {
  * A list split by year, such as years/2030/vehicle-refuels. yearOf(item) says where each item is kept, and checkYear(year)
  * refuses changes to a year.
  */
-export function yearlyList(storage, name, yearOf, checkYear) {
+export function yearlyList(storage, name, yearOf, checkYear, version = 1) {
   const keyOf = (year) => `years/${year}/${name}`;
-  const change = (year, action) => edit(storage, keyOf(year), (saved) => saved ?? { schemaVersion: 1, year, entries: [] }, (data) => action(data.entries));
+  const change = (year, action) => edit(storage, keyOf(year), (saved) => saved ?? { schemaVersion: version, year, entries: [] }, (data) => action(data.entries));
   const years = () => yearsWith(storage, new RegExp(`^${name}$`));
 
   async function yearOfItem(id) {

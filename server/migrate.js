@@ -2,7 +2,8 @@
 import { randomUUID } from 'node:crypto';
 import { withPlaceCodes } from './catalog.js';
 import { CLOSING_VERSION } from './closing.js';
-import { MEMBERS_VERSION, PROPERTIES_VERSION, VEHICLES_VERSION } from './household.js';
+import { AMOUNTS_VERSION, CHARGES_VERSION, CONTRACTS_VERSION, MEMBERS_VERSION, PROPERTIES_VERSION, VEHICLES_VERSION } from './household.js';
+import { COSTS_VERSION } from './store.js';
 import { emptyRegistration } from '../public/js/car.js';
 import { emptyAddress, emptyTaxRecord } from '../public/js/household.js';
 
@@ -27,11 +28,17 @@ function convertVehicle({ plugIn, ...car }) {
   return { ...car, kind: 'car', electrification, fuels: electrification === 'hev' ? burned : car.fuels };
 }
 
-const completeMember = (member) => ({ nif: null, ...convertMember(member) });
+const completeMember = (member) => ({ nif: null, endedOn: null, endReason: null, ...convertMember(member) });
 const completeProperty = (house) => ({
-  owners: [], mainHome: false, taxRecord: emptyTaxRecord(), ...convertProperty(house), address: withPlaceCodes(house.address ?? emptyAddress()),
+  owners: [], mainHome: false, purchasePrice: null, taxRecord: emptyTaxRecord(), ...convertProperty(house), address: withPlaceCodes(house.address ?? emptyAddress()),
 });
-const completeVehicle = (car) => ({ endedOn: null, endReason: null, registration: emptyRegistration(), ...car });
+/** In whose name a contract is was not kept before: it is asked for when the contract is edited. */
+const completeContract = (contract) => ({ memberId: null, lineId: null, phone: '', amount: null, holderId: null, linkedTo: null, ...contract });
+const completeVehicle = (car) => ({ endedOn: null, endReason: null, firstPayerId: null, registration: emptyRegistration(), ...car });
+
+/** Who was in charge of a vehicle paid everything of it. Now its refuels and its maintenance are apart. */
+const splitCharges = (charges) => charges.flatMap((charge) => (charge.kind === 'vehicle' ? [{ ...charge, kind: 'refuels' }, { ...charge, id: randomUUID(), kind: 'maintenance' }] : [charge]));
+const completeCosts = (saved) => ({ ...saved, schemaVersion: COSTS_VERSION, entries: saved.entries.map((entry) => ({ payerId: null, ...entry })) });
 
 /** Until version 1, each year was one file and everything else was apart. */
 async function splitYears(storage, { copies, cars, config }) {
@@ -83,13 +90,21 @@ const SEPARATE = [
   [/^household\/vehicles$/, (storage, key, saved) =>
     storage.write(key, { ...saved, schemaVersion: VEHICLES_VERSION, vehicles: saved.vehicles.map(completeVehicle) }), VEHICLES_VERSION],
   [/^years\/\d{4}\/car-(refuels|maintenance)$/, async (storage, key, saved) => {
-    await storage.write(key.replace('/car-', '/vehicle-'), saved);
+    await storage.write(key.replace('/car-', '/vehicle-'), completeCosts(saved));
     await storage.remove(key);
   }],
+  [/^years\/\d{4}\/vehicle-(refuels|maintenance)$/, (storage, key, saved) => storage.write(key, completeCosts(saved)), COSTS_VERSION],
+  // Until when it is paid is asked for when the amount is edited.
+  [/^household\/amounts$/, (storage, key, saved) =>
+    storage.write(key, { ...saved, schemaVersion: AMOUNTS_VERSION, amounts: saved.amounts.map((item) => ({ dueDay: null, ...item })) }), AMOUNTS_VERSION],
+  [/^household\/charges$/, (storage, key, saved) =>
+    storage.write(key, { ...saved, schemaVersion: CHARGES_VERSION, charges: splitCharges(saved.charges) }), CHARGES_VERSION],
   [/^household\/members$/, (storage, key, saved) =>
     storage.write(key, { ...saved, schemaVersion: MEMBERS_VERSION, members: saved.members.map(completeMember) }), MEMBERS_VERSION],
+  [/^household\/contracts$/, (storage, key, saved) =>
+    storage.write(key, { ...saved, schemaVersion: CONTRACTS_VERSION, contracts: saved.contracts.map(completeContract) }), CONTRACTS_VERSION],
   [/^years\/\d{4}\/closing$/, (storage, key, saved) => storage.write(key, {
-    ...saved, schemaVersion: CLOSING_VERSION, amounts: saved.amounts ?? [],
+    ...saved, schemaVersion: CLOSING_VERSION, amounts: saved.amounts ?? [], charges: splitCharges(saved.charges ?? []), contracts: saved.contracts.map(completeContract),
     members: saved.members.map(convertMember), houses: saved.houses.map(convertProperty), cars: saved.cars.map(convertVehicle),
   }), CLOSING_VERSION],
 ];

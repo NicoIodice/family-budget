@@ -1,38 +1,48 @@
 import { randomUUID } from 'node:crypto';
 import { METERS, sum } from '../public/js/budget.js';
-import { BILL_KINDS, emptyBills, slotKey } from '../public/js/household.js';
+import { contributions, pendingBills } from '../public/js/charges.js';
+import { BILL_KINDS, MEMBER_CONTRACTS, emptyBills, placeOf, slotKey } from '../public/js/household.js';
+import { usualPayer } from '../public/js/members.js';
 import { SUPPLIES } from '../public/js/tariffs.js';
 import { closingOf } from './closing.js';
 import { createQueue, edit as editDocument, find, yearlyList, yearsWith } from './documents.js';
 import { createHistory } from './history.js';
 import { createHousehold } from './household.js';
+import { createPictures } from './pictures.js';
 import {
   DEFAULT_APPLICATION, DEFAULT_BUDGET, ValidationError, checkExpenseYear, validateBill, validateEntry, validateItems, validateMaintenance,
   validatePreferences, validateReading, validateRefuel, validateTariff, validateYear,
 } from './schema.js';
 
-/** Converts purchases saved by earlier versions. Version 2 added the lines of each receipt. */
+const FOOD_VERSION = 3;
+/** Converts purchases saved by earlier versions. Version 2 added the lines of each receipt, and version 3 who paid. */
 function upgradeFood(saved) {
-  if (!saved || saved.schemaVersion >= 2) return saved;
-  return { ...saved, schemaVersion: 2, entries: saved.entries.map((entry) => ({ ...entry, items: [] })) };
+  if (!saved || saved.schemaVersion >= FOOD_VERSION) return saved;
+  return { ...saved, schemaVersion: FOOD_VERSION, entries: saved.entries.map((entry) => ({ items: [], payerId: null, ...entry })) };
 }
 
 /**
  * Everything the application can read and save. It works with any storage adapter (see storage/json-files.js).
  * Each document is kept apart, and what belongs to a year is in the folder of that year:
- *   household/<list>                     what the family has: members, properties, contracts, amounts and vehicles
+ *   household/<list>                     what the family has: members, properties, contracts, amounts, vehicles and charges
+ *   images/<list>/<id>_<version>         the picture of a member, a property or a vehicle
  *   settings/budget                      line ownership, closed years and answers to the notices
  *   settings/application                 language, look and order of the cards
  *   catalog/<list>                       the companies and vehicles offered in the forms
  *   tariffs/<supply>                     the prices of water, electricity or gas, with the date each started
  *   years/<year>/overview                the overview
  *   years/<year>/food                    the purchases
- *   years/<year>/bills-<kind>            one kind of bill (water, telecom, ...), of every house
+ *   years/<year>/bills-<kind>            one kind of bill (water, telecom, ...), of every house or, for a phone, of every member
  *   years/<year>/readings-<kind>         the readings whose bill counts for the year
  *   years/<year>/vehicle-refuels         the refuels that count for the year
  *   years/<year>/vehicle-maintenance     the maintenance and charges that count for the year
  *   years/<year>/closing                 what was calculated when the year was closed (see closing.js)
  */
+export const COSTS_VERSION = 2; // version 2 of the costs of the vehicles says who paid each one, when it was not who is in charge
+
+/** The month of a purchase, whose number starts at zero: "2030-01". */
+const monthOf = (year, month) => `${year}-${String(month + 1).padStart(2, '0')}`;
+
 export function createStore(adapter) {
   const history = createHistory(adapter);
   const { storage } = history;
@@ -44,8 +54,8 @@ export function createStore(adapter) {
     if ((await storage.read('settings/budget'))?.closedYears.includes(year)) throw new ValidationError('yearClosed', 409);
   }
   const carLists = {
-    refuels: yearlyList(storage, 'vehicle-refuels', yearOfMonth('month'), checkOpen),
-    maintenance: yearlyList(storage, 'vehicle-maintenance', yearOfMonth('month'), checkOpen),
+    refuels: yearlyList(storage, 'vehicle-refuels', yearOfMonth('month'), checkOpen, COSTS_VERSION),
+    maintenance: yearlyList(storage, 'vehicle-maintenance', yearOfMonth('month'), checkOpen, COSTS_VERSION),
   };
   const readings = Object.fromEntries(Object.keys(METERS).map((kind) => [kind, yearlyList(storage, `readings-${kind}`, yearOfMonth('billMonth'), checkOpen)]));
   const carEntries = async () => (await Promise.all(Object.values(carLists).map((list) => list.all()))).flat();
@@ -58,12 +68,12 @@ export function createStore(adapter) {
   }
   const hasReadings = async (kind, houseId) => Object.hasOwn(readings, kind) && (await readings[kind].all()).some((reading) => reading.houseId === houseId);
 
+  const pictures = createPictures(storage);
   const supplies = Object.keys(SUPPLIES);
   const tariffsIn = async (supply) => (await storage.read(`tariffs/${supply}`))?.tariffs ?? [];
   const ofHouse = (houseId) => (tariff) => (tariff.houseId ?? null) === houseId;
 
   const household = createHousehold(storage, exclusive, {
-    hasTariffs: async (id) => (await Promise.all(supplies.map(tariffsIn))).flat().some(ofHouse(id)),
     async moveTariffs(from, to) {
       for (const supply of supplies) {
         if (!(await tariffsIn(supply)).some(ofHouse(from))) continue;
@@ -77,13 +87,50 @@ export function createStore(adapter) {
         if (!length) budget.noCar = false; // only a family with members can say it has no vehicle
       });
     },
+    forgetPictures: pictures.removePictures,
+    preparePicture: pictures.preparePicture,
     carEntries: async (id) => (await carEntries()).filter((entry) => entry.carId === id),
-    contractHasData: async ({ kind, houseId }) => await hasBills(kind, houseId) || hasReadings(kind, houseId),
-    async houseHasData(id) {
-      const used = await Promise.all(BILL_KINDS.map(async (kind) => await hasBills(kind, id) || hasReadings(kind, id)));
-      return used.includes(true) || (await listFood()).some((entry) => entry.houseId === id);
+    async hasDataSince(contract, day) {
+      const [placeId, first] = [placeOf(contract), day.slice(0, 7)];
+      const years = (await yearsWith(storage, new RegExp(`^bills-${contract.kind}$`))).filter((year) => year >= Number(first.slice(0, 4)));
+      const all = await Promise.all(years.map(async (year) => ({ year, bills: await readBills(year) })));
+      return all.some(({ year, bills }) => bills[slotKey(contract.kind, placeId)]?.months.some(({ amount }, month) => amount !== null && monthOf(year, month) >= first))
+        || (await readings[contract.kind].all()).some((reading) => reading.houseId === placeId && reading.billMonth >= first);
+    },
+    contractHasData: async (contract) => await hasBills(contract.kind, placeOf(contract)) || hasReadings(contract.kind, placeOf(contract)),
+    paidAny: async (id, day = '') => (await listFood()).some((entry) => entry.payerId === id && monthOf(entry.year, entry.month) > day.slice(0, 7))
+      || (await carEntries()).some((entry) => entry.payerId === id && entry.date > day),
+    async pendingBills(contract) {
+      const { closedYears } = await getConfig();
+      const years = (await yearsWith(storage, new RegExp(`^bills-${contract.kind}$`))).filter((year) => !closedYears.includes(year));
+      return pendingBills(contract, await Promise.all(years.map(async (year) => ({ year, bills: await readBills(year) }))));
     },
   });
+
+  /** The bills of a year, by kind and house or member ("water-<house>"). */
+  async function readBills(year) {
+    const bills = await Promise.all(BILL_KINDS.map(async (kind) => [kind, (await storage.read(`years/${year}/bills-${kind}`))?.houses ?? {}]));
+    return Object.fromEntries(bills.flatMap(([kind, places]) => Object.entries(places).map(([placeId, data]) => [slotKey(kind, placeId), data])));
+  }
+
+  /** The bills of a phone belong to a member, or to a house when they are from before. */
+  async function checkPlace(kind, placeId) {
+    if (MEMBER_CONTRACTS.includes(kind)) {
+      const { contracts } = await household.getHousehold();
+      if (contracts.some((contract) => contract.memberId && contract.kind === kind && placeOf(contract) === placeId)) return placeId;
+    }
+    return checkHouse(placeId);
+  }
+
+  /** Who paid a purchase. Without an answer it is the usual member, and null is not known. */
+  async function checkPayer(payerId, month) {
+    const members = await household.getMembers();
+    if (payerId === undefined) return usualPayer(members);
+    if (payerId === null) return null;
+    const { id, endedOn } = find(members, payerId, 'memberNotFound');
+    if (endedOn && month > endedOn.slice(0, 7)) throw new ValidationError('memberLeft', 409);
+    return id;
+  }
 
   async function checkHouse(houseId, { required = true } = {}) {
     if (!required && (houseId ?? null) === null) return null;
@@ -108,7 +155,7 @@ export function createStore(adapter) {
   const updateFood = async (year, change) => {
     checkExpenseYear(year);
     await checkOpen(year);
-    return edit(`years/${year}/food`, (saved) => upgradeFood(saved) ?? { schemaVersion: 2, year, entries: [] }, change);
+    return edit(`years/${year}/food`, (saved) => upgradeFood(saved) ?? { schemaVersion: FOOD_VERSION, year, entries: [] }, change);
   };
   const readFood = async (year) => upgradeFood(await storage.read(`years/${year}/food`));
 
@@ -142,12 +189,34 @@ export function createStore(adapter) {
     if (!Object.hasOwn(carLists, list)) throw new ValidationError('notFound', 404);
     return carLists[list];
   };
-  const checkCarEntry = async (list, input) =>
-    ({ refuels: validateRefuel, maintenance: validateMaintenance }[list])(input, (await household.getHousehold()).cars);
+  /** Without a payer, it is of who is in charge of the vehicle on its day. */
+  async function checkCarEntry(list, input) {
+    const entry = { refuels: validateRefuel, maintenance: validateMaintenance }[list](input, (await household.getHousehold()).cars);
+    const payer = input.payerId ? find(await household.getMembers(), input.payerId, 'memberNotFound') : null;
+    if (payer?.endedOn && entry.date > payer.endedOn) throw new ValidationError('memberLeft', 409);
+    return { ...entry, payerId: payer?.id ?? null };
+  }
+
+  /** Only what exists has a picture. */
+  async function checkPictured(list, id) {
+    const items = list === 'members' ? await household.getMembers() : (await household.getHousehold())[list];
+    if (!items?.some((item) => item.id === id)) throw new ValidationError('entryNotFound', 404);
+  }
 
   return {
     getConfig,
     ...household,
+
+    getPictures: pictures.getPictures,
+    getPicture: pictures.getPicture,
+    savePicture: (list, id, image) => exclusive(async () => {
+      await checkPictured(list, id);
+      return pictures.savePicture(list, id, image);
+    }),
+    removePicture: (list, id) => exclusive(async () => {
+      await checkPictured(list, id);
+      await pictures.removePictures(list, id);
+    }),
 
     listYears: () => yearsWith(storage, /^overview$/),
     getYear: (year) => storage.read(`years/${year}/overview`),
@@ -215,21 +284,30 @@ export function createStore(adapter) {
       checkExpenseYear(year);
       const [food, bills, meters] = await Promise.all([
         readFood(year),
-        Promise.all(BILL_KINDS.map(async (kind) => [kind, (await storage.read(`years/${year}/bills-${kind}`))?.houses ?? {}])),
+        readBills(year),
         Promise.all(Object.entries(readings).map(async ([kind, list]) => [kind, await list.all()])),
       ]);
       return {
         year,
         food: { entries: food?.entries ?? [] },
-        bills: Object.fromEntries(bills.flatMap(([kind, houses]) => Object.entries(houses).map(([houseId, data]) => [slotKey(kind, houseId), data]))),
+        bills,
         readings: Object.fromEntries(meters.flatMap(([kind, list]) =>
           Object.entries(Object.groupBy(list, (reading) => reading.houseId)).map(([houseId, items]) => [slotKey(kind, houseId), items]))),
       };
     },
 
+    /** What each member had to pay in every year with bills or costs of a vehicle. A closed year keeps who paid then. */
+    async getContributions() {
+      const [years, { cars, charges }, { closedYears }, entries] = await Promise.all([listExpenseYears(), household.getHousehold(), getConfig(), carEntries()]);
+      return Promise.all(years.map(async (year) => {
+        const closing = closedYears.includes(year) ? await storage.read(`years/${year}/closing`) : null;
+        return { year, ...contributions(year, { bills: await readBills(year), cars: closing?.cars ?? cars, charges: closing?.charges ?? charges, entries, food: (await readFood(year))?.entries }) };
+      }));
+    },
+
     /** A purchase can say which house it is for. Without one it counts for the first house. */
     addFood: async (year, input) => {
-      const values = { ...validateEntry(input), houseId: await checkHouse(input.houseId, { required: false }) };
+      const values = { ...validateEntry(input), houseId: await checkHouse(input.houseId, { required: false }), payerId: await checkPayer(input.payerId, monthOf(year, input.month)) };
       return updateFood(year, (data) => {
         const entry = { id: randomUUID(), ...values, items: [] };
         data.entries.push(entry);
@@ -239,6 +317,7 @@ export function createStore(adapter) {
 
     updateFood: async (year, id, input) => {
       const values = { ...validateEntry(input), houseId: await checkHouse(input.houseId, { required: false }) };
+      if (input.payerId !== undefined) values.payerId = await checkPayer(input.payerId, monthOf(year, values.month));
       return updateFood(year, (data) => Object.assign(find(data.entries, id), values));
     },
 
@@ -258,13 +337,14 @@ export function createStore(adapter) {
       const entry = validateEntry({ ...input, month: (input.month ?? Number(date.slice(5, 7))) - 1 });
       const items = validateItems(input.items);
       if (!items.length) throw new ValidationError('invalidItems');
+      const payerId = await checkPayer(input.payerId, monthOf(input.year ?? date.slice(0, 4), entry.month));
       if ((await listFood()).some((saved) => saved.source === source)) return { result: 'skipped' };
       const difference = sum([entry.amount, ...items.map((item) => -item.amount)]);
       return updateFood(input.year ?? Number(date.slice(0, 4)), (data) => {
         const typed = data.entries.find((saved) => !saved.items.length && !saved.source && saved.amount === entry.amount
           && saved.month === entry.month && (saved.date === null || saved.date === entry.date));
         if (typed) Object.assign(typed, { date: entry.date, description: typed.description || entry.description, items, source });
-        else data.entries.push({ id: randomUUID(), ...entry, houseId: null, items, source });
+        else data.entries.push({ id: randomUUID(), ...entry, houseId: null, payerId, items, source });
         return { result: typed ? 'completed' : 'added', difference };
       });
     },
@@ -273,14 +353,14 @@ export function createStore(adapter) {
       data.entries.splice(data.entries.indexOf(find(data.entries, id)), 1);
     }),
 
-    /** Changes the amount or the paid mark of one month (0 to 11) of a kind of bill of a house. */
-    async updateBill(year, kind, houseId, month, input) {
+    /** Changes the amount or the paid mark of one month (0 to 11) of a kind of bill of a house or a member. */
+    async updateBill(year, kind, placeId, month, input) {
       if (!BILL_KINDS.includes(kind)) throw new ValidationError('notFound', 404);
       checkExpenseYear(year);
       await checkOpen(year);
-      await checkHouse(houseId);
+      await checkPlace(kind, placeId);
       return edit(`years/${year}/bills-${kind}`, (saved) => saved ?? { schemaVersion: 1, year, houses: {} }, (data) => {
-        const { months } = data.houses[houseId] ??= emptyBills();
+        const { months } = data.houses[placeId] ??= emptyBills();
         months[month] = validateBill(input, months[month]);
         return months[month];
       });

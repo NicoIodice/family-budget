@@ -27,6 +27,7 @@ The repository is not a place for personal data.
 | --- | --- |
 | Calculations | `test/budget.test.js`, `test/tariffs.test.js`, `test/car.test.js` |
 | Members, properties, contracts, amounts, vehicles, conversion of old data | `test/household.test.js` |
+| Contracts, who pays, how much each one paid | `test/charges.test.js` |
 | API, validation | `test/api.test.js` |
 | Storage adapters | `test/storage.test.js` |
 | Excel import | `test/import.test.js` |
@@ -39,7 +40,7 @@ A bug fix starts with a test that fails. Layout and colours are not covered by t
 ## Code
 
 - Plain HTML, CSS and JavaScript modules, with no build step. The application has no runtime dependencies; discuss before adding one.
-- `public/js/budget.js`, `public/js/tariffs.js` (estimated bills), `public/js/car.js` and `public/js/household.js` (which bills a house has) hold all calculations, without DOM or server code.
+- `public/js/budget.js`, `public/js/tariffs.js` (estimated bills), `public/js/car.js`, `public/js/household.js` (which bills a house has) and `public/js/charges.js` (who pays them) hold all calculations, without DOM or server code.
 - What the family is and has goes in the profile and in `household/`. How the budget and the application work goes in the settings page and in `settings/`.
 - Only `server/storage/` knows where data is kept. Everything else goes through `server/store.js`.
 - Create elements with `h()` from `public/js/dom.js`. Never use `innerHTML`.
@@ -50,6 +51,11 @@ A bug fix starts with a test that fails. Layout and colours are not covered by t
 - Bills belong to a house and a kind of service, never to a company, so that years can be compared after a change of company.
 - Hints use `data-tip` instead of `title`, long lists use `comboInput()` and dates use `dateInput()` from `public/js/popups.js`, so that every popup has the style of the application.
 - Every page works on a phone, from 320 pixels wide. Lists of entries use `asList()` from `public/js/views/forms.js`.
+- What is added or edited opens in a popup, with `itemForm()` from `public/js/views/forms.js`. The message after saving says what was created and what it was related to (`public/js/views/messages.js`).
+- A section that closes uses `fold()` from `public/js/views/forms.js`, with its drawing, title and what matters most at the end.
+- A notice about something that is missing goes at the top of its card or popup, below the title, never at the end.
+- A mistake is explained at the top of the popup and its field gets a red border, with `public/js/problems.js`. A new error key that does not have the name of its field goes in `FIELDS`.
+- A property is never removed. A member or a vehicle that left the family goes to the history, with the reason and the date.
 - Cards need an `id`: `public/js/cards.js` uses it to keep the order chosen by the user.
 - Colours come from the variables at the top of `public/css/app.css`.
 - Empty (`null`) and zero are different: an empty month is left out of averages.

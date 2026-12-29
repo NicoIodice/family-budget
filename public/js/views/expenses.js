@@ -3,26 +3,29 @@ import {
   METERS, MONTHS, average, billMonth, compareAmounts, compareAverages, expenseTotals, managedMonth, monthlyTotals,
   monthsSoFar, parseAmount, sum,
 } from '../budget.js';
-import { costTotals, entriesByMonth, isUsedIn, totalsByMonth } from '../car.js';
+import { costTotals, entriesByMonth, inYear, isUsedIn, monthsInUse, totalsByMonth } from '../car.js';
 import { barChart } from '../chart.js';
 import { h } from '../dom.js';
 import { BILL_KINDS, billSlots, carsOf, emptyBills, houseOf, mainHouseIn } from '../household.js';
 import {
   formatCount, formatMonth, formatMoney, formatNumber, formatPercent, formatRate, formatShortDate, monthName, t,
 } from '../i18n.js';
+import { isMemberIn, usualPayer } from '../members.js';
 import { tariffsOf, withEstimates, withPeriods } from '../tariffs.js';
 import { dateInput } from '../popups.js';
 import { amountCell } from './car.js';
+import { dateText } from './charges.js';
 import { button, field, itemForm, markSent } from './forms.js';
 import { openReceipt, searchCard } from './receipts.js';
+import { related, removedMessage, savedMessage } from './messages.js';
 
 // The two car lines are filled in on the Car page.
 const CAR_LINES = ['fuel', 'carCosts'];
 const tableName = (table) => t(`expenseTables.${table}`);
 
-/** The name of a bill: "Water · Company", with the house when there are several. */
-export const slotName = ({ kind, providers, house }, withHouse) =>
-  [t(`billKinds.${kind}`), providers.join(' / '), withHouse && house.name].filter(Boolean).join(' · ');
+/** The name of a bill: "Water · Company", with the member it belongs to, or the house when there are several. */
+export const slotName = ({ kind, providers, house, member, phone }, withHouse) =>
+  [t(`billKinds.${kind}`), phone, providers.join(' / '), member?.name ?? (withHouse && house.name)].filter(Boolean).join(' · ');
 const billsOf = (data, { key }) => data.bills[key] ?? emptyBills();
 
 /** The months, total, average and comparison columns are the same in every table. */
@@ -74,7 +77,7 @@ function tableTools({ year, compareYear, currentMonth }) {
 function expenseLines(slots, hasCars, car, now) {
   const carLine = {
     fuel: ({ year }) => ({ values: totalsByMonth(car.refuels, year), entries: entriesByMonth(car.refuels, year) }),
-    carCosts: ({ year }) => ({ values: costTotals(car.maintenance, year, monthsSoFar(year, now)), entries: entriesByMonth(car.maintenance, year) }),
+    carCosts: ({ year }) => ({ values: costTotals(car.maintenance, year, monthsInUse(car.cars, year, monthsSoFar(year, now))), entries: entriesByMonth(car.maintenance, year) }),
   };
   return [
     { id: 'food', name: tableName('food'), target: 'food', valuesOf: (data) => ({ values: expenseTotals(data.food) }) },
@@ -109,35 +112,42 @@ let editPurchase = null; // opens a purchase in the form of the page being shown
 function foodCard(tools, context, data, previous, now) {
   const { change, state, closing } = context;
   const { houses } = state.household;
+  const { members } = closing ?? state.config;
   const { year } = tools;
   const receipt = (entry) => openReceipt(year, entry, context, (latest) => editPurchase(latest));
   const currentMonth = managedMonth(year, now) ?? (year <= now.getFullYear() ? 11 : 0);
   const last = state.lastPurchase; // to add several in a row
   const defaultMonth = last?.year === year ? last.month : currentMonth;
 
-  const { form, show } = itemForm({
+  const { form, show, place } = itemForm({
     id: 'food',
-    addLabel: 'add',
+    addLabel: 'addPurchase',
+    editTitle: 'editPurchase',
     build: (entry) => [
       field(t('amount'), h('input', { id: 'food-amount', name: 'amount', inputmode: 'text', autocomplete: 'off', required: true, value: entry ? formatNumber(entry.amount) : null })),
       field(t('month'), h('select', { name: 'month' }, MONTHS.map((_, month) =>
         h('option', { value: month, selected: month === (entry?.month ?? defaultMonth) }, monthName(month, 'long'))))),
       field(t('date'), dateInput({ type: 'date', name: 'date', value: entry?.date })),
       field(t('description'), h('input', { name: 'description', maxlength: 80, value: entry?.description }), 'wide'),
+      ...(members.length > 0 ? [field(t('paidBy'), h('select', { name: 'payerId' },
+        entry && !entry.payerId && h('option', { value: '' }, t('nobody')),
+        members.filter((member) => isMemberIn(member, year) || member.id === entry?.payerId).map((member) => h('option', { value: member.id, selected: member.id === (entry ? entry.payerId : usualPayer(members)) }, member.name))))] : []),
       ...(houses.length > 1 ? [field(t('house'), h('select', { name: 'houseId' }, houses.map((house) =>
         h('option', { value: house.id, selected: house.id === (entry ? houseOf(entry, houses, tools.year) : state.houseId ?? mainHouseIn(houses, tools.year, tools.currentMonth ?? 11).id) }, house.name))))] : []),
-      ...(entry ? [button(entry.items.length ? 'seeReceipt' : 'addReceipt', () => receipt(entry))] : []),
+      ...(entry ? [button(entry.items.length ? 'seeReceipt' : 'addReceipt', ({ target }) => { target.closest('dialog').close(); receipt(entry); })] : []),
     ],
     save: (entry, { elements }) => change(() => {
       const amount = parseAmount(elements.amount.value);
       if (amount === null) throw new Error('invalidAmount');
       const input = { amount, month: Number(elements.month.value), date: elements.date.value || null, description: elements.description.value,
-        houseId: elements.houseId?.value ?? entry?.houseId ?? mainHouseIn(houses, tools.year, Number(elements.month.value))?.id ?? null };
+        houseId: elements.houseId?.value ?? entry?.houseId ?? mainHouseIn(houses, tools.year, Number(elements.month.value))?.id ?? null,
+        payerId: elements.payerId?.value || null };
       state.lastPurchase = { year, month: input.month };
       markSent(form);
       return entry ? api.updateFood(year, entry.id, input) : api.addFood(year, input);
-    }).then((saved) => saved && document.getElementById('food-amount')?.focus()),
-    remove: (entry) => change(() => api.removeFood(year, entry.id)),
+    }, savedMessage(entry, 'food', [elements.description.value, elements.amount.value].filter(Boolean).join(' · '),
+      related('paidBy', elements.payerId?.selectedOptions[0]?.textContent), related('house', elements.houseId?.selectedOptions[0]?.textContent))),
+    remove: (entry) => change(() => api.removeFood(year, entry.id), removedMessage([entry.description, formatMoney(entry.amount)].filter(Boolean).join(' · '))),
   });
 
   editPurchase = show;
@@ -146,7 +156,7 @@ function foodCard(tools, context, data, previous, now) {
   const rows = Array.from({ length: Math.max(0, ...byMonth.map((entries) => entries.length)) }, (_, index) =>
     tools.row(h('span', { class: 'muted' }, t('purchase', { number: index + 1 })), byMonth.map((entries) => {
       const entry = entries[index];
-      const about = entry && [entry.date && formatShortDate(entry.date), entry.description].filter(Boolean).join(' · ');
+      const about = entry && [entry.date && formatShortDate(entry.date), entry.description, members.find(({ id }) => id === entry.payerId)?.name].filter(Boolean).join(' · ');
       if (!entry) return null;
       const lines = entry.items.length;
       if (closing && !lines) return h('span', about ? { class: 'has-tip', tabindex: '0', 'data-tip': about } : {}, formatNumber(entry.amount));
@@ -160,7 +170,7 @@ function foodCard(tools, context, data, previous, now) {
 
   return h('section', { class: 'card', id: 'food' },
     h('h2', {}, tableName('food')),
-    !closing && [h('p', { class: 'muted' }, t('foodHint')), form],
+    !closing && [h('p', { class: 'muted' }, t('foodHint')), place],
     tools.table(tableName('food'), rows, tools.totals(t('allExpenses'), expenseTotals(data.food), expenseTotals(previous.food))));
 }
 
@@ -208,9 +218,11 @@ function meterParts({ key, kind, house }, tools, { change, selectYear, show: sho
   const months = MONTHS.map((_, month) =>
     readings.find((reading) => reading.billMonth === `${tools.year}-${String(month + 1).padStart(2, '0')}`));
 
-  const { form, show } = itemForm({
+  const about = [t(`billKinds.${kind}`), house.name].join(' · ');
+  const { form, show, place } = itemForm({
     id: key,
     addLabel: 'addReading',
+    about,
     build: (reading) => {
       return [
         field(t('readingDate'), dateInput({
@@ -229,8 +241,8 @@ function meterParts({ key, kind, house }, tools, { change, selectYear, show: sho
       const input = { houseId: house.id, date: elements.date.value, billMonth: elements.billMonth.value, values };
       markSent(form);
       return reading ? api.updateReading(kind, reading.id, input) : api.addReading(kind, input);
-    }),
-    remove: (reading) => change(() => api.removeReading(kind, reading.id)),
+    }, savedMessage(reading, 'reading', about, related('countsFor', formatMonth(elements.billMonth.value)))),
+    remove: (reading) => change(() => api.removeReading(kind, reading.id), removedMessage(about)),
   });
 
   const details = h('div', { id: `${key}-details` });
@@ -252,7 +264,7 @@ function meterParts({ key, kind, house }, tools, { change, selectYear, show: sho
     Number(reading.date.slice(0, 4)) === tools.year && Number(reading.billMonth.slice(0, 4)) > tools.year);
 
   return {
-    form: !closing && form,
+    form: !closing && place,
     tariffs: !closing && h('p', { class: 'muted used-tariffs' }, `${t('tariffsUsed')} ${used}. `,
       h('a', { href: '#/tariffs', onclick: () => showPage({ tariffHouse: house.id }) }, t('seeTariffs'))),
     rows: [
@@ -283,7 +295,7 @@ function meterParts({ key, kind, house }, tools, { change, selectYear, show: sho
 
 function billCard(slot, tools, context, data, previous, tariffs) {
   const { change, state, closing } = context;
-  const { key, kind, house } = slot;
+  const { key, kind, placeId } = slot;
   const name = slotName(slot, (closing ?? state.household).houses.length > 1 && !state.houseId);
   const { months } = billsOf(data, slot);
   const meter = Object.hasOwn(METERS, kind) && meterParts(slot, tools, context, data, tariffs);
@@ -297,35 +309,39 @@ function billCard(slot, tools, context, data, previous, tariffs) {
     onchange: ({ target }) => change(() => {
       const amount = parseAmount(target.value);
       target.defaultValue = target.value;
-      return api.updateBill(tools.year, kind, house.id, month, { amount });
+      return api.updateBill(tools.year, kind, placeId, month, { amount });
     }),
   }));
   /** The rent or condominium defined for a month, which a click writes in an empty month. */
   const definedCell = (amount, month) => amount !== null && (closing || months[month].amount !== null ? formatNumber(amount) : h('button', {
     type: 'button', id: `${key}-defined-${month}`, class: 'cell use', 'data-tip': t('useAmount'), 'aria-label': `${t('useAmount')}: ${name}, ${monthName(month, 'long')}`,
-    onclick: () => change(() => api.updateBill(tools.year, kind, house.id, month, { amount })),
+    onclick: () => change(() => api.updateBill(tools.year, kind, placeId, month, { amount })),
   }, formatNumber(amount)));
-  const paidText = (bill) => t(bill.paid ? 'paid' : 'unpaid');
-  const paidCell = (bill, month) => bill.amount !== null && (closing ? h('span', { class: `status ${bill.paid ? 'good' : 'bad'}` }, paidText(bill)) : h('button', {
+  // The last day to pay counts too.
+  const isLate = (month) => Boolean(slot.due?.[month]) && slot.due[month] < dateText(context.now) && !months[month].paid;
+  const dueCell = (date, month) => date && h('span', { class: isLate(month) && 'negative' }, formatShortDate(date));
+  const paidText = (bill, month) => t(bill.paid ? 'paid' : isLate(month) ? 'late' : 'unpaid');
+  const paidCell = (bill, month) => bill.amount !== null && (closing ? h('span', { class: `status ${bill.paid ? 'good' : 'bad'}` }, paidText(bill, month)) : h('button', {
     type: 'button',
     id: `${key}-paid-${month}`,
     class: `status ${bill.paid ? 'good' : 'bad'}`,
     'aria-pressed': String(bill.paid),
     'aria-label': `${t('paid')}: ${name}, ${monthName(month, 'long')}`,
-    onclick: () => change(() => api.updateBill(tools.year, kind, house.id, month, { paid: !bill.paid })),
-  }, paidText(bill)));
+    onclick: () => change(() => api.updateBill(tools.year, kind, placeId, month, { paid: !bill.paid })),
+  }, paidText(bill, month)));
 
   return h('section', { class: 'card', id: key },
     h('h2', {}, name),
     !closing && h('p', { class: 'muted' }, t('billHint')),
-    meter && [meter.tariffs, meter.form],
+    meter && [meter.missing, meter.tariffs, meter.form],
     tools.table(name,
       meter && meter.rows,
       tools.totals(t('amountToPay'), expenseTotals({ months }), expenseTotals(billsOf(previous, slot)), { cells: months.map(amountCell) }),
       meter && meter.estimates,
       slot.expected.some((amount) => amount !== null) && tools.row(t('definedAmount'), slot.expected.map(definedCell)),
+      slot.due?.some(Boolean) && tools.row(t('payUntil'), slot.due.map(dueCell)),
       tools.row(t('paidQuestion'), months.map(paidCell))),
-    meter && [meter.details, meter.missing, meter.note]);
+    meter && [meter.details, meter.note]);
 }
 
 /** One chart per expense, with the average of each year and how they compare. */
@@ -366,7 +382,7 @@ function peopleCard(shown, cars, { state, closing }) {
     h('h2', {}, t(shown.length > 1 ? 'houses' : 'house')),
     h('ul', { class: 'people' }, shown.map((house) => h('li', {},
       h('strong', {}, house.name),
-      h('span', {}, h('span', { class: 'muted' }, `${t('residents')}: `), names(members.filter(({ id }) => house.residents.includes(id)).map((member) => member.name))),
+      h('span', {}, h('span', { class: 'muted' }, `${t('residents')}: `), names(members.filter((member) => house.residents.includes(member.id) && isMemberIn(member, state.year)).map((member) => member.name))),
       h('span', {}, h('span', { class: 'muted' }, `${t('cars')}: `), names(carsOf(house, cars).filter((car) => isUsedIn(car, state.year)).map((car) => car.name)))))));
 }
 
@@ -384,7 +400,8 @@ function forHouse(house, houses, { data, previous, car }) {
 
 export async function expensesView(context) {
   const { state, now, selectYear, show, closing } = context;
-  const { houses, contracts, amounts } = closing ?? state.household;
+  const { houses, contracts, amounts, loans } = closing ?? state.household;
+  const { members } = closing ?? state.config;
   const house = houses.length > 1 ? houses.find((item) => item.id === state.houseId) : null;
   state.houseId = house?.id ?? null; // the house may have been removed
   const { year } = state;
@@ -393,8 +410,12 @@ export async function expensesView(context) {
   const allCars = closing ? { ...savedCars, cars: closing.cars } : savedCars;
   const { data, previous, car } = forHouse(house, houses, { data: allData, previous: allPrevious, car: allCars });
   const shown = house ? [house] : houses;
-  const slots = billSlots(year, { houses: shown, contracts, amounts }, data, previous);
-  const lines = expenseLines(slots, car.cars.length > 0, car, now);
+  // The phones of who lives in the house shown.
+  const people = house ? members.filter(({ id }) => house.residents.includes(id)) : members;
+  const slots = billSlots(year, { houses: shown, contracts, amounts, loans, members: people }, data, previous);
+  // A vehicle that left the family is only here in the years when it was used, or that have costs of it.
+  const hasCars = car.cars.some((item) => isUsedIn(item, state.year)) || inYear([...car.refuels, ...car.maintenance], state.year).length > 0;
+  const lines = expenseLines(slots, hasCars, car, now);
   const [current, before] = [data, previous].map((list) => lines.map((line) => line.valuesOf(list)));
   const compareYears = [...new Set([...state.expenseYears, year - 1, compareYear])].filter((item) => item !== year).sort((a, b) => b - a);
   const tools = tableTools({ year, compareYear, currentMonth: managedMonth(year, now) });
@@ -417,7 +438,7 @@ export async function expensesView(context) {
         if (entryYear !== year) await selectYear(entryYear);
         editPurchase(entry);
       }),
-      car.cars.length > 0 && carCard(tools, lines, current, before),
+      hasCars && carCard(tools, lines, current, before),
       slots.map((slot) => billCard(slot, tools, context, data, previous, tariffs)),
     ]);
 }

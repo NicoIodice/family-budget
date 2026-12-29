@@ -107,7 +107,8 @@ test('what belongs to a year is in its folder, with one file per kind of data', 
   const added = await send(`${url}/api/expenses/2030/food`, 'POST', { month: 0, amount: 12.345, date: '2029-12-30', description: ' Loja ' });
   assert.equal(added.status, 201);
   const { id, ...entry } = await added.json();
-  assert.deepEqual(entry, { month: 0, amount: 12.35, date: '2029-12-30', description: 'Loja', houseId: null, items: [] });
+  const [ana] = await store.getMembers();
+  assert.deepEqual(entry, { month: 0, amount: 12.35, date: '2029-12-30', description: 'Loja', houseId: null, payerId: ana.id, items: [] });
   await send(`${url}/api/expenses/2030/bills/water/${houseId}/12`, 'PUT', { amount: 40 });
   await send(`${url}/api/readings/water`, 'POST', { houseId, date: '2030-11-20', billMonth: '2031-01', values: { water: 7 } });
   assert.deepEqual((await readdir(path.join(dataDir, 'years', '2030'))).sort(), ['bills-water.json', 'food.json']);
@@ -316,6 +317,29 @@ test('the last change can be undone, whatever it was', async (t) => {
   await undo(gone.undo);
   assert.deepEqual((await store.getConfig()).owners, { 'expenses:casa': rui.id });
 
+  // A picture is sent apart, is served as an image, and comes back when its change is undone.
+  const image = `data:image/png;base64,${Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 5]).toString('base64')}`;
+  const { version } = (await change('PUT', `images/members/${rui.id}`, { image })).result;
+  const shown = await fetch(`${url}/api/images/members/${rui.id}/${version}`);
+  assert.deepEqual([shown.headers.get('Content-Type'), (await shown.arrayBuffer()).byteLength], ['image/png', 9]);
+  const without = await change('DELETE', `images/members/${rui.id}`, undefined);
+  assert.equal((await fetch(`${url}/api/images/members/${rui.id}/${version}`)).status, 404);
+  await undo(without.undo);
+  assert.equal((await (await fetch(`${url}/api/state`)).json()).pictures.members[rui.id], version);
+
+  // The page can show a picture that was chosen and is not saved yet, and nothing else from outside the server.
+  assert.match((await fetch(url)).headers.get('Content-Security-Policy'), /^default-src 'self'; img-src 'self' data:;/);
+
+  // Something new can come with its picture, and both are undone together. A wrong picture adds nothing.
+  const eva = await change('POST', 'members', { name: 'Eva', picture: image });
+  const pictured = async () => (await (await fetch(`${url}/api/state`)).json()).pictures.members;
+  assert.ok((await pictured())[eva.result.id]);
+  assert.equal('picture' in eva.result, false);
+  await undo(eva.undo);
+  assert.deepEqual([Object.keys(await pictured()), (await store.getMembers()).some(({ name }) => name === 'Eva')], [[rui.id], false]);
+  await assert.rejects(store.addMember({ name: 'Eva', picture: 'data:text/plain;base64,AAAA' }), /invalidPicture/);
+  assert.equal((await store.getMembers()).some(({ name }) => name === 'Eva'), false);
+
   // Something else changed the same file in the meantime, or the year was closed.
   const late = await change('POST', 'expenses/2030/food', { month: 1, amount: 7 });
   await store.addFood(2030, { month: 1, amount: 8 });
@@ -344,7 +368,7 @@ test('refuels and maintenance are checked, saved and removed', async (t) => {
 
   const refuel = { carId: car.id, fuel: 'lpg', date: '2030-12-27', month: '2031-01', km: 1000, price: 0.924, amount: 34.84 };
   const [status, saved] = await call('POST', 'refuels', refuel);
-  assert.deepEqual([status, saved], [201, { id: saved.id, ...refuel }]);
+  assert.deepEqual([status, saved], [201, { id: saved.id, ...refuel, payerId: null }]);
   for (const [change, code, error] of [[{ carId: 'x' }, 404, 'carNotFound'], [{ fuel: 'diesel' }, 400, 'invalidFuel'], [{ price: -1 }, 400, 'invalidPrice'],
     [{ km: 1.5 }, 400, 'invalidKm'], [{ km: null }, 400, 'invalidKm'], [{ month: '2031-13' }, 400, 'invalidMonth'], [{ date: '' }, 400, 'invalidDate'], [{ amount: null }, 400, 'invalidAmount']]) {
     await refuse('POST', 'refuels', { ...refuel, ...change }, code, error);

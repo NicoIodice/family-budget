@@ -35,7 +35,7 @@ export async function dummyHouse(store) {
   const residents = (await store.getMembers()).map((member) => member.id);
   const house = await store.addHouseholdItem('houses', { name: 'Casa A', type: 'apartment', ownership: 'owned', paysCondominium: true, residents });
   for (const [kind, provider] of [['energy', 'Energia Exemplo'], ['water', 'Águas Exemplo'], ['telecom', 'Rede Exemplo']]) {
-    await store.addHouseholdItem('contracts', { houseId: house.id, kind, provider, from: '2000-01-01' });
+    await store.addHouseholdItem('contracts', { houseId: house.id, kind, provider, holderId: residents[0], from: '2000-01-01' });
   }
   return house;
 }

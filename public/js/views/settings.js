@@ -2,6 +2,7 @@
 import { api } from '../api.js';
 import { h } from '../dom.js';
 import { t } from '../i18n.js';
+import { currentMembers } from '../members.js';
 import { readOverview } from './overview.js';
 
 function ownersCard({ state, change }, years) {
@@ -14,7 +15,7 @@ function ownersCard({ state, change }, years) {
       return h('li', {}, h('label', {}, h('span', { class: 'grow' }, name),
         h('select', { 'data-line': key, onchange: (event) => change(() => api.setOwner(key, event.target.value || null)) },
           h('option', { value: '' }, t('shared')),
-          members.map((member) => h('option', { value: member.id, selected: owners[key] === member.id }, member.name)))));
+          currentMembers(members, [owners[key]]).map((member) => h('option', { value: member.id, selected: owners[key] === member.id }, member.name)))));
     }))];
   };
   return h('section', { class: 'card', id: 'owners' },

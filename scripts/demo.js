@@ -25,31 +25,50 @@ await store.setOwner('expenses:seguro', rui.id);
 
 const house = await dummyHouse(store);
 await store.updateHouseholdItem('houses', house.id, { ...house, mainHome: true, owners: [ana.id, rui.id] });
-await store.addHouseholdItem('houses', { name: 'Casa da praia', type: 'house', ownership: 'owned', paysCondominium: false, residents: [ana.id, rui.id, eva.id], owners: [rui.id] });
+const beach = await store.addHouseholdItem('houses', { name: 'Casa da praia', type: 'house', ownership: 'owned', paysCondominium: false, residents: [ana.id, rui.id, eva.id], owners: [rui.id], purchasePrice: 90000 });
+await store.addHouseholdItem('loans', { houseId: beach.id, date: null, debt: 0 }); // paid
+await store.addHouseholdItem('loans', { houseId: house.id, date: `${year - 1}-01-01`, debt: 60000 });
+await store.addHouseholdItem('loans', { houseId: house.id, date: `${year}-03-10`, repaid: 5000, debt: 51000 });
 await addDummyExpenses(store, year - 1);
 await addDummyExpenses(store, year, { factor: 1.03, months });
 if (months > 1) await store.updateBill(year, 'water', house.id, months - 2, { amount: null }); // something missing
 // A rented house where only one of them lives, that changed company this year.
 const flat = await store.addHouseholdItem('houses', { name: 'Estúdio', type: 'apartment', ownership: 'rented', paysCondominium: false, residents: [rui.id], from: `${year - 1}-01-01` });
-await store.addHouseholdItem('contracts', { houseId: flat.id, kind: 'electricity', provider: 'Luz Antiga', from: `${year - 1}-01-01`, to: `${year}-02-28` });
-await store.addHouseholdItem('contracts', { houseId: flat.id, kind: 'electricity', provider: 'Luz Nova', from: `${year}-03-01` });
-await store.addHouseholdItem('contracts', { houseId: flat.id, kind: 'water', provider: 'Águas Exemplo', from: `${year - 1}-01-01` });
+await store.addHouseholdItem('contracts', { houseId: flat.id, kind: 'electricity', provider: 'Luz Antiga', holderId: rui.id, from: `${year - 1}-01-01`, to: `${year}-02-28` });
+await store.addHouseholdItem('contracts', { houseId: flat.id, kind: 'electricity', provider: 'Luz Nova', holderId: rui.id, from: `${year}-03-01` });
+await store.addHouseholdItem('contracts', { houseId: flat.id, kind: 'water', provider: 'Águas Exemplo', holderId: rui.id, from: `${year - 1}-01-01` });
 // The rent went up in July, and a garage is rented to someone else.
 const garage = await store.addHouseholdItem('houses', { name: 'Garagem', type: 'garage', ownership: 'letOut', paysCondominium: true, residents: [], from: `${year - 2}-05-10`,
   owners: [ana.id, rui.id], address: { street: 'Rua Exemplo, 1, Cave', postalCode: '0000-000', locality: 'Localidade', parish: 'Freguesia Exemplo', municipality: 'Concelho', district: '11 - Lisboa', country: 'Portugal' },
   taxRecord: { initialValue: 9000, taxValue: 9500.5, buildingId: 'U-000-A', buildingType: 'urban', article: '000', fraction: 'A', floor: 'Cave', matrixYear: 1999 } });
 for (const [houseId, kind, amount, from] of [
-  [flat.id, 'rent', 600, `${year - 1}-01-01`], [flat.id, 'rent', 620, `${year}-07-01`], [house.id, 'condominium', 50, `${year - 1}-01-01`],
+  [flat.id, 'rent', 600, `${year - 1}-01-01`], [flat.id, 'rent', 620, `${year}-07-01`], [house.id, 'mortgage', 410, `${year - 1}-01-01`], [house.id, 'condominium', 50, `${year - 1}-01-01`],
   [garage.id, 'rentIncome', 80, `${year - 1}-03-01`], [garage.id, 'rentIncome', 85, `${year}-03-01`], [garage.id, 'condominium', 12, `${year - 1}-01-01`],
-]) await store.addHouseholdItem('amounts', { houseId, kind, amount, from });
+]) await store.addHouseholdItem('amounts', { houseId, kind, amount, from, ...(kind === 'condominium' && { dueDay: 8 }) });
 for (let month = 0; month < months; month += 1) {
   await store.updateBill(year - 1, 'electricity', flat.id, month, { amount: 31 + month });
   await store.updateBill(year, 'electricity', flat.id, month, { amount: 30 + month });
   await store.updateBill(year, 'water', flat.id, month, { amount: 14 });
   if (month < months - 1) await store.updateBill(year, 'rent', flat.id, month, { amount: month < 6 ? 600 : 620, paid: true });
   await store.updateBill(year, 'condominium', garage.id, month, { amount: 12, paid: true });
-  await store.addFood(year, { month, amount: 22 + month, description: 'Estúdio', houseId: flat.id });
+  await store.addFood(year, { month, amount: 22 + month, description: 'Estúdio', houseId: flat.id, payerId: rui.id });
 }
+// Who pays what: it changed in the middle of the year, and one bill is divided. The phones belong to their members.
+const only = (member) => [{ memberId: member.id, percent: 100 }];
+for (const [kind, placeId, from, shares] of [
+  ['water', house.id, `${year - 2}-01-01`, only(ana)], ['water', house.id, `${year}-06-01`, only(rui)], ['energy', house.id, `${year - 2}-01-01`, only(rui)],
+  ['telecom', house.id, `${year - 2}-01-01`, [{ memberId: ana.id, percent: 60 }, { memberId: rui.id, percent: 40 }]], ['condominium', house.id, `${year - 2}-01-01`, only(ana)],
+  ['rent', flat.id, `${year - 1}-01-01`, only(rui)], ['electricity', flat.id, `${year - 1}-01-01`, only(rui)],
+]) await store.addHouseholdItem('charges', { kind, placeId, from, shares });
+const line = (await store.getHousehold()).contracts.find(({ kind }) => kind === 'telecom');
+for (const [member, payer, provider] of [[ana, ana, line.provider], [rui, rui, 'Outra Rede'], [eva, ana, line.provider]]) {
+  await store.addHouseholdItem('contracts', { memberId: member.id, kind: 'mobile', provider, amount: 10, holderId: payer.id, linkedTo: provider === line.provider ? line.id : null, from: `${year}-01-01`, shares: only(payer) });
+  for (let month = 0; month < months; month += 1) await store.updateBill(year, 'mobile', member.id, month, { amount: 10 });
+  for (let month = 0; month < months - 1; month += 1) await store.updateBill(year, 'mobile', member.id, month, { paid: true });
+}
+await store.addHouseholdItem('contracts', { memberId: rui.id, kind: 'mobile', phone: 'Trabalho', provider: line.provider, amount: 15, holderId: rui.id, linkedTo: line.id, from: `${year}-02-01`, shares: only(rui),
+  insurance: { provider: 'Seguros Exemplo', amount: 4.5 } });
+await store.addHouseholdItem('contracts', { memberId: ana.id, kind: 'phoneinsurance', provider: line.provider, holderId: ana.id, linkedTo: line.id, from: `${year}-03-01`, to: `${year}-08-31`, shares: only(ana) });
 // Two receipts with lines, one of them different from the amount paid.
 await store.addReceipt({ source: 'demo:1', date: `${year}-12-05`, amount: 18.4, description: 'Mercado', items: [
   { name: 'Arroz agulha', quantity: 2, unit: 'un', price: 1.5, amount: 3 }, { name: 'Maçã', quantity: 1.25, unit: 'kg', price: 2, amount: 2.5 },
@@ -73,6 +92,7 @@ for (let index = 0; index < 50; index += 1) {
   const fuel = index % 5 === 4 ? 'petrol' : 'lpg';
   await store.addCarEntry('refuels', { carId: car.id, fuel, date, month: budgetMonth(date), km: 80_000 + index * 410, price: fuel === 'lpg' ? 0.9 : 1.8, amount: fuel === 'lpg' ? 36 + (index % 4) : 20 });
 }
+await store.addCarEntry('maintenance', { carId: hybrid.id, type: 'repair', date: `${year}-01-09`, month: `${year}-01`, amount: 30, km: 9100, title: 'Lâmpada', notes: '', parts: [], payerId: eva.id });
 for (const [day, type, amount, km, title, parts] of [
   ['01-10', 'iuc', 50, null, '', []], ['03-04', 'service', 120, 90_500, 'Óleo e filtros', ['oil', 'oilFilter', 'airFilter']],
   ['05-12', 'repair', 85, 92_400, 'Sensor', []], ['06-28', 'insurance', 210, null, 'Seguro anual', []], ['09-02', 'repair', 160, 95_800, 'Dois pneus', ['frontTyres']]]) {

@@ -6,6 +6,7 @@ import { formatPercent, formatRate, formatShortDate, t } from '../i18n.js';
 import { PERCENT_FIELDS, SUPPLIES, priceChange, withPeriods } from '../tariffs.js';
 import { dateInput } from '../popups.js';
 import { field, itemForm, markSent } from './forms.js';
+import { related, removedMessage, savedMessage } from './messages.js';
 
 const value = (name, amount) => (PERCENT_FIELDS.includes(name) && amount !== null ? `${formatRate(amount)}%` : formatRate(amount));
 
@@ -19,17 +20,18 @@ function changeBadge(name, now, before) {
 }
 
 /** The tariffs of a supply in one house. Without a house, those that wait for the first one can only be read. */
-function supplyCard(supply, all, houseId, { change }) {
+function supplyCard(supply, all, houseId, { change, state }) {
   const saved = all.filter((tariff) => (tariff.houseId ?? null) === houseId);
   const latest = withPeriods(saved.length ? saved : all).at(-1);
   const { fields, optional } = SUPPLIES[supply];
   const label = (name) => t(`tariffFields.${supply}.${name}`);
   const tariffs = withPeriods(saved).reverse();
 
-  const { form, show } = itemForm({
+  const houseName = state.household.houses.find(({ id }) => id === houseId)?.name;
+  const { form, show, place } = itemForm({
     id: `tariff-${supply}`,
     addLabel: 'addTariff',
-    collapsed: true,
+    about: [t(`supplies.${supply}`), houseName].filter(Boolean).join(' · '),
     // A new tariff starts with the latest prices, or those of another house, so only what changed has to be typed.
     build: (tariff) => [
       field(t('validFrom'), dateInput({ type: 'date', name: 'from', required: true, value: tariff?.from })),
@@ -43,13 +45,13 @@ function supplyCard(supply, all, houseId, { change }) {
       const input = { from: elements.from.value, values };
       markSent(form);
       return tariff ? api.updateTariff(supply, tariff.id, input) : api.addTariff(supply, { ...input, houseId });
-    }),
-    remove: (tariff) => change(() => api.removeTariff(supply, tariff.id)),
+    }, savedMessage(tariff, 'tariff', t(`supplies.${supply}`), related('house', houseName))),
+    remove: (tariff) => change(() => api.removeTariff(supply, tariff.id), removedMessage(t(`supplies.${supply}`))),
   });
 
   return h('section', { class: 'card', id: `tariffs-${supply}` },
     h('h2', {}, t(`supplies.${supply}`)),
-    houseId && form,
+    houseId && place,
     tariffs.length === 0
       ? h('p', { class: 'muted' }, t('noTariffs'))
       : h('div', { class: 'table-scroll', tabindex: '0', role: 'region', 'aria-label': t(`supplies.${supply}`) },

@@ -4,6 +4,7 @@ import { movableCards } from './cards.js';
 import { h, svg } from './dom.js';
 import { errorText, setLanguage, t } from './i18n.js';
 import { installPopups } from './popups.js';
+import { showProblem } from './problems.js';
 import { carView } from './views/car.js';
 import { closedNotice, closingView, notices } from './views/closing.js';
 import { expensesView } from './views/expenses.js';
@@ -30,7 +31,7 @@ const NOT_IN_MENU = ['profile', 'settings', 'closing'];
 const YEAR_PAGES = ['home', 'overview', 'monthly', 'car', 'closing']; // the year in the header only matters in these
 
 // The year is the one in the header. Without a houseId, the expenses show every house together.
-const state = { config: null, household: null, years: [], expenseYears: [], year: null, compareYear: null, expensesAs: 'tables', houseId: null, tariffHouse: null, carId: null, today: null, noticeHidden: false, lastPurchase: null };
+const state = { config: null, household: null, pictures: null, years: [], expenseYears: [], year: null, compareYear: null, expensesAs: 'tables', houseId: null, tariffHouse: null, carId: null, today: null, noticeHidden: false, lastPurchase: null };
 let section = null; // the part of the next page to scroll to
 let renderCount = 0;
 let shownPage = null;
@@ -58,22 +59,23 @@ function applyPreferences() {
 const hideMessage = () => document.getElementById('message').replaceChildren();
 
 /**
- * A message at the top right of the page, with an optional button. With a time, in seconds, a bar shows what is left of it
+ * A message at the top right of the page, with an optional button. A list has a title and then what was related to it. With a time, in seconds, a bar shows what is left of it
  * and the message leaves when it ends. The style sheet stops the bar while the message is being used or is covered.
  */
-function showMessage(text, { action, time } = {}) {
+function showMessage(message, { action, time } = {}) {
+  const [text, ...details] = [message].flat();
   const bar = time > 0 && h('div', { class: 'toast-time', 'aria-hidden': 'true', onanimationend: hideMessage });
   if (bar) bar.style.animationDuration = `${time}s`;
-  const toast = h('div', { class: 'toast' }, h('span', { class: 'grow' }, text), action,
+  const toast = h('div', { class: 'toast' }, h('div', { class: 'grow' }, details.length ? h('strong', {}, text) : text, details.map((detail) => h('div', { class: 'muted' }, detail))), action,
     h('button', { type: 'button', 'aria-label': t('close'), onclick: hideMessage }, '✕'), bar);
   // Below the header, whose height depends on the page and on the window, or at the top when it scrolled away.
   toast.style.top = `${Math.max(0, document.getElementById('header').getBoundingClientRect().bottom) + 12}px`;
   document.getElementById('message').replaceChildren(toast);
 }
 
-/** After a change, offers to undo it for a while. */
-function offerUndo(id) {
-  showMessage(t('saved'), {
+/** After a change, says what was done and offers to undo it for a while. */
+function offerUndo(id, message = t('saved')) {
+  showMessage(message, {
     action: h('button', { type: 'button', class: 'undo', onclick: () => change(() => api.undo(id)) }, t('undo')),
     time: state.config.preferences.messageTime,
   });
@@ -81,22 +83,22 @@ function offerUndo(id) {
 
 function showError(error) {
   // An open popup covers the page, so it shows its own message.
-  const problem = document.querySelector('dialog .problem');
+  const problem = [...document.querySelectorAll('dialog .problem')].at(-1);
   if (problem) {
-    problem.textContent = errorText(error);
+    showProblem(problem.closest('dialog'), error);
     return;
   }
   showMessage(errorText(error)); // stays until it is closed, so that it can be read
 }
 
-/** Runs a change, reloads the state and draws the page again. Returns false if it failed. */
-async function change(action) {
+/** Runs a change, reloads the state and draws the page again, with a message. Returns false if it failed. */
+async function change(action, message) {
   try {
     await action();
     const undo = takeUndo();
     Object.assign(state, await api.state());
     await render();
-    if (undo) offerUndo(undo);
+    if (undo) offerUndo(undo, message);
     else hideMessage();
     return true;
   } catch (error) {

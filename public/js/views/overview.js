@@ -4,6 +4,7 @@ import { trendChart } from '../chart.js';
 import { h } from '../dom.js';
 import { rentIncomeLines } from '../household.js';
 import { formatDate, formatNumber, monthName, t } from '../i18n.js';
+import { isMemberIn } from '../members.js';
 
 /** The overview of a year, with the rents received, which are defined in the profile. */
 export async function readOverview(year, household) {
@@ -42,14 +43,16 @@ function budgetTable(title, data, currentMonth) {
       group(t('expenses'), lines(data.expenses))));
 }
 
+const hasLines = ({ revenues, expenses }) => revenues.length + expenses.length > 0;
+
 function memberCard(member, owners, data, currentMonth) {
   const own = forMember(data, owners, member.id);
-  const hasLines = own.revenues.length + own.expenses.length > 0;
+  const isFilled = hasLines(own);
   return h('section', { class: 'card', id: `member-${member.id}`, 'data-member': member.id },
     h('h2', {}, member.name),
-    h('p', { class: 'muted' }, t(hasLines ? 'memberHint' : 'noLines', { name: member.name, year: data.year }),
+    h('p', { class: 'muted' }, t(isFilled ? 'memberHint' : 'noLines', { name: member.name, year: data.year }),
       ' ', h('a', { href: '#/settings' }, t('assignLink'))),
-    hasLines && budgetTable(member.name, own, currentMonth));
+    isFilled && budgetTable(member.name, own, currentMonth));
 }
 
 export async function overviewView({ state, now, closing }) {
@@ -72,5 +75,6 @@ export async function overviewView({ state, now, closing }) {
     h('section', { class: 'card', id: 'family' },
       h('h2', {}, t('family')),
       budgetTable(t('family'), data, currentMonth)),
-    members.map((member) => memberCard(member, owners, data, currentMonth)));
+    // Who left the family is only in the years when they were in it, or that have lines of them.
+    members.filter((member) => isMemberIn(member, state.year) || hasLines(forMember(data, owners, member.id))).map((member) => memberCard(member, owners, data, currentMonth)));
 }

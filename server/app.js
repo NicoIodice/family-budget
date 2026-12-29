@@ -3,10 +3,12 @@ import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { DISTRICTS } from './catalog.js';
 import { ROOT } from './config.js';
+import { MAX_PICTURE } from './pictures.js';
 import { ValidationError } from './schema.js';
 
 const PUBLIC_DIR = path.join(ROOT, 'public');
 const MAX_BODY = 100_000;
+const MAX_WITH_PICTURE = MAX_BODY + MAX_PICTURE * 1.4; // in base64 a picture takes a third more
 const TYPES = {
   '.html': 'text/html; charset=utf-8',
   '.css': 'text/css; charset=utf-8',
@@ -14,7 +16,7 @@ const TYPES = {
   '.svg': 'image/svg+xml',
 };
 const HEADERS = {
-  'Content-Security-Policy': "default-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'",
+  'Content-Security-Policy': "default-src 'self'; img-src 'self' data:; frame-ancestors 'none'; base-uri 'none'; form-action 'self'",
   'X-Content-Type-Options': 'nosniff',
   'Referrer-Policy': 'no-referrer',
   'Cache-Control': 'no-cache',
@@ -26,7 +28,7 @@ function send(response, status, body, type = 'application/json; charset=utf-8') 
   response.end(type.startsWith('application/json') ? JSON.stringify(body) : body);
 }
 
-async function readBody(request) {
+async function readBody(request, limit = MAX_BODY) {
   // Requiring JSON makes browsers block writes coming from other websites.
   if (!request.headers['content-type']?.startsWith('application/json')) {
     throw new ValidationError('invalidRequest', 415);
@@ -35,7 +37,7 @@ async function readBody(request) {
   let size = 0;
   for await (const chunk of request) {
     size += chunk.length;
-    if (size > MAX_BODY) throw new ValidationError('invalidRequest', 413);
+    if (size > limit) throw new ValidationError('invalidRequest', 413);
     chunks.push(chunk);
   }
   try {
@@ -66,11 +68,15 @@ async function handleApi(store, today, request, response, pathname) {
   const tariff = /^(POST|PUT|DELETE) \/api\/tariffs\/([a-z]+)(?:\/([\w-]+))?$/.exec(route);
   const car = /^(POST|PUT|DELETE) \/api\/car\/([a-z]+)(?:\/([\w-]+))?$/.exec(route);
   const item = /^(POST|PUT|DELETE) \/api\/household\/([a-z]+)(?:\/([\w-]+))?$/.exec(route);
+  const end = /^POST \/api\/household\/contracts\/([\w-]+)\/end$/.exec(route);
+  const pending = /^GET \/api\/household\/contracts\/([\w-]+)\/pending$/.exec(route);
+  const picture = /^(PUT|DELETE) \/api\/images\/([a-z]+)\/([\w-]+)$/.exec(route);
+  const shown = /^GET \/api\/images\/([a-z]+)\/([\w-]+)\/([\w-]+)$/.exec(route);
   const member = /^(PUT|DELETE) \/api\/members\/([\w-]+)$/.exec(route);
 
   if (route === 'GET /api/state') {
-    const [config, household, years, expenseYears] = await Promise.all([store.getConfig(), store.getHousehold(), store.listYears(), store.listExpenseYears()]);
-    return send(response, 200, { config, household, years, expenseYears, today });
+    const [config, household, pictures, years, expenseYears] = await Promise.all([store.getConfig(), store.getHousehold(), store.getPictures(), store.listYears(), store.listExpenseYears()]);
+    return send(response, 200, { config, household, pictures, years, expenseYears, today });
   }
   if (year) {
     const data = await store.getYear(Number(year[1]));
@@ -129,14 +135,33 @@ async function handleApi(store, today, request, response, pathname) {
   if (route === 'GET /api/places') {
     return send(response, 200, DISTRICTS);
   }
+  if (end) {
+    return send(response, 200, await store.endContract(end[1], await readBody(request)));
+  }
+  if (pending) {
+    return send(response, 200, await store.getPendingBills(pending[1]));
+  }
+  if (route === 'GET /api/contributions') {
+    return send(response, 200, await store.getContributions());
+  }
   if (item) {
     const [, method, list, id] = item;
-    if (method === 'POST' && !id) return send(response, 201, await store.addHouseholdItem(list, await readBody(request)));
+    if (method === 'POST' && !id) return send(response, 201, await store.addHouseholdItem(list, await readBody(request, MAX_WITH_PICTURE)));
     if (method === 'PUT' && id) return send(response, 200, await store.updateHouseholdItem(list, id, await readBody(request)));
     if (method === 'DELETE' && id) {
       await store.removeHouseholdItem(list, id);
       return send(response, 200, {});
     }
+  }
+  if (shown) {
+    const { type, bytes } = await store.getPicture(...shown.slice(1));
+    return send(response, 200, bytes, type);
+  }
+  if (picture) {
+    const [, method, list, id] = picture;
+    if (method === 'PUT') return send(response, 200, await store.savePicture(list, id, (await readBody(request, MAX_WITH_PICTURE))?.image));
+    await store.removePicture(list, id);
+    return send(response, 200, {});
   }
   if (route === 'GET /api/car') {
     return send(response, 200, await store.getCar());
@@ -167,7 +192,7 @@ async function handleApi(store, today, request, response, pathname) {
     return send(response, 200, await store.updateBill(Number(billYear), kind, houseId, Number(month) - 1, await readBody(request)));
   }
   if (route === 'POST /api/members') {
-    return send(response, 201, await store.addMember(await readBody(request)));
+    return send(response, 201, await store.addMember(await readBody(request, MAX_WITH_PICTURE)));
   }
   if (member?.[1] === 'PUT') {
     return send(response, 200, await store.updateMember(member[2], await readBody(request)));

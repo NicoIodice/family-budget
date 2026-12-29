@@ -85,7 +85,10 @@ export function vacationPart(member, context) {
   const own = salaryPeriods(salaries, member.id);
   const rulesOf = (year) => salaryIn(own, `${year}-12`) ?? own.at(-1)?.item;
   const saved = absences.filter(({ memberId }) => memberId === member.id);
-  const years = [...new Set([...saved.map(({ year }) => year), now.getFullYear(), now.getFullYear() + 1])].sort().reverse();
+  const thisYear = now.getFullYear();
+  // The end of last year comes out of the first payslip of this one.
+  const hadSalary = own.some(({ from }) => from < `${thisYear}-01`);
+  const years = [...new Set([...saved.map(({ year }) => year), ...(hadSalary ? [thisYear - 1] : []), thisYear, thisYear + 1])].sort().reverse();
   let calendar = null;
   const { form, show } = itemForm({
     id: `vacation-${member.id}`,

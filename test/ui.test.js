@@ -380,6 +380,7 @@ test('what a member lives on and receives is added in the profile, and is in the
   const vacation = `vacation-${ana.id}`;
   const days = () => Number(/jun (\d+)/.exec($(`dialog [data-year="${YEAR}"] .work-days`).textContent)[1]);
   const before = days();
+  assert.equal($(`dialog [data-year="${YEAR - 1}"]`), null); // there was no salary
   $(`dialog [data-year="${YEAR}"] .icon-button`).click();
   assert.equal($(`#${vacation}-form [data-day="${YEAR}-06-24"]`), null); // a holiday cannot be marked
   assert.equal($(`#${vacation}-form .holiday[data-tip="Feriado municipal"]`)?.textContent ?? '24', '24');

@@ -100,19 +100,33 @@ export function countedMonth(payslip, { payDay }) {
   return month === 12 ? `${year + 1}-01` : `${year}-${String(month + 1).padStart(2, '0')}`;
 }
 
+/** The company closes the payslip on this day: the vacations after it come out of the next one. */
+const LAST_DAY_OF_PAYSLIP = 20;
+/** Whether a payslip is made before its month ends. One that is paid in the next month already knows every day. */
+const closesEarly = ({ payDay }) => payDay > LAST_EARLY_DAY;
+
 /**
  * The payslips that count in a year: { item, payslip, index, mealDays }, with the month of the payslip ("2026-07") and the one
  * where it counts (0 to 11). The first one can be of December of the year before. The days of the meal allowance are the days of work of the
- * month of the payslip, without the vacations of that month.
+ * month of the payslip, without the vacations until the 20th and those after the 20th of the month before. The last payslip has no next one, so it takes all.
  */
 function payslipsOf(year, { salaries = [], absences = [] }, member) {
   const periods = salaryPeriods(salaries, member.id);
+  const itemOf = (payslip) => (member.endedOn && payslip > member.endedOn.slice(0, 7) ? null : salaryIn(periods, payslip));
+  const awayIn = (payslip, item) => daysAway(Number(payslip.slice(0, 4)), absences, member.id, item).filter((date) => date.startsWith(payslip));
+  const isLate = (date) => Number(date.slice(8)) > LAST_DAY_OF_PAYSLIP;
   return [[year - 1, 11], ...MONTHS.map((_, month) => [year, month])].flatMap(([payslipYear, month]) => {
     const payslip = `${payslipYear}-${String(month + 1).padStart(2, '0')}`;
-    const item = member.endedOn && payslip > member.endedOn.slice(0, 7) ? null : salaryIn(periods, payslip);
+    const item = itemOf(payslip);
     const counted = item && countedMonth(payslip, item);
     if (!counted?.startsWith(`${year}-`)) return [];
-    return [{ item, payslip, index: Number(counted.slice(5)) - 1, mealDays: workDays(payslipYear, month, item, daysAway(payslipYear, absences, member.id, item)) }];
+    const next = month === 11 ? `${payslipYear + 1}-01` : `${payslipYear}-${String(month + 2).padStart(2, '0')}`;
+    const leavesLate = closesEarly(item) && itemOf(next);
+    const away = awayIn(payslip, item).filter((date) => !leavesLate || !isLate(date));
+    const before = monthBefore(payslip);
+    const itemBefore = itemOf(before);
+    const late = itemBefore && closesEarly(itemBefore) ? awayIn(before, itemBefore).filter(isLate) : [];
+    return [{ item, payslip, index: Number(counted.slice(5)) - 1, mealDays: Math.max(0, workDays(payslipYear, month, item, away) - late.length) }];
   });
 }
 

@@ -50,10 +50,10 @@ test('a payslip paid at the end of the month, or until the 8th of the next, coun
   };
   const of = (year, change = household) => Object.fromEntries(salaryLines(year, change, members).map(({ kind, values }) => [kind, values]));
   const lines = of(2026);
-  assert.deepEqual([lines.salary[0], lines.mealAllowance[0]], [1000, 90]); // the 20 days of December, without 2 of vacations
+  assert.deepEqual([lines.salary[0], lines.mealAllowance[0]], [1000, 100]); // the 20 days of December, whose vacations are after the 20th
   assert.deepEqual([lines.holidayBonus[6], lines.holidayBonus[7], lines.christmasBonus[11]], [null, 900, 800]);
-  // The vacations of January come out of February, and those of August out of September.
-  assert.deepEqual([lines.mealAllowance[1], lines.mealAllowance[7], lines.mealAllowance[8]], [95, 115, 95]);
+  // The payslip of January, which counts in February, has its 2 days of vacations and the 2 of the end of December.
+  assert.deepEqual([lines.mealAllowance[1], lines.mealAllowance[7], lines.mealAllowance[8]], [85, 115, 95]);
   assert.deepEqual(mealDays(2026, household, members[0]).slice(6, 9), [19, 23, 19]);
   assert.deepEqual(of(2025), {});
   // The last payslip is still received in the month after.
@@ -65,6 +65,20 @@ test('a payslip paid at the end of the month, or until the 8th of the next, coun
   assert.deepEqual(of(2026, { salaries: changed }).salary.slice(0, 5), [1000, 1000, 2000, 1000, 1000]);
   assert.equal(mealDays(2026, { ...household, salaries: changed }, members[0])[2], 41); // 19 of February and 22 of March
   assert.equal(mealDays(2026, { salaries: [salary({ from: '2026-06' })] }, members[0])[4], null);
+});
+
+test('the vacations after the 20th come out of the next payslip, unless there is none or it is paid in the month after', () => {
+  const absences = [{ memberId: 'm', year: 2026, periods: [{ from: '2026-04-20', to: '2026-04-21' }, { from: '2026-12-21', to: '2026-12-22' }] }];
+  const days = (change, year = 2026, who = members[0]) => mealDays(year, { salaries: [salary({ payDay: 26, ...change })], absences }, who);
+  assert.deepEqual(days().slice(3, 7), [22, 20, 19, 19]); // March, April without the 20th, May without the 21st, June
+  assert.deepEqual(days({}, 2027).slice(0, 2), [20, 18]); // the 20 days of January without the 2 of December
+  assert.deepEqual(days({ to: '2026-04' }).slice(4, 6), [19, null]); // the last payslip takes all
+  assert.equal(days({}, 2026, { ...members[0], endedOn: '2026-04-30' })[4], 19);
+  assert.deepEqual(days({ payDay: 5 }).slice(4, 6), [19, 20]); // paid in May, when April is over
+  assert.deepEqual(days({ payDay: 20 }).slice(3, 5), [20, 19]);
+  assert.equal(days({ from: '2026-05' })[5], 20); // the days before the first payslip do not count
+  const all = [{ memberId: 'm', year: 2026, periods: [{ from: '2026-01-21', to: '2026-02-20' }] }];
+  assert.equal(mealDays(2026, { salaries: [salary({ payDay: 26 })], absences: all }, members[0])[2], 0); // never below zero
 });
 
 test('the net pay has the social security, the tax and the other discounts, and each bonus has its own tax', () => {

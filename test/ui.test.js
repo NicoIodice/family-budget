@@ -361,15 +361,20 @@ test('what a member lives on and receives is added in the profile, and is in the
   assert.deepEqual(['holidayBonusMonth', 'christmasBonusMonth', 'prizeMonth'].map((name) => [input(salary, name).value, input(salary, name).closest('fieldset').disabled]), Array(3).fill(['', false]));
   type(salary, { base: 'x', salaryFrom: `${YEAR}-01` });
   assert.match($('dialog .pay-summary').textContent, /Escreva o valor bruto/);
-  type(salary, { base: '1000', socialSecurityRate: '10', taxRate: '20', mealRate: '5', holidayBonusMonth: '7', christmasBonus: '800', christmasBonusMonth: '11', prizeUnit: 'amount', prize: '300', prizeMonth: '4', municipal: '06-24' });
+  // The amount of a bonus is only typed when it is not the same as the salary, and the tax is never typed.
+  assert.deepEqual([input(salary, 'holidayBonus').disabled, input(salary, 'christmasBonus').disabled, input(salary, 'taxRate')], [true, true, null]);
+  input(salary, 'christmasBonusSame').click();
+  assert.deepEqual([input(salary, 'holidayBonus').disabled, input(salary, 'christmasBonus').disabled], [true, false]);
+  type(salary, { base: '1000', socialSecurityRate: '10', mealRate: '5', holidayBonusMonth: '7', christmasBonus: '800', christmasBonusMonth: '11', prizeUnit: 'amount', prize: '300', prizeMonth: '4', municipal: '06-24' });
   $('dialog .add-part').click();
   const second = [...document.querySelectorAll('dialog [name="prizeMonth"]')].at(-1);
   second.value = '9';
   fire(second, 'change');
-  assert.match($('dialog .pay-summary').textContent, /Por mês.*1.000,00\s€ brutos − 100,00\s€ Segurança Social − 200,00\s€ IRS700,00\s€.*Subsídio de férias conta em agosto.*Prémio do ano: 300,00\s€ brutos, em 2 partes/);
+  assert.match($('dialog .pay-summary').textContent, /Por mês.*1.000,00\s€ brutos − 100,00\s€ Segurança Social − 35,00\s€ IRS865,00\s€.*Subsídio de férias conta em agosto.*Prémio do ano: 300,00\s€ brutos, em 2 partes/);
+  assert.equal($('dialog [name="taxBracket"]').textContent, '12,50%');
   submit(salary);
   await until(() => $('dialog [data-salary]'));
-  assert.match($('dialog [data-salary]').textContent, /700,00\s€ líquidos por mês.*Prémio: abril, setembro/);
+  assert.match($('dialog [data-salary]').textContent, /865,00\s€ líquidos por mês.*Prémio: abril, setembro/);
 
   // The vacations are marked in a calendar, and take days away from the meal allowance.
   const vacation = `vacation-${ana.id}`;
@@ -413,10 +418,10 @@ test('what a member lives on and receives is added in the profile, and is in the
   assert.equal($('#without-revenues'), null);
   const line = (name) => [...document.querySelectorAll('#family tbody tr')].find((row) => row.firstChild.textContent === name);
   // The payslip of a month is paid on the 26th, so it counts in the next one.
-  assert.deepEqual([line('Vencimento').children[1].textContent, line('Vencimento').children[2].textContent], ['–', '700,00']);
-  assert.deepEqual([line('Subsídio de férias').children[8].textContent, line('Subsídio de Natal').children[12].textContent], ['700,00', '560,00']);
+  assert.deepEqual([line('Vencimento').children[1].textContent, line('Vencimento').children[2].textContent], ['–', '865,00']);
+  assert.deepEqual([line('Subsídio de férias').children[8].textContent, line('Subsídio de Natal').children[12].textContent], ['865,00', '720,00']);
   assert.equal(line('Subsídio de refeição').children[6].textContent, `${5 * (before - 1)},00`);
-  assert.deepEqual([line('Prémio').children[5].textContent, line('Prémio').children[10].textContent, line('Venda').children[9].textContent], ['120,00', '120,00', '70,00']);
+  assert.deepEqual([line('Prémio').children[5].textContent, line('Prémio').children[10].textContent, line('Venda').children[9].textContent], ['100,00', '100,00', '70,00']);
   assert.ok(line('Ana').classList.contains('member-group'));
   assert.doesNotMatch($('#family table').textContent, /Rui/); // without revenues there is no line
 });

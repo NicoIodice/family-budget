@@ -42,11 +42,10 @@ function rowOf(amount, { taxSituation, dependants }, month) {
 }
 
 /** The rate of the row where a monthly amount is, in percentage. */
-export const taxBracket = (amount, item, month) => (item.taxRate ?? (rowOf(amount, item, month)?.rate ?? 0) * 100);
+export const taxBracket = (amount, item, month) => (rowOf(amount, item, month)?.rate ?? 0) * 100;
 
-/** What is withheld from an amount paid in a month ("2026-07"), in whole euros. A rate chosen by who receives it is used instead of the tables. */
+/** What is withheld from an amount paid in a month ("2026-07"), in whole euros. */
 export function withheldTax(amount, item, month) {
-  if (item.taxRate !== null) return Math.floor(amount * item.taxRate / 100 + 1e-6);
   const row = rowOf(amount, item, month);
   if (!row) return 0;
   const tax = Math.max(0, amount * row.rate - row.away - row.dependant * item.dependants);

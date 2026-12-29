@@ -6,7 +6,7 @@ import { closingOf } from '../server/closing.js';
 import { dummyStore } from './helpers/dummy.js';
 
 const salary = (change) => ({
-  id: 's', memberId: 'm', employer: '', base: 1000, socialSecurity: 0, taxSituation: 'single', dependants: 0, taxRate: 0, deductions: null,
+  id: 's', memberId: 'm', employer: '', base: 1000, socialSecurity: 0, taxSituation: 'single', dependants: 10, deductions: null, // so many that there is no tax
   holidayBonus: { amount: 900, month: 7 }, christmasBonus: { amount: 800, month: 12 }, prize: null, mealRate: 5, carnival: true, municipalHoliday: '06-24', payDay: 20, from: '2026-01', to: null, ...change,
 });
 const members = [{ id: 'm', name: 'Ana', endedOn: null, occupations: ['employee'] }];
@@ -68,7 +68,7 @@ test('a payslip paid at the end of the month, or until the 8th of the next, coun
 });
 
 test('the net pay has the social security, the tax and the other discounts, and each bonus has its own tax', () => {
-  const item = salary({ base: 2000, socialSecurity: 11, taxRate: null, deductions: 10, holidayBonus: { amount: null, month: 7 }, christmasBonus: { amount: 1000, month: 11 }, prize: { percent: 10, amount: null, social: false, months: [4, 9] }, payDay: 26 });
+  const item = salary({ base: 2000, socialSecurity: 11, dependants: 0, deductions: 10, holidayBonus: { amount: null, month: 7 }, christmasBonus: { amount: 1000, month: 11 }, prize: { percent: 10, amount: null, social: false, months: [4, 9] }, payDay: 26 });
   assert.deepEqual(payOf(item, '2026-07').salary, { gross: 2000, social: 220, tax: 301, other: 10, net: 1469 }); // 2000 x 31,1% - 320,66
   assert.equal(payOf(item, '2026-07').holidayBonus.net, 1479);
   // 10% of 12 salaries, one more in the summer and 1000 at Christmas, in two parts. The tax is what goes up in the month: 3350 x 39,69% - 531,62 less 301.
@@ -85,12 +85,12 @@ test('the net pay has the social security, the tax and the other discounts, and 
 });
 
 test('the tax follows the situation, the dependants and the tables', () => {
-  const tax = (amount, change, month = '2026-05') => withheldTax(amount, { taxSituation: 'single', dependants: 0, taxRate: null, ...change }, month);
+  const tax = (amount, change, month = '2026-05') => withheldTax(amount, { taxSituation: 'single', dependants: 0, ...change }, month);
   assert.deepEqual([920, 921, 1000, 1100, 1150, 25000].map((amount) => tax(amount)), [0, 0, 35, 76, 85, 10520]);
   assert.deepEqual([tax(2000, { dependants: 1 }), tax(2000, { dependants: 1, taxSituation: 'twoEarners' }), tax(2000, { taxSituation: 'oneEarner' }), tax(2000, { taxSituation: 'oneEarner', dependants: 2 })], [267, 279, 174, 88]);
   assert.equal(tax(2000, { dependants: 3, taxSituation: 'twoEarners' }), 217); // one point less, with three dependants
   assert.equal(tax(950, { dependants: 5 }), 0); // never below zero
-  assert.deepEqual([tax(2000, { taxRate: 12.5 }), tax(2000, { taxRate: 0 }), tax(2000, {}, '2026-11'), tax(25000, {}, '2026-11')], [250, 0, 150, 10520]);
+  assert.deepEqual([tax(2000, {}, '2026-11'), tax(25000, {}, '2026-11')], [150, 10520]);
   assert.deepEqual([taxTableYear(2020), taxTableYear(2026), taxTableYear(2040)], [2026, 2026, 2026]);
 });
 
@@ -129,7 +129,7 @@ test('salaries and vacations are checked, kept and removed', async () => {
     [{ holidayBonus: { amount: null, month: null } }, 'invalidHolidayBonusMonth'], [{ christmasBonus: { amount: null, month: 13 } }, 'invalidChristmasBonusMonth'], [{ holidayBonus: 5 }, 'invalidRequest'],
     [{ prize: { percent: null, amount: null, social: false, months: [3] } }, 'invalidPrize'], [{ prize: { percent: 5, amount: 5, social: false, months: [3] } }, 'invalidPrize'],
     [{ prize: { percent: 5, amount: null, social: false, months: [] } }, 'invalidPrizeMonth'], [{ prize: { percent: 5, amount: null, social: false, months: [3, 3] } }, 'invalidPrizeMonth'],
-    [{ socialSecurity: 101 }, 'invalidSocialSecurityRate'], [{ taxRate: -1 }, 'invalidTaxRate'], [{ deductions: -1 }, 'invalidDeductions'], [{ taxSituation: 'x' }, 'invalidRequest'], [{ dependants: -1 }, 'invalidRequest'], [{ payDay: 0 }, 'invalidRequest'], [{ municipalHoliday: '02-30' }, 'invalidMunicipalHoliday'], [{ from: '2026-13' }, 'invalidMonth'], [{ to: '2025-01' }, 'invalidPeriod'], [{ memberId: ana.id }, 'duplicateSalary'],
+    [{ socialSecurity: 101 }, 'invalidSocialSecurityRate'], [{ deductions: -1 }, 'invalidDeductions'], [{ taxSituation: 'x' }, 'invalidRequest'], [{ dependants: -1 }, 'invalidRequest'], [{ payDay: 0 }, 'invalidRequest'], [{ municipalHoliday: '02-30' }, 'invalidMunicipalHoliday'], [{ from: '2026-13' }, 'invalidMonth'], [{ to: '2025-01' }, 'invalidPeriod'], [{ memberId: ana.id }, 'duplicateSalary'],
   ]) await assert.rejects(add(change), { code });
   const job = await add({ holidayBonus: null, municipalHoliday: null });
   assert.deepEqual((await store.getMembers())[1].occupations, ['employee']); // it follows from the salary

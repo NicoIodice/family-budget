@@ -270,7 +270,7 @@ const isMonthNumber = (month) => Number.isInteger(month) && month >= 1 && month 
 
 /**
  * What a company pays a member from a payslip on. "base" is the gross amount of a month, with the discounts: the social security
- * and the tax, in percentage (no taxRate means the official tables, for the situation and the dependants), and others in euros.
+ * in percentage, the situation and the dependants that give the tax in the official tables, and others in euros.
  * What is not received is null: the meal allowance of a day, each bonus with the month of its payslip (1 to 12; without an amount
  * it is the same as the salary) and the prize, an amount or a percentage of the year, in equal parts, one in each of its months.
  * Carnival and the holiday of the municipality ("06-24") are only for who has them.
@@ -321,7 +321,7 @@ export function validateSalary(input, members, others) {
   return {
     memberId: input.memberId, employer: validateText(input.employer, 60, 'invalidText'), base,
     socialSecurity: percentOf(input.socialSecurity, 'invalidSocialSecurityRate'), taxSituation, dependants,
-    taxRate: isMissing(input.taxRate) ? null : percentOf(input.taxRate, 'invalidTaxRate'), deductions: amountOf(input.deductions, 'invalidDeductions'),
+    deductions: amountOf(input.deductions, 'invalidDeductions'),
     mealRate: amountOf(input.mealRate, 'invalidMealRate'), holidayBonus: bonusOf(input.holidayBonus, 'invalidHolidayBonus'), christmasBonus: bonusOf(input.christmasBonus, 'invalidChristmasBonus'),
     prize: prizeOf(input.prize), carnival, municipalHoliday, payDay, from, to,
   };

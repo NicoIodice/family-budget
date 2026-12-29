@@ -56,7 +56,7 @@ function paySummary(item) {
   const line = (name, { gross, social, tax, other, net }, detail) => h('li', {}, h('span', { class: 'grow' }, h('strong', {}, name), detail && h('span', { class: 'muted' }, ` ${detail}`),
     h('div', { class: 'muted' }, [t('grossPart', { amount: formatMoney(gross) }), social > 0 && t('socialPart', { amount: formatMoney(social) }), tax > 0 && t('taxPart', { amount: formatMoney(tax) }), other > 0 && t('otherPart', { amount: formatMoney(other) })].filter(Boolean).join(' − '))),
   h('strong', { class: 'net' }, formatMoney(net)));
-  const counted = (month) => [t('countsIn', { month: longMonth(Number(countedMonth(payslip(month), item).slice(5))) }), isReduced(payslip(month)) && item.taxRate === null && t('reducedTax', { month: formatMonth(payslip(month)) })].filter(Boolean).join(' · ');
+  const counted = (month) => [t('countsIn', { month: longMonth(Number(countedMonth(payslip(month), item).slice(5))) }), isReduced(payslip(month)) && t('reducedTax', { month: formatMonth(payslip(month)) })].filter(Boolean).join(' · ');
   const extra = (kind, month) => {
     const part = month && payOf(item, payslip(month))[kind];
     return part && line(t(`incomeKinds.${kind}`), part, counted(month));
@@ -64,14 +64,22 @@ function paySummary(item) {
   return [
     h('ul', { class: 'rows' }, line(t('eachMonth'), monthly.salary), extra('holidayBonus', item.holidayBonus?.month), extra('christmasBonus', item.christmasBonus?.month), item.prize?.months.map((month) => extra('bonus', month))),
     item.prize && h('p', { class: 'muted' }, t('prizeWorth', { amount: formatMoney(prizeTotal(item)), count: item.prize.months.length })),
-    h('p', { class: 'muted' }, item.taxRate === null ? t('taxTables', { year: taxTableYear(year), percent: percent(taxBracket(item.base, item, payslip(12))) }) : t('taxChosen', { percent: percent(item.taxRate) })),
+    h('p', { class: 'muted' }, t('taxTables', { year: taxTableYear(year), percent: percent(monthly.salary.tax / item.base * 100) })),
   ];
 }
 
 /** The fields of a salary, together. The one before gives what usually stays the same. */
 export function salaryFields(item, before, context, { required = true } = {}) {
   const start = item ?? before;
-  const bonus = (name, value) => [field(t('grossAmount'), numberInput(name, value?.amount, { placeholder: t('sameAsSalary') })), field(t('inPayslip'), monthSelect(`${name}Month`, value?.month))];
+  // A bonus is normally the same as the salary, and only then its amount is not typed.
+  const bonus = (name, value) => {
+    const isSame = !hasValue(value?.amount);
+    const amount = mustInput(name, value?.amount, { disabled: isSame });
+    return [
+      h('label', { class: 'check full' }, h('input', { type: 'checkbox', name: `${name}Same`, checked: isSame, onchange: ({ target }) => { amount.disabled = target.checked; } }), t('sameAsSalary')),
+      field(t('grossAmount'), amount), field(t('inPayslip'), monthSelect(`${name}Month`, value?.month)),
+    ];
+  };
   const isKnown = !start?.municipalHoliday || MUNICIPAL_HOLIDAYS.includes(start.municipalHoliday);
   const [otherMonth, otherDay] = (isKnown ? '' : start.municipalHoliday).split('-').map(Number);
   const other = [field(t('day'), h('select', { name: 'municipalDay' }, options(DAYS, otherDay, String))), field(t('month'), h('select', { name: 'municipalMonth' }, options(NUMBERS, otherMonth, longMonth)))];
@@ -80,6 +88,7 @@ export function salaryFields(item, before, context, { required = true } = {}) {
   const showOther = () => other.forEach((box) => { box.hidden = municipal.value !== 'other'; });
   showOther();
   const summary = h('div', { class: 'pay-summary full', role: 'status' });
+  const bracket = h('output', { name: 'taxBracket' });
   const root = h('div', { class: 'cards full salary-fields' },
     section(t('salary'), [
       field(t('employer'), h('input', { name: 'employer', maxlength: 60, autocomplete: 'off', value: start?.employer, placeholder: t('optional') }), 'wide'),
@@ -91,7 +100,7 @@ export function salaryFields(item, before, context, { required = true } = {}) {
       field(t('socialSecurityRate'), numberInput('socialSecurityRate', start?.socialSecurity ?? SOCIAL_SECURITY, { placeholder: null })),
       field(t('taxSituation'), h('select', { name: 'taxSituation' }, options(TAX_SITUATIONS, start?.taxSituation ?? 'single', (value) => t(`taxSituations.${value}`))), 'wide'),
       field(t('dependants'), h('select', { name: 'dependants' }, options(Array.from({ length: 11 }, (_, count) => count), start?.dependants ?? 0, String))),
-      field(t('taxRate'), numberInput('taxRate', start?.taxRate, { placeholder: t('byTables') })),
+      field(t('taxBracket'), bracket),
       field(t('deductions'), numberInput('deductions', start?.deductions)),
       h('p', { class: 'muted full' }, t('discountsHint')),
     ], { icon: actionIcon('document', 20) }),
@@ -112,8 +121,12 @@ export function salaryFields(item, before, context, { required = true } = {}) {
     ], { icon: actionIcon('calendar', 20) }),
     section(t('netPay'), [summary], { icon: actionIcon('money', 20), class: 'net-pay' }));
   const update = () => {
+    bracket.textContent = '–';
     try {
-      summary.replaceChildren(...paySummary(readSalary(root)).filter(Boolean));
+      const salary = readSalary(root);
+      summary.replaceChildren(...paySummary(salary).filter(Boolean));
+      if (salary.base) bracket.textContent = percent(taxBracket(salary.base, salary, `${salary.from.slice(0, 4)}-12`));
+      for (const name of ['holidayBonus', 'christmasBonus']) root.querySelector(`[name="${name}"]`).placeholder = salary.base ? formatNumber(salary.base) : '';
     } catch { // a number that is not finished
       summary.replaceChildren(h('p', { class: 'muted' }, t('netLater')));
     }
@@ -128,7 +141,7 @@ export function readSalary(root) {
   const input = (name) => root.querySelector(`[name="${name}"]`);
   const amount = (name) => parseAmount(input(name).value);
   const number = (value) => (value ? Number(value) : null);
-  const bonus = (tick, name) => (input(tick).checked ? { amount: amount(name), month: number(input(`${name}Month`).value) } : null);
+  const bonus = (tick, name) => (input(tick).checked ? { amount: input(`${name}Same`).checked ? null : amount(name), month: number(input(`${name}Month`).value) } : null);
   const prize = () => {
     const isAmount = input('prizeUnit').value === 'amount';
     return {
@@ -139,7 +152,7 @@ export function readSalary(root) {
   const municipal = input('municipal').value;
   return {
     employer: input('employer').value, base: amount('base'), payDay: Number(input('payDay').value),
-    socialSecurity: amount('socialSecurityRate') ?? 0, taxSituation: input('taxSituation').value, dependants: Number(input('dependants').value), taxRate: amount('taxRate'), deductions: amount('deductions'),
+    socialSecurity: amount('socialSecurityRate') ?? 0, taxSituation: input('taxSituation').value, dependants: Number(input('dependants').value), deductions: amount('deductions'),
     mealRate: input('hasMeal').checked ? amount('mealRate') : null,
     holidayBonus: bonus('hasHoliday', 'holidayBonus'), christmasBonus: bonus('hasChristmas', 'christmasBonus'), prize: input('hasPrize').checked ? prize() : null,
     carnival: input('carnival').checked, municipalHoliday: municipal === 'other' ? `${pad(input('municipalMonth').value)}-${pad(input('municipalDay').value)}` : municipal || null,

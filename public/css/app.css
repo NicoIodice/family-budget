@@ -210,7 +210,9 @@ input.cell { min-height: 28px; padding: 0 4px; border-color: var(--line); border
 .entry-form legend { margin-bottom: 3px; font-size: 0.86rem; }
 .entry-form :is(input, select) { width: 100%; min-width: 0; color: var(--text); font-size: 0.95rem; scroll-margin-block: 180px 80px; }
 .entry-form .picker { width: 100%; }
-.entry-form > button { justify-self: start; }
+.form-place { margin-top: 14px; }
+.form-place:empty { display: none; }
+.form-place > .entry-form { margin-top: 0; }
 .entry-form .checks label { min-height: 26px; }
 .star { color: var(--danger); }
 .required-note { font-size: 0.8rem; }
@@ -245,7 +247,13 @@ input.cell { min-height: 28px; padding: 0 4px; border-color: var(--line); border
 .charge-popup { width: min(640px, calc(100vw - 24px)); }
 .charge-popup :is(.entry-form, .fields) { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 .charge-popup .wide { grid-column: auto; }
-.charge-popup .entry-form:empty { display: none; }
+.form-popup { width: min(640px, calc(100vw - 24px)); }
+.form-popup.wide-popup { width: min(820px, calc(100vw - 24px)); }
+.form-popup .entry-form.editing { padding: 0; background: none; }
+.form-popup .car-type { min-height: 30px; }
+.picture-popup { width: min(520px, calc(100vw - 24px)); }
+.picture-popup img { display: block; max-width: 100%; max-height: 55dvh; margin: 14px auto 12px; border-radius: 12px; }
+.picture-popup .actions { flex-wrap: wrap; margin-top: 12px; }
 .charge-popup h5 { margin: 0; font-size: 0.95rem; }
 .found { margin-top: 14px; }
 
@@ -315,7 +323,12 @@ select:disabled::picker-icon { display: none; }
 .item:is(.vehicle, .house) .item-head { gap: 8px 12px; }
 .vehicle .status::first-letter { text-transform: uppercase; }
 .drawing { display: block; flex: none; }
-.item-picture { display: grid; flex: none; place-items: center; width: 48px; height: 48px; border-radius: 12px; background: var(--soft); color: var(--accent); }
+.item-picture { position: relative; display: grid; flex: none; place-items: center; width: 56px; height: 56px; padding: 0; border: 0; border-radius: 12px; background: var(--soft); color: var(--accent); }
+.item-picture > img { width: 100%; height: 100%; border-radius: inherit; object-fit: cover; }
+.picture-mark { position: absolute; right: -5px; bottom: -5px; display: grid; place-items: center; width: 22px; height: 22px; border: 1px solid var(--line); border-radius: 50%; background: var(--surface); color: var(--text); }
+.member-head .item-picture { border-radius: 50%; }
+.history { margin-top: 18px; padding-top: 14px; border-top: 1px solid var(--line); }
+.history > summary { width: fit-content; font-weight: 600; cursor: pointer; }
 .vehicle.ended .item-picture { background: var(--raised); color: var(--muted); }
 .facts { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 10px 16px; margin-top: 14px; padding-top: 14px; border-top: 1px solid var(--line); }
 .all-data { margin-top: 12px; }
@@ -327,9 +340,9 @@ select:disabled::picker-icon { display: none; }
 .house-owned { --house: var(--blue); }
 .house-letOut { --house: var(--violet); }
 .house-rented { --house: var(--warning); }
-.house.ended, .tile.house-badge.ended { --house: var(--muted); }
-.house .item-picture, .house .house-status, .tile.house-badge { background: color-mix(in srgb, var(--house) 14%, var(--surface)); color: var(--house); }
-.tile.house-badge:hover { border-color: var(--house); }
+.house.ended, .mini.house-badge.ended { --house: var(--muted); }
+.house .item-picture, .house .house-status, .mini.house-badge { background: color-mix(in srgb, var(--house) 14%, var(--surface)); color: var(--house); }
+.mini.house-badge:hover { border-color: var(--house); }
 .house .about > .item-head { margin-bottom: 8px; }
 /* Contracts and who pays */
 .item h5 { margin: 0; font-size: 0.86rem; }
@@ -338,7 +351,7 @@ select:disabled::picker-icon { display: none; }
 .payers { margin-top: 10px; }
 .payers h5 { color: var(--muted); }
 .payers .rows > li { padding: 4px 0; border-bottom: 0; }
-.payers > .entry-form { margin-top: 6px; }
+.payers > .form-place { margin-top: 6px; }
 .holder-missing { color: var(--warning); }
 .next-contract, .shares { margin: 0; }
 .next-contract { padding-top: 12px; border-top: 1px solid var(--line); }
@@ -353,19 +366,19 @@ select:disabled::picker-icon { display: none; }
 .member-head h3 { display: flex; align-items: center; gap: 8px; margin: 0; font-size: 1.05rem; }
 .member-head .gender { padding: 0; }
 .member-head .actions { gap: 6px; }
-.member-head .danger { color: var(--danger); }
+:is(.member-head, .item-head) .danger { color: var(--danger); }
 .member-parts { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; margin-top: 12px; }
 .member-part { padding: 12px 14px; border-radius: 12px; }
 .member-part.belongings { background: var(--bg); }
 .member-part.charges { border: 1px solid var(--line); }
 .member-part h4 { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0 12px; margin: 0; font-size: 0.86rem; }
 .year-part { font-weight: 400; }
-.tiles { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
-.tile { display: grid; place-content: center; width: 46px; height: 46px; padding: 0; border: 1px solid transparent; border-radius: 12px; background: var(--soft); color: var(--accent); }
-.tile:hover { border-color: currentColor; background: var(--soft); }
-.tile.charge-tile { border-color: var(--line); background: var(--surface); color: var(--text); }
-.tile.charge-tile:hover { border-color: var(--accent); color: var(--accent); }
-.tile.ended, .tile.charge-tile.ended { border-style: dashed; border-color: var(--line); background: var(--raised); color: var(--muted); }
+.minis { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+.mini { display: grid; place-content: center; width: 46px; height: 46px; padding: 0; border: 1px solid transparent; border-radius: 12px; background: var(--soft); color: var(--accent); }
+.mini:hover { border-color: currentColor; background: var(--soft); }
+.mini.charge-tile { border-color: var(--line); background: var(--surface); color: var(--text); }
+.mini.charge-tile:hover { border-color: var(--accent); color: var(--accent); }
+.mini.ended, .mini.charge-tile.ended { border-style: dashed; border-color: var(--line); background: var(--raised); color: var(--muted); }
 .insurance { margin: 0; }
 .unassigned { margin-top: 16px; padding: 10px 14px; border-radius: 10px; background: var(--warning-soft); font-size: 0.92rem; }
 .unassigned ul { display: flex; flex-wrap: wrap; gap: 4px 18px; margin-top: 4px; list-style: none; }
@@ -465,8 +478,8 @@ input[type='radio'] { accent-color: var(--accent); margin: 0; }
   .stats { gap: 12px 32px; margin-top: 18px; }
   .vehicle, .house { padding: 12px; }
   .item:is(.vehicle, .house) .item-head { flex-wrap: wrap; }
-  .item:is(.vehicle, .house) .item-head > .grow { flex-basis: calc(100% - 60px); }
-  .item:is(.vehicle, .house) .item-head > button { margin-left: auto; }
+  .item:is(.vehicle, .house) .item-head > .grow { flex-basis: calc(100% - 72px); }
+  .item:is(.vehicle, .house) .item-head > :is(.icon-button, .actions) { margin-left: auto; }
   .facts { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .stats dd { font-size: 1.35rem; }
   .empty { padding: 24px 16px; }
@@ -479,7 +492,7 @@ input[type='radio'] { accent-color: var(--accent); margin: 0; }
 
   .entry-form, .fields { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .entry-form .field:has(.picker, [name='type'], [name='ownership'], [name='carId'], [name='gender'], [name='taxRole'], [name='kind'], [name='holderId'], [name='payer'], [name='linkedTo']) { grid-column: 1 / -1; }
-  .entry-form > button { justify-self: stretch; }
+  .form-place > button { width: 100%; }
   .entry-form .actions { flex-wrap: wrap; }
   .entry-form .actions > button { flex: 1; }
 

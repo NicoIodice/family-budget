@@ -43,6 +43,7 @@ const BILLS = {
 const ACTIONS = {
   add: ['M12 5v14', 'M5 12h14'],
   edit: ['M4 20l1-4.2L16.3 4.5l3.2 3.2L8.2 19z', 'M14 6.8l3.2 3.2'],
+  picture: ['M4 8h3.5L9 5.5h6L16.5 8H20v11H4z', 'M12 10.3a3 3 0 1 0 0 6 3 3 0 0 0 0-6z'],
   remove: ['M5 7h14', 'M9.5 7V4.5h5V7', 'M7 7l.8 12.5h8.4L17 7', 'M10.5 10.5v5.5', 'M13.5 10.5v5.5'],
 };
 
@@ -54,6 +55,7 @@ export function billIcon(kind, size) {
   if (kind === 'rent') return draw(HOUSES.rented, kind, size);
   return draw({ lines: BILLS[kind === 'energy' ? 'electricity' : kind], circles: [] }, kind, size);
 }
+export const personIcon = (size) => draw({ lines: ['M5 20a7 7 0 0 1 14 0'], circles: [[12, 8.5, 4]] }, 'person', size);
 export const actionIcon = (action, size) => draw({ lines: ACTIONS[action], circles: [] }, action, size);
 
 function draw({ lines, circles }, kind, size) {

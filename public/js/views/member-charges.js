@@ -8,8 +8,9 @@ import { formatMoney, t } from '../i18n.js';
 import { billIcon, phoneIcon, vehicleIcon } from '../icons.js';
 import { createDialog, dateInput } from '../popups.js';
 import {
-  amountField, contractsOf, currentCharges, dateText, goTo, holderSelect, nameOf, payerFields, percentText, providerInput, readShares, relatedField, sharesText, targetName,
+  amountField, contractName, contractsOf, currentCharges, dateText, goTo, holderSelect, nameOf, namesOfShares, payerFields, percentText, providerInput, readShares, relatedField, sharesText, targetName,
 } from './charges.js';
+import { related, savedMessage } from './messages.js';
 import { button, field, itemForm, markSent, options } from './forms.js';
 
 /** What can be added to a member. A phone can come with its insurance. */
@@ -17,13 +18,13 @@ const NEW_CHARGES = ['mobile'];
 
 /** A small square card with a drawing. What it is appears as a hint, and is read aloud. */
 export const tile = ({ className, about, icon, onclick }) =>
-  h('button', { type: 'button', class: `tile ${className}`, 'aria-label': about, 'data-tip': about, onclick }, icon);
+  h('button', { type: 'button', class: `mini ${className}`, 'aria-label': about, 'data-tip': about, onclick }, icon);
 
 /** A popup about a member. draw(context) gives its content, and a change that is saved closes it. */
 function openPopup(context, { title, about, draw }) {
   const { dialog, close, open } = createDialog('charge-popup', 'charge-title');
-  const change = async (action) => {
-    const saved = await context.change(action);
+  const change = async (action, message) => {
+    const saved = await context.change(action, message);
     if (saved) close();
     return saved;
   };
@@ -41,9 +42,10 @@ export function openNewCharge(member, context, catalog) {
   openPopup(context, {
     title: t('newChargeOf', { name: member.name }),
     draw: ({ change }) => {
-      const { form } = itemForm({
+      const { form, place } = itemForm({
         id: 'charge',
         addLabel: 'addCharge',
+        alwaysOpen: true,
         build: () => {
           const provider = providerInput(catalog, () => 'mobile');
           const insurer = providerInput(catalog, () => 'phoneinsurance', undefined, 'insurer');
@@ -74,9 +76,11 @@ export function openNewCharge(member, context, catalog) {
           };
           markSent(form);
           return api.addToHousehold('contracts', input);
-        }),
+        }, savedMessage(null, 'contract', contractName(elements.kind.value, elements.provider.value), related('member', member.name), related('holder', nameOf(members, elements.holderId.value)),
+          related('whoPays', namesOfShares(form, members)), elements.linkedTo?.value && related('relatedTo', elements.linkedTo.selectedOptions[0].textContent),
+          elements.isInsured.checked && related('insurer', elements.insurer.value))),
       });
-      return form;
+      return place;
     },
   });
 }

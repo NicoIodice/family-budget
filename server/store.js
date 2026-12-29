@@ -8,6 +8,7 @@ import { closingOf } from './closing.js';
 import { createQueue, edit as editDocument, find, yearlyList, yearsWith } from './documents.js';
 import { createHistory } from './history.js';
 import { createHousehold } from './household.js';
+import { createPictures } from './pictures.js';
 import {
   DEFAULT_APPLICATION, DEFAULT_BUDGET, ValidationError, checkExpenseYear, validateBill, validateEntry, validateItems, validateMaintenance,
   validatePreferences, validateReading, validateRefuel, validateTariff, validateYear,
@@ -24,6 +25,7 @@ function upgradeFood(saved) {
  * Everything the application can read and save. It works with any storage adapter (see storage/json-files.js).
  * Each document is kept apart, and what belongs to a year is in the folder of that year:
  *   household/<list>                     what the family has: members, properties, contracts, amounts, vehicles and charges
+ *   images/<list>/<id>_<version>         the picture of a member, a property or a vehicle
  *   settings/budget                      line ownership, closed years and answers to the notices
  *   settings/application                 language, look and order of the cards
  *   catalog/<list>                       the companies and vehicles offered in the forms
@@ -61,12 +63,12 @@ export function createStore(adapter) {
   }
   const hasReadings = async (kind, houseId) => Object.hasOwn(readings, kind) && (await readings[kind].all()).some((reading) => reading.houseId === houseId);
 
+  const pictures = createPictures(storage);
   const supplies = Object.keys(SUPPLIES);
   const tariffsIn = async (supply) => (await storage.read(`tariffs/${supply}`))?.tariffs ?? [];
   const ofHouse = (houseId) => (tariff) => (tariff.houseId ?? null) === houseId;
 
   const household = createHousehold(storage, exclusive, {
-    hasTariffs: async (id) => (await Promise.all(supplies.map(tariffsIn))).flat().some(ofHouse(id)),
     async moveTariffs(from, to) {
       for (const supply of supplies) {
         if (!(await tariffsIn(supply)).some(ofHouse(from))) continue;
@@ -80,6 +82,7 @@ export function createStore(adapter) {
         if (!length) budget.noCar = false; // only a family with members can say it has no vehicle
       });
     },
+    forgetPictures: pictures.removePictures,
     carEntries: async (id) => (await carEntries()).filter((entry) => entry.carId === id),
     contractHasData: async (contract) => await hasBills(contract.kind, placeOf(contract)) || hasReadings(contract.kind, placeOf(contract)),
     paidFood: async (id) => (await listFood()).some((entry) => entry.payerId === id),
@@ -87,10 +90,6 @@ export function createStore(adapter) {
       const { closedYears } = await getConfig();
       const years = (await yearsWith(storage, new RegExp(`^bills-${contract.kind}$`))).filter((year) => !closedYears.includes(year));
       return pendingBills(contract, await Promise.all(years.map(async (year) => ({ year, bills: await readBills(year) }))));
-    },
-    async houseHasData(id) {
-      const used = await Promise.all(BILL_KINDS.map(async (kind) => await hasBills(kind, id) || hasReadings(kind, id)));
-      return used.includes(true) || (await listFood()).some((entry) => entry.houseId === id);
     },
   });
 
@@ -176,9 +175,26 @@ export function createStore(adapter) {
   const checkCarEntry = async (list, input) =>
     ({ refuels: validateRefuel, maintenance: validateMaintenance }[list])(input, (await household.getHousehold()).cars);
 
+  /** Only what exists has a picture. */
+  async function checkPictured(list, id) {
+    const items = list === 'members' ? await household.getMembers() : (await household.getHousehold())[list];
+    if (!items?.some((item) => item.id === id)) throw new ValidationError('entryNotFound', 404);
+  }
+
   return {
     getConfig,
     ...household,
+
+    getPictures: pictures.getPictures,
+    getPicture: pictures.getPicture,
+    savePicture: (list, id, image) => exclusive(async () => {
+      await checkPictured(list, id);
+      return pictures.savePicture(list, id, image);
+    }),
+    removePicture: (list, id) => exclusive(async () => {
+      await checkPictured(list, id);
+      await pictures.removePictures(list, id);
+    }),
 
     listYears: () => yearsWith(storage, /^overview$/),
     getYear: (year) => storage.read(`years/${year}/overview`),

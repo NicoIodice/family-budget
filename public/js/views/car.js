@@ -1,12 +1,13 @@
 import { api } from '../api.js';
 import { MONTHS, budgetMonth, managedMonth, monthsSoFar, parseAmount, sum } from '../budget.js';
 import {
-  COST_TYPES, FUELS, FUEL_UNITS, costTotals, currentKm, entriesByMonth, fuelSummary, fuelsInYear, inYear, isUsedIn, partAlerts, partsOf, parsePrice, powertrain, searchMaintenance, totalsByMonth, withDistances,
+  COST_TYPES, FUELS, FUEL_UNITS, costTotals, currentKm, entriesByMonth, fuelSummary, fuelsInYear, inYear, isUsedIn, monthsInUse, partAlerts, partsOf, parsePrice, powertrain, searchMaintenance, totalsByMonth, withDistances,
 } from '../car.js';
 import { h } from '../dom.js';
 import { formatCount, formatMoney, formatMonth, formatNumber, formatPrice, formatShortDate, monthName, t } from '../i18n.js';
 import { dateInput } from '../popups.js';
 import { asList, button, field, itemForm, markSent, options } from './forms.js';
+import { related, removedMessage, savedMessage } from './messages.js';
 
 const fuelName = (fuel) => t(`fuels.${fuel}`);
 const typeName = (type) => t(`costTypes.${type}`);
@@ -64,6 +65,10 @@ function carCard(car, data, { members }) {
     h('p', {}, h('a', { href: '#/profile' }, t('editInProfile'))));
 }
 
+/** Every vehicle left the family before the year. */
+const noneInUse = (year) => h('section', { class: 'card', id: 'car' }, h('h2', {}, t('noneInUse', { year })),
+  h('p', { class: 'muted' }, t('noneInUseHint'), ' ', h('a', { href: '#/profile' }, t('openProfile'))));
+
 /** What a car can take in a year, and what was put in it anyway. */
 const fuelsShown = (car, data, year) => FUELS.filter((fuel) =>
   fuelsInYear(car, year).includes(fuel) || inYear(data.refuels, year).some((entry) => entry.fuel === fuel));
@@ -89,7 +94,7 @@ function monthlyCard(car, data, year, now) {
         h('th', { scope: 'col', class: 'total' }, t('total')))),
       group(t('maintenance'),
         Object.keys(COST_TYPES).map((type) => total(typeName(type), data.maintenance.filter((entry) => entry.type === type))),
-        row(t('maintenanceTotal'), data.maintenance, costTotals(data.maintenance, year, monthsSoFar(year, now)), 'result')),
+        row(t('maintenanceTotal'), data.maintenance, costTotals(data.maintenance, year, monthsInUse([car], year, monthsSoFar(year, now))), 'result')),
       fuels.length > 0 && group(t('fuel'),
         fuels.map((fuel) => total(fuelName(fuel), data.refuels.filter((entry) => entry.fuel === fuel))),
         fuels.length > 1 && total(t('fuelTotal'), data.refuels, 'result')),
@@ -127,7 +132,7 @@ function refuelsCard(car, cars, data, year, { change, selectYear, closing }) {
   const units = [...new Set(fuels.map((fuel) => FUEL_UNITS[fuel]))];
   const perUnit = t('pricePer', { unit: units.join(' / ') });
   const quantity = (entry) => (entry.litres !== null && units.length > 1 ? `${formatCount(entry.litres)} ${FUEL_UNITS[entry.fuel]}` : formatCount(entry.litres));
-  const { form, show } = itemForm({
+  const { form, show, place } = itemForm({
     id: 'refuel',
     addLabel: 'addRefuel',
     build: (entry) => [
@@ -145,13 +150,13 @@ function refuelsCard(car, cars, data, year, { change, selectYear, closing }) {
       };
       markSent(form);
       return entry ? api.updateCar('refuels', entry.id, input) : api.addCar('refuels', input);
-    }),
-    remove: (entry) => change(() => api.removeCar('refuels', entry.id)),
+    }, savedMessage(entry, 'refuel', [elements.fuel.selectedOptions[0]?.textContent, elements.amount.value].join(' · '), related('car', elements.carId.selectedOptions[0]?.textContent))),
+    remove: (entry) => change(() => api.removeCar('refuels', entry.id), removedMessage([fuelName(entry.fuel), formatMoney(entry.amount)].join(' · '))),
   });
   return h('section', { class: 'card', id: 'refuels' },
     h('h2', {}, t('refuels')),
     h('p', { class: 'muted' }, t('refuelsHint')),
-    !closing && (shown.length > 0 || isUsedIn(car, year)) && form,
+    !closing && (shown.length > 0 || isUsedIn(car, year)) && place,
     shown.length > 0 && asList(table(t('refuels'),
       h('thead', {}, h('tr', {}, [t('date'), t('month'), t('fuel'), t('odometer'), t('distance'), units.length > 1 ? t('quantity') : t(`fuelUnits.${units[0]}`), perUnit, t('cost'), t('car')]
         .map((text) => h('th', { scope: 'col' }, text)))),
@@ -211,7 +216,7 @@ function maintenanceSearchCard({ cars, maintenance }) {
 
 function maintenanceCard(car, cars, data, year, { change, selectYear, closing }) {
   const shown = inYear(data.maintenance, year).toSorted((a, b) => b.date.localeCompare(a.date));
-  const { form, show } = itemForm({
+  const { form, show, place } = itemForm({
     id: 'maintenance',
     addLabel: 'addMaintenance',
     build: (entry) => [
@@ -235,13 +240,13 @@ function maintenanceCard(car, cars, data, year, { change, selectYear, closing })
       };
       markSent(form);
       return entry ? api.updateCar('maintenance', entry.id, input) : api.addCar('maintenance', input);
-    }),
-    remove: (entry) => change(() => api.removeCar('maintenance', entry.id)),
+    }, savedMessage(entry, 'maintenance', [typeName(elements.type.value), elements.title.value].filter(Boolean).join(' · '), related('car', elements.carId.selectedOptions[0]?.textContent))),
+    remove: (entry) => change(() => api.removeCar('maintenance', entry.id), removedMessage([typeName(entry.type), entry.title].filter(Boolean).join(' · '))),
   });
   return h('section', { class: 'card', id: 'maintenance' },
     h('h2', {}, t('maintenance')),
     h('p', { class: 'muted' }, t('maintenanceHint')),
-    !closing && (shown.length > 0 || isUsedIn(car, year)) && form,
+    !closing && (shown.length > 0 || isUsedIn(car, year)) && place,
     shown.length === 0 ? h('p', { class: 'muted found' }, t('noMaintenance', { year })) : asList(table(t('maintenance'),
       head('date', 'month', 'costType', 'title', 'odometer', 'cost', 'car'),
       h('tbody', {}, shown.map((entry) => h('tr', {},
@@ -278,18 +283,21 @@ export async function carView(context) {
   const all = await api.car();
   const { cars } = closing ?? all;
   const { year } = state;
+  // One that left the family is only in the years when it was used, or that have costs of it.
+  const listed = cars.filter((item) => isUsedIn(item, year) || [...all.refuels, ...all.maintenance].some((entry) => entry.carId === item.id && entry.month.startsWith(`${year}-`)));
   // The newest car in use is shown unless another one is chosen.
-  const car = cars.find((item) => item.id === state.carId) ?? cars.findLast((item) => isUsedIn(item, year)) ?? cars.at(-1);
+  const car = listed.find((item) => item.id === state.carId) ?? listed.findLast((item) => !item.endedOn) ?? listed.findLast((item) => isUsedIn(item, year)) ?? listed.at(-1);
   // A new cost is for a vehicle that was used in the year.
-  const choices = cars.filter((item) => item === car || isUsedIn(item, year));
+  const choices = listed.filter((item) => item === car || isUsedIn(item, year));
   const own = (entries) => entries.filter((entry) => entry.carId === car?.id);
   const data = { refuels: own(all.refuels), maintenance: own(all.maintenance) };
   return h('div', {},
     h('div', { class: 'page-head' },
       h('h1', {}, t('tabs.car')),
-      cars.length > 1 && field(t('car'), h('select', { id: 'car-select', onchange: ({ target }) => show({ carId: target.value }) },
-        cars.map((item) => h('option', { value: item.id, selected: item === car }, [item.name, endText(item)].filter(Boolean).join(' · ')))))),
-    carCard(car, data, closing ?? state.config),
+      listed.length > 1 && field(t('car'), h('select', { id: 'car-select', onchange: ({ target }) => show({ carId: target.value }) },
+        listed.map((item) => h('option', { value: item.id, selected: item === car }, [item.name, endText(item)].filter(Boolean).join(' · ')))))),
+    !car && cars.length > 0 ? noneInUse(year) : carCard(car, data, closing ?? state.config),
+    !car && all.maintenance.length > 0 && maintenanceSearchCard(all),
     car && [
       monthlyCard(car, data, year, now),
       fuelsShown(car, data, year).length > 0 && refuelsCard(car, choices.filter(({ fuels }) => fuels.length > 0), data, year, context),

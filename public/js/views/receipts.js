@@ -23,9 +23,10 @@ export function openReceipt(year, purchase, { change, state }, editPurchase) {
 
   function draw() {
     const { items } = entry;
-    const { form, show } = itemForm({
+    const { show, place } = itemForm({
       id: 'receipt-item',
       addLabel: 'addItem',
+      alwaysOpen: true,
       build: (item) => [
         field(t('product'), h('input', { name: 'name', required: true, maxlength: 120, autocomplete: 'off', value: item?.name }), 'wide'),
         field(t('quantity'), h('input', { type: 'number', name: 'quantity', min: 0, step: 'any', value: item?.quantity })),
@@ -41,10 +42,11 @@ export function openReceipt(year, purchase, { change, state }, editPurchase) {
           const amount = parseAmount(elements.amount.value) ?? (count !== null && price !== null ? sum([count * price]) : null);
           if (amount === null) throw new Error('itemAmountMissing');
           const next = { name: elements.name.value, quantity: count, unit: elements.unit.value, price, amount };
-          save(item ? items.map((other) => (other === item ? next : other)) : [...items, next])
+          return save(item ? items.map((other) => (other === item ? next : other)) : [...items, next])
             .then(() => dialog.querySelector('form input')?.focus());
         } catch (error) {
           dialog.querySelector('.problem').textContent = errorText(error);
+          return false;
         }
       },
       remove: (item) => save(items.filter((other) => other !== item)),
@@ -70,7 +72,7 @@ export function openReceipt(year, purchase, { change, state }, editPurchase) {
             h('tr', { class: 'result' }, h('th', { scope: 'row' }, t('allExpenses')), h('td', { colspan: 2 }), h('td', {}, formatNumber(total))))))),
       items.length > 0 && difference !== 0 && h('p', { class: 'status warning' }, t('receiptDifference', { amount: formatMoney(difference) })),
       h('p', { class: 'problem negative', role: 'alert' }),
-      !closed && form));
+      !closed && place));
   }
 
   draw();

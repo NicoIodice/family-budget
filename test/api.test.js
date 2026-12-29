@@ -317,6 +317,16 @@ test('the last change can be undone, whatever it was', async (t) => {
   await undo(gone.undo);
   assert.deepEqual((await store.getConfig()).owners, { 'expenses:casa': rui.id });
 
+  // A picture is sent apart, is served as an image, and comes back when its change is undone.
+  const image = `data:image/png;base64,${Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 5]).toString('base64')}`;
+  const { version } = (await change('PUT', `images/members/${rui.id}`, { image })).result;
+  const shown = await fetch(`${url}/api/images/members/${rui.id}/${version}`);
+  assert.deepEqual([shown.headers.get('Content-Type'), (await shown.arrayBuffer()).byteLength], ['image/png', 9]);
+  const without = await change('DELETE', `images/members/${rui.id}`, undefined);
+  assert.equal((await fetch(`${url}/api/images/members/${rui.id}/${version}`)).status, 404);
+  await undo(without.undo);
+  assert.equal((await (await fetch(`${url}/api/state`)).json()).pictures.members[rui.id], version);
+
   // Something else changed the same file in the meantime, or the year was closed.
   const late = await change('POST', 'expenses/2030/food', { month: 1, amount: 7 });
   await store.addFood(2030, { month: 1, amount: 8 });

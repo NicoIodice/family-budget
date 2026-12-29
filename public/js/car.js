@@ -92,6 +92,13 @@ export const END_REASONS = ['scrapped', 'sold', 'stolen', 'other'];
 /** Whether a vehicle was used in a year, until the day it left the family. */
 export const isUsedIn = ({ endedOn }, year) => !endedOn || endedOn >= `${year}-01-01`;
 
+/** How many months of a year count for the costs of some vehicles: none after the last one left the family. */
+export function monthsInUse(cars, year, monthCount) {
+  if (!cars.length || cars.some(({ endedOn }) => !endedOn || endedOn > `${year}-12-31`)) return monthCount;
+  const last = cars.map(({ endedOn }) => endedOn).sort().at(-1);
+  return last < `${year}-01-01` ? 0 : Math.min(monthCount, Number(last.slice(5, 7)));
+}
+
 /** What the registration certificate says about a vehicle that goes on the road. All of it is optional. */
 export const hasRegistration = (kind) => WITH_PLATE.includes(kind);
 export const CATEGORIES = ['light', 'heavy', 'motorcycle', 'moped', 'tricycle', 'quadricycle'];

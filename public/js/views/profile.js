@@ -12,11 +12,13 @@ import {
 import { formatMoney, formatNumber, formatPlain, formatShortDate, t } from '../i18n.js';
 import { GENDERS, GENDER_SYMBOLS, TAX_ROLES, formatNif, savedNif } from '../members.js';
 import { comboInput, dateInput } from '../popups.js';
-import { actionIcon, houseIcon, vehicleIcon } from '../icons.js';
+import { houseIcon, personIcon, vehicleIcon } from '../icons.js';
 import { contractsOf, goTo, payersOf, period, vehiclePayers } from './charges.js';
 import { endText, powertrainName, powertrainText } from './car.js';
 import { chargeTiles, openNewCharge, tile, unassignedNote, yearPart } from './member-charges.js';
-import { button as textButton, field, itemForm, markSent, options, section, star } from './forms.js';
+import { related, removedMessage, savedMessage } from './messages.js';
+import { pictureButton } from './pictures.js';
+import { field, iconButton, itemForm, markSent, options, section, star } from './forms.js';
 
 const checkbox = (label, attributes) => h('label', {}, h('input', { type: 'checkbox', ...attributes }), label);
 const checked = (form, name) => [...form.querySelectorAll(`[name="${name}"]:checked`)].map((input) => input.value);
@@ -36,11 +38,8 @@ const readMember = ({ elements }) => ({ name: elements.name.value, nif: savedNif
 const genderSymbol = ({ gender }) => gender
   && h('span', { class: `gender ${gender}`, role: 'img', tabindex: '0', 'aria-label': t(`genders.${gender}`), 'data-tip': t(`genders.${gender}`) }, `${GENDER_SYMBOLS[gender]}\uFE0E`);
 
-/** Those in use come first. */
-const inUseFirst = (cars) => cars.toSorted((a, b) => Boolean(a.endedOn) - Boolean(b.endedOn));
-
 const vehicleTile = (car) => tile({
-  className: `vehicle-badge${car.endedOn ? ' ended' : ''}`, about: [car.name, endText(car)].filter(Boolean).join(' · '),
+  className: 'vehicle-badge', about: car.name,
   icon: vehicleIcon(car.kind, 24), onclick: () => goTo(document.getElementById(`vehicle-${car.id}`)),
 });
 
@@ -56,18 +55,17 @@ function houseTile(house, member, now) {
 
 /** A part of the row of a member, with small cards, or a text when there are none. */
 const memberPart = (key, tiles, extra) => h('section', { class: `member-part ${key}` },
-  h('h4', {}, t(key), extra), tiles.length ? h('div', { class: 'tiles' }, tiles) : h('p', { class: 'muted' }, t(`none.${key}`)));
+  h('h4', {}, t(key), extra), tiles.length ? h('div', { class: 'minis' }, tiles) : h('p', { class: 'muted' }, t(`none.${key}`)));
 
 /** Who the member is, what they have and what they are in charge of, kept apart. */
-function memberRow(member, { change, edit, addCharge, belongings, charges, part }) {
+function memberRow(member, { change, picture, edit, addCharge, belongings, charges, part }) {
   const row = h('li', { class: 'member', 'data-member': member.id });
   const button = (key, onclick, className) => h('button', { type: 'button', class: className, onclick }, t(key));
-  const iconButton = (icon, key, onclick, className = '') =>
-    h('button', { type: 'button', class: `icon-button ${className}`.trim(), 'aria-label': t(key), 'data-tip': t(key), onclick }, actionIcon(icon, 20));
   const about = [member.taxRole && t(`taxRoles.${member.taxRole}`), member.nif && `${t('nif')}: ${formatNif(member.nif)}`].filter(Boolean).join(' · ');
 
   const view = () => row.replaceChildren(
     h('div', { class: 'member-head' },
+      picture,
       h('div', { class: 'grow' }, h('h3', {}, h('span', { class: 'member-name' }, member.name), genderSymbol(member)), about && h('p', { class: 'muted' }, about)),
       h('span', { class: 'actions' },
         iconButton('add', 'addCharge', addCharge), iconButton('edit', 'edit', () => edit(member, row)), iconButton('remove', 'remove', askRemove, 'danger'))),
@@ -78,7 +76,7 @@ function memberRow(member, { change, edit, addCharge, belongings, charges, part 
     row.replaceChildren(
       h('span', { class: 'grow' }, t('confirmRemove', { name: member.name })),
       cancel,
-      button('remove', () => change(() => api.removeMember(member.id)), 'danger'));
+      button('remove', () => change(() => api.removeMember(member.id), removedMessage(member.name)), 'danger'));
     cancel.focus();
   };
 
@@ -91,31 +89,30 @@ function membersCard(context, catalog) {
   const { members } = state.config;
   const { cars, houses } = state.household;
   const belongingsOf = (member) => [
-    ...inUseFirst(cars.filter(({ ownerId }) => ownerId === member.id)).map(vehicleTile),
+    ...cars.filter(({ ownerId, endedOn }) => ownerId === member.id && !endedOn).map(vehicleTile), // the others are in the history
     ...houses.filter(({ owners, residents }) => owners.includes(member.id) || residents.includes(member.id))
       .toSorted((a, b) => isGone(a, now) - isGone(b, now)).map((house) => houseTile(house, member, now)),
   ];
-  const { form, show } = itemForm({
+  const { form, show, place } = itemForm({
     id: 'member',
     addLabel: 'addMember',
-    collapsed: true,
     build: memberFields,
     save: (member) => change(() => {
       const input = readMember(form);
       markSent(form);
       return member ? api.updateMember(member.id, input) : api.addMember(input);
-    }),
+    }, savedMessage(member, 'member', form.elements.name.value.trim(), form.elements.taxRole.value && related('taxRole', t(`taxRoles.${form.elements.taxRole.value}`)))),
   });
   return h('section', { class: 'card', id: 'members' },
     h('h2', {}, t('members')),
     h('p', { class: 'muted' }, t('membersHint')),
     members.length
       ? h('ul', { class: 'rows' }, members.map((member) => memberRow(member, {
-        change, edit: show, addCharge: () => openNewCharge(member, context, catalog),
+        change, edit: show, picture: pictureButton('members', member, personIcon(28), context), addCharge: () => openNewCharge(member, context, catalog),
         belongings: belongingsOf(member), charges: chargeTiles(member, context, catalog), part: yearPart(member, context),
       })))
       : h('p', {}, t('noMembers')),
-    form,
+    place,
     members.length > 0 && unassignedNote(context, catalog));
 }
 
@@ -123,10 +120,11 @@ function membersCard(context, catalog) {
 function amountsOf(house, kind, context) {
   const { state, change } = context;
   const periods = amountPeriods(state.household.amounts, house.id, kind).reverse();
-  const { form, show } = itemForm({
+  const about = [t(`amounts.${kind}`), house.name].join(' · ');
+  const { form, show, place } = itemForm({
     id: `${kind}-${house.id}`,
     addLabel: 'addAmount',
-    collapsed: true,
+    about,
     build: (item) => [
       field(t('monthlyAmount'), h('input', { name: 'amount', required: true, autocomplete: 'off', inputmode: 'decimal', value: item ? formatNumber(item.amount) : null })),
       field(t('startDate'), dateInput({ type: 'date', name: 'from', required: true, value: item?.from })),
@@ -137,17 +135,17 @@ function amountsOf(house, kind, context) {
       const input = { houseId: house.id, kind, amount: parseAmount(elements.amount.value), from: elements.from.value || null, to: elements.to.value || null };
       markSent(form);
       return item ? api.updateInHousehold('amounts', item.id, input) : api.addToHousehold('amounts', input);
-    }),
-    remove: (item) => change(() => api.removeFromHousehold('amounts', item.id)),
+    }, savedMessage(item, 'amount', about, related('monthlyAmount', elements.amount.value))),
+    remove: (item) => change(() => api.removeFromHousehold('amounts', item.id), removedMessage(about)),
   });
   return h('div', { 'data-amounts': kind },
     h('h4', {}, t(`amounts.${kind}`)),
     periods.length > 0
       ? h('ul', { class: 'rows' }, periods.map((item) => h('li', { 'data-amount': item.item.id },
         h('span', { class: 'grow' }, t('perMonth', { amount: formatMoney(item.amount) }), h('span', { class: 'muted' }, ` ${period({ from: item.from, to: [item.to, house.to].filter(Boolean).sort()[0] })}`)),
-        h('button', { type: 'button', onclick: ({ target }) => show(item.item, target.closest('li')) }, t('edit')))))
+        iconButton('edit', 'edit', ({ target }) => show(item.item, target.closest('li'))))))
       : h('p', { class: 'muted' }, t('noAmounts')),
-    form,
+    place,
     kind !== 'rentIncome' && payersOf({ kind, placeId: house.id }, context));
 }
 
@@ -284,10 +282,11 @@ function housesCard(context, catalog, districts) {
   const { state, change } = context;
   const { members } = state.config;
   const { houses } = state.household;
-  const { form, show } = itemForm({
+  const namesIn = (form, name) => members.filter(({ id }) => checked(form, name).includes(id)).map((member) => member.name).join(', ');
+  const { form, show, place } = itemForm({
     id: 'house',
     addLabel: 'addHouse',
-    collapsed: true,
+    wide: true,
     build: (house) => houseFields(house, members, context.now, districts),
     save: (house, { elements }) => change(() => {
       const input = {
@@ -297,17 +296,17 @@ function housesCard(context, catalog, districts) {
       };
       markSent(form);
       return house ? api.updateInHousehold('houses', house.id, input) : api.addToHousehold('houses', input);
-    }),
-    remove: (house) => change(() => api.removeFromHousehold('houses', house.id)),
+    }, savedMessage(house, 'house', elements.name.value.trim(), elements.ownership.value !== 'rented' && related('houseOwners', namesIn(form, 'owners')),
+      elements.ownership.value !== 'letOut' && related(isHome({ type: elements.type.value, ownership: elements.ownership.value }) ? 'residents' : 'users', namesIn(form, 'residents')))),
   });
   return h('section', { class: 'card', id: 'houses' },
     h('h2', {}, t('houses')),
     h('p', { class: 'muted' }, t('housesHint')),
     houses.map((house) => h('article', { class: `item house ${houseClass(house, context.now)}`, id: `house-${house.id}`, 'data-house': house.id, tabindex: '-1' },
       h('div', { class: 'about' },
-        h('div', { class: 'item-head' }, h('span', { class: 'item-picture' }, houseIcon(houseStatus(house), 30)), h('h3', { class: 'grow' }, house.name),
+        h('div', { class: 'item-head' }, pictureButton('houses', house, houseIcon(houseStatus(house), 30), context), h('h3', { class: 'grow' }, house.name),
           h('span', { class: 'status house-status' }, t(`houseStatuses.${houseStatus(house)}`)),
-          h('button', { type: 'button', onclick: ({ target }) => show(house, target.closest('.about')) }, t('edit'))),
+          iconButton('edit', 'edit', ({ target }) => show(house, target.closest('.about')))),
         house.description && h('p', {}, house.description),
         h('p', { class: 'muted' }, houseDetails(house)),
         addressText(house.address) && h('p', {}, h('span', { class: 'muted' }, `${t('address.title')}: `), addressText(house.address)),
@@ -317,7 +316,7 @@ function housesCard(context, catalog, districts) {
       amountKindsShown(house, context).map((kind) => amountsOf(house, kind, context)),
       h('h4', {}, t('contracts')),
       contractsOf({ houseId: house.id }, context, catalog))),
-    members.length ? form : needs('errors.needMember'));
+    members.length ? place : needs('errors.needMember'));
 }
 
 /** Cars, vans and motorhomes share the makes. The other kinds have their own. */
@@ -384,11 +383,11 @@ function carFields(car, form, { state, now }, catalog) {
   const registeredOn = field(t('registration.date'), dateInput({ type: 'date', name: 'registeredOn', value: car?.registration?.date, onchange: update }));
   const year = select('year', years(OLDEST_CAR), car?.year ?? now.getFullYear());
   let burned = null; // the fuels chosen before the vehicle became electric
-  // Only a vehicle that is already in the profile can leave it. The date is asked for when there is a reason.
+  // A vehicle leaves the family with the button that removes it. Here that is corrected, or it comes back.
   const reason = h('select', { name: 'endReason', onchange: update },
     h('option', { value: '' }, t('stillUsed')), options(END_REASONS, car?.endReason, (value) => t(`endReasons.${value}`)));
   const endDate = field(t('endedOn'), dateInput({ type: 'date', name: 'endedOn', value: car?.endedOn, onchange: update }));
-  const ending = section(t('vehicleEnd'), [field(t('vehicleState'), reason), endDate, h('p', { class: 'muted' }, t('vehicleEndHint'))], { hidden: !car });
+  const ending = section(t('vehicleEnd'), [field(t('vehicleState'), reason), endDate, h('p', { class: 'muted' }, t('vehicleEndHint'))], { hidden: !car?.endedOn });
 
   function listElectrifications() {
     if (listed === kind.value) return;
@@ -467,7 +466,7 @@ function readCar(form) {
 }
 
 /** A vehicle: what it is, whether it is still used, and what is known about it. */
-function vehicleCard(car, members, edit, context) {
+function vehicleCard(car, members, { edit, leave }, context) {
   const { registration } = car;
   const engine = [registration?.engineSize && `${formatPlain(registration.engineSize)} cm³`, registration?.power && `${formatPlain(registration.power)} kW`].filter(Boolean).join(' · ');
   const facts = [
@@ -490,10 +489,11 @@ function vehicleCard(car, members, edit, context) {
   ].filter(([, value]) => value) : [];
   return h('li', { class: car.endedOn ? 'item vehicle ended' : 'item vehicle', id: `vehicle-${car.id}`, 'data-car': car.id, tabindex: '-1' },
     h('div', { class: 'item-head' },
-      h('span', { class: 'item-picture' }, vehicleIcon(car.kind, 30)),
+      pictureButton('cars', car, vehicleIcon(car.kind, 30), context),
       h('div', { class: 'grow' }, h('h3', {}, car.name), h('div', { class: 'muted' }, `${t(`vehicleKinds.${car.kind}`)} · ${car.year}`)),
       h('span', { class: car.endedOn ? 'status neutral' : 'status good' }, endText(car) ?? t('vehicleActive')),
-      h('button', { type: 'button', onclick: ({ target }) => edit(car, target.closest('li')) }, t('edit'))),
+      h('span', { class: 'actions' }, iconButton('edit', 'edit', ({ target }) => edit(car, target.closest('li'))),
+        !car.endedOn && iconButton('remove', 'removeVehicle', () => leave(car), 'danger'))),
     factList(facts),
     others.length > 0 && h('details', { class: 'all-data' }, h('summary', {}, t('seeAllData')), factList(others)),
     vehiclePayers(car, context));
@@ -503,10 +503,10 @@ function carsCard(context, catalog) {
   const { state, change } = context;
   const { members } = state.config;
   const { cars } = state.household;
-  const { form, show } = itemForm({
+  const { form, show, place } = itemForm({
     id: 'vehicle',
     addLabel: 'addCar',
-    collapsed: true,
+    wide: true,
     build: (car, target) => carFields(car, target, context, catalog),
     save: (car) => change(() => {
       const input = { ...readCar(form), limits: car?.limits ?? {} };
@@ -515,17 +515,41 @@ function carsCard(context, catalog) {
       if (problem) throw new Error(problem);
       markSent(form);
       return car ? api.updateInHousehold('cars', car.id, input) : api.addToHousehold('cars', input);
-    }),
-    remove: (car) => change(() => api.removeFromHousehold('cars', car.id)),
+    }, savedMessage(car, 'vehicle', [form.elements.make.value, form.elements.model.value, form.elements.version.value].filter(Boolean).join(' '),
+      related('owner', form.elements.ownerId.selectedOptions[0]?.textContent))),
   });
+  // What was typed by mistake and has no costs can be deleted. Anything else goes to the history.
+  const leaving = itemForm({
+    id: 'end-vehicle',
+    editTitle: 'removeVehicle',
+    saveLabel: 'moveToHistory',
+    removeLabel: 'deleteMistake',
+    build: (car) => [
+      h('p', {}, h('strong', {}, car.name)),
+      field(t('endReason'), h('select', { name: 'reason', required: true }, h('option', { value: '' }, t('choose')), options(END_REASONS, null, (value) => t(`endReasons.${value}`)))),
+      field(t('endedOn'), dateInput({ type: 'date', name: 'date', required: true })),
+      h('p', { class: 'muted' }, t('vehicleEndHint')),
+    ],
+    save: (car, { elements }) => change(() => {
+      const [endReason, endedOn] = [elements.reason.value, elements.date.value];
+      if (!endReason || !endedOn) throw new Error('endIncomplete');
+      return api.updateInHousehold('cars', car.id, { ...car, endReason, endedOn });
+    },
+      [t('vehicleLeft', { name: car.name }), t('vehicleLeftHint')]),
+    remove: (car) => change(() => api.removeFromHousehold('cars', car.id), removedMessage(car.name)),
+  });
+  const [inUse, history] = [cars.filter((car) => !car.endedOn), cars.filter((car) => car.endedOn)];
+  const list = (items) => h('ul', { class: 'vehicles' }, items.map((car) => vehicleCard(car, members, { edit: show, leave: leaving.show }, context)));
   return h('section', { class: 'card', id: 'cars' },
     h('h2', {}, t('cars')),
     h('p', { class: 'muted' }, t('carsHint')),
-    cars.length > 0 && h('ul', { class: 'vehicles' }, inUseFirst(cars).map((car) => vehicleCard(car, members, show, context))),
+    inUse.length > 0 && list(inUse),
     members.length > 0 && !cars.length && h('label', { class: 'no-car' }, h('input', {
       type: 'checkbox', id: 'no-car', checked: state.config.preferences.noCar, onchange: ({ target }) => change(() => api.savePreferences({ noCar: target.checked })),
     }), t('noCarHint')),
-    members.length ? form : needs('errors.needMember'));
+    members.length ? place : needs('errors.needMember'),
+    history.length > 0 && h('details', { class: 'history', id: 'vehicle-history' }, h('summary', {}, t('vehicleHistory', { count: history.length })),
+      h('p', { class: 'muted' }, t('vehicleHistoryHint')), list(history)));
 }
 
 export async function profileView(shared) {

@@ -15,11 +15,12 @@ export const VEHICLES_VERSION = 2; // version 2 added the registration certifica
 export const CONTRACTS_VERSION = 2; // version 2 added in whose name it is, the contracts of members with the name of the phone and the monthly amount, and the relation between contracts
 const VERSIONS = { members: MEMBERS_VERSION, houses: PROPERTIES_VERSION, contracts: CONTRACTS_VERSION, cars: VEHICLES_VERSION };
 
-/** usage tells what already depends on a house or a vehicle: { carEntries(id), houseHasData(id), contractHasData(contract) }.
+/** usage tells what already depends on a vehicle or a contract: { carEntries(id), contractHasData(contract) }.
  * paidFood(memberId) says whether a member paid any food.
  * pendingBills(contract) gives the bills that have to be paid before a contract ends.
  * forgetMember(memberId) gives the budget lines of a removed member back to the family.
- * hasTariffs(houseId) and moveTariffs(from, to) keep the tariffs, which belong to a house. */
+ * moveTariffs(from, to) gives tariffs to another house.
+ * forgetPictures(list, id) removes the picture of something that is removed. */
 export function createHousehold(storage, exclusive, usage) {
   const lists = Object.fromEntries(Object.entries(DOCUMENTS).map(([list, name]) =>
     [list, itemList(storage, `household/${name}`, VERSIONS[list] ?? 1)]));
@@ -136,11 +137,8 @@ export function createHousehold(storage, exclusive, usage) {
 
   /** Refuses to remove what something else needs. */
   const inUse = {
-    async houses(id) {
-      const used = [...await lists.contracts.all(), ...await lists.amounts.all()].some((item) => item.houseId === id);
-      if (used || await usage.houseHasData(id)) throw new ValidationError('houseInUse', 409);
-      if ((await lists.houses.all()).length > 1 && await usage.hasTariffs(id)) throw new ValidationError('houseHasTariffs', 409);
-    },
+    // A property always stays, with the date it was sold or left. Only undoing takes away one that was just added.
+    async houses() { throw new ValidationError('houseStays', 409); },
     async contracts(id) {
       const contracts = await lists.contracts.all();
       const contract = contracts.find((item) => item.id === id);
@@ -149,6 +147,7 @@ export function createHousehold(storage, exclusive, usage) {
     },
     async amounts() {}, // the one before it is valid again
     async charges() {}, // here too
+    // A vehicle with costs stays in the history, with the reason and the date it left.
     async cars(id) {
       if ((await usage.carEntries(id)).length > 0) throw new ValidationError('carInUse', 409);
     },
@@ -210,8 +209,10 @@ export function createHousehold(storage, exclusive, usage) {
       await inUse[list](id);
       const removed = find(await lists[list].all(), id);
       await lists[list].remove(id);
-      if (list === 'houses') await usage.moveTariffs(id, null); // they wait for the next house
-      if (list === 'houses' || list === 'cars') await dropCharges(({ placeId }) => placeId === id);
+      if (list === 'cars') {
+        await dropCharges(({ kind, placeId }) => kind === 'vehicle' && placeId === id);
+        await usage.forgetPictures('cars', id);
+      }
       if (list === 'contracts') {
         await unlink(id);
         const contracts = await lists.contracts.all();
@@ -237,6 +238,7 @@ export function createHousehold(storage, exclusive, usage) {
       }
       await lists.members.remove(id);
       await usage.forgetMember(id);
+      await usage.forgetPictures('members', id);
     }),
   };
 }

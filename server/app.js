@@ -3,6 +3,7 @@ import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { DISTRICTS } from './catalog.js';
 import { ROOT } from './config.js';
+import { MAX_PICTURE } from './pictures.js';
 import { ValidationError } from './schema.js';
 
 const PUBLIC_DIR = path.join(ROOT, 'public');
@@ -26,7 +27,7 @@ function send(response, status, body, type = 'application/json; charset=utf-8') 
   response.end(type.startsWith('application/json') ? JSON.stringify(body) : body);
 }
 
-async function readBody(request) {
+async function readBody(request, limit = MAX_BODY) {
   // Requiring JSON makes browsers block writes coming from other websites.
   if (!request.headers['content-type']?.startsWith('application/json')) {
     throw new ValidationError('invalidRequest', 415);
@@ -35,7 +36,7 @@ async function readBody(request) {
   let size = 0;
   for await (const chunk of request) {
     size += chunk.length;
-    if (size > MAX_BODY) throw new ValidationError('invalidRequest', 413);
+    if (size > limit) throw new ValidationError('invalidRequest', 413);
     chunks.push(chunk);
   }
   try {
@@ -68,11 +69,13 @@ async function handleApi(store, today, request, response, pathname) {
   const item = /^(POST|PUT|DELETE) \/api\/household\/([a-z]+)(?:\/([\w-]+))?$/.exec(route);
   const end = /^POST \/api\/household\/contracts\/([\w-]+)\/end$/.exec(route);
   const pending = /^GET \/api\/household\/contracts\/([\w-]+)\/pending$/.exec(route);
+  const picture = /^(PUT|DELETE) \/api\/images\/([a-z]+)\/([\w-]+)$/.exec(route);
+  const shown = /^GET \/api\/images\/([a-z]+)\/([\w-]+)\/([\w-]+)$/.exec(route);
   const member = /^(PUT|DELETE) \/api\/members\/([\w-]+)$/.exec(route);
 
   if (route === 'GET /api/state') {
-    const [config, household, years, expenseYears] = await Promise.all([store.getConfig(), store.getHousehold(), store.listYears(), store.listExpenseYears()]);
-    return send(response, 200, { config, household, years, expenseYears, today });
+    const [config, household, pictures, years, expenseYears] = await Promise.all([store.getConfig(), store.getHousehold(), store.getPictures(), store.listYears(), store.listExpenseYears()]);
+    return send(response, 200, { config, household, pictures, years, expenseYears, today });
   }
   if (year) {
     const data = await store.getYear(Number(year[1]));
@@ -148,6 +151,17 @@ async function handleApi(store, today, request, response, pathname) {
       await store.removeHouseholdItem(list, id);
       return send(response, 200, {});
     }
+  }
+  if (shown) {
+    const { type, bytes } = await store.getPicture(...shown.slice(1));
+    return send(response, 200, bytes, type);
+  }
+  if (picture) {
+    const [, method, list, id] = picture;
+    // In base64 a picture takes a third more.
+    if (method === 'PUT') return send(response, 200, await store.savePicture(list, id, (await readBody(request, MAX_PICTURE * 1.4))?.image));
+    await store.removePicture(list, id);
+    return send(response, 200, {});
   }
   if (route === 'GET /api/car') {
     return send(response, 200, await store.getCar());

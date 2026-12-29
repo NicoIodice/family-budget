@@ -6,7 +6,8 @@ import { h } from '../dom.js';
 import { CONTRACT_KINDS, HOUSE_CONTRACTS, placeOf, servicesWithout, slotKey } from '../household.js';
 import { formatCount, formatMoney, formatMonth, formatNumber, formatPlain, formatShortDate, t } from '../i18n.js';
 import { comboInput, dateInput } from '../popups.js';
-import { field, itemForm, markSent, options } from './forms.js';
+import { field, iconButton, itemForm, markSent, options } from './forms.js';
+import { related, removedMessage, savedMessage } from './messages.js';
 
 /** "since 01/01/2030", "until ...", or both. */
 export const period = ({ from, to }) => [from && t('since', { date: formatShortDate(from) }), to && t('until', { date: formatShortDate(to) })].filter(Boolean).join(' ');
@@ -63,6 +64,16 @@ export const holderSelect = (members, holderId, onchange) => h('select', { name:
 export const providerInput = (catalog, kindOf, value, name = 'provider') => comboInput({ name, required: true, maxlength: 100, value, placeholder: t('typeToSearch') },
   () => catalog.providers.filter((item) => item.kinds.includes(kindOf())).map(({ name, place }) => ({ value: name, detail: place })));
 
+export const contractName = (kind, provider) => `${t(`billKinds.${kind}`)} · ${provider}`;
+/** Who was chosen to pay in a form, for the message. Percentages that are still wrong are refused when saving. */
+export function namesOfShares(form, members) {
+  try {
+    return sharesText(readShares(form, members), members);
+  } catch {
+    return null;
+  }
+}
+
 /** What is paid every month, when it is always the same. */
 export const amountField = (amount, name = 'amount') =>
   field(t('monthlyAmount'), h('input', { name, autocomplete: 'off', inputmode: 'decimal', placeholder: t('optional'), value: amount ? formatNumber(amount) : null }));
@@ -88,12 +99,14 @@ function paidIn(charge, years) {
 }
 
 /** Who pays something now and who paid it before, with how much, and a form for the next change. */
-export function payersOf(target, { state, change, contributions }, periods = chargePeriods(state.household.charges, target)) {
+export function payersOf(target, context, periods = chargePeriods(context.state.household.charges, target)) {
+  const { state, change, contributions } = context;
   const { members } = state.config;
-  const { form, show } = itemForm({
+  const about = targetName(target, context);
+  const { form, show, place } = itemForm({
     id: `payers-${target.kind}-${target.placeId}`,
     addLabel: periods.length ? 'changePayer' : 'setPayer',
-    collapsed: true,
+    about,
     build: (charge) => [
       ...payerFields(members, (charge ?? periods.at(-1))?.shares).fields,
       field(t('startDate'), dateInput({ type: 'date', name: 'from', required: true, value: charge?.from })),
@@ -103,8 +116,8 @@ export function payersOf(target, { state, change, contributions }, periods = cha
       const input = { ...target, from: elements.from.value || null, shares: readShares(form, members) };
       markSent(form);
       return charge ? api.updateInHousehold('charges', charge.id, input) : api.addToHousehold('charges', input);
-    }),
-    remove: (charge) => change(() => api.removeFromHousehold('charges', charge.id)),
+    }, savedMessage(charge, 'payer', about, related('whoPays', namesOfShares(form, members)))),
+    remove: (charge) => change(() => api.removeFromHousehold('charges', charge.id), removedMessage(`${t('whoPays')} · ${about}`)),
   });
   const row = (charge) => {
     const paid = Object.entries(paidIn(charge, contributions));
@@ -112,12 +125,12 @@ export function payersOf(target, { state, change, contributions }, periods = cha
     return h('li', { 'data-charge': charge.id ?? 'owner' },
       h('span', { class: 'grow' }, sharesText(charge.shares, members), h('span', { class: 'muted' }, ` ${charge.id ? period(charge) : `(${t('ownsIt')}) ${period(charge)}`}`),
         amounts && h('div', { class: 'muted' }, t('paidSoFar', { amounts }))),
-      charge.id && h('button', { type: 'button', onclick: ({ target: clicked }) => show(charge, clicked.closest('li')) }, t('edit')));
+      charge.id && iconButton('edit', 'edit', ({ target: clicked }) => show(charge, clicked.closest('li'))));
   };
   return h('div', { class: 'payers', 'data-payers': slotKey(target.kind, target.placeId) },
     h('h5', {}, t('whoPays')),
     periods.length > 0 ? h('ul', { class: 'rows' }, periods.toReversed().map(row)) : h('p', { class: 'muted' }, t('noPayer')),
-    form);
+    place);
 }
 
 export const vehiclePayers = (car, context) =>
@@ -168,14 +181,14 @@ function endForm(place, context, catalog) {
     id: `end-contract-${place}`,
     build,
     saveLabel: 'endContract',
-    collapsed: true,
     save: (contract, { elements }) => change(() => {
       const next = elements.startsNext.checked
         ? { provider: elements.provider.value, amount: parseAmount(elements.amount?.value ?? ''), holderId: elements.holderId.value, from: elements.nextFrom.value || null, to: null, shares: readShares(form, members) } : null;
       const input = { to: elements.to.value || null, next };
       markSent(form);
       return api.endContract(contract.id, input);
-    }),
+    }, [t('contractEndedMessage', { name: contractName(contract.kind, contract.provider) }), ...(elements.startsNext.checked
+      ? [t('created.contract', { name: contractName(contract.kind, elements.provider.value) }), related('holder', nameOf(members, elements.holderId.value)), related('whoPays', namesOfShares(form, members))].filter(Boolean) : [])]),
   });
   form = made.form;
   return made;
@@ -193,10 +206,11 @@ export function contractsOf(place, context, catalog) {
   const formId = place.houseId ?? `${place.kind}-${place.id ?? place.memberId}`;
   const own = contracts.filter((contract) => (place.houseId ? contract.houseId === place.houseId : contract.kind === place.kind && contract.memberId && placeOf(contract) === place.id));
 
-  const { form, show } = itemForm({
+  const houseName = houses.find(({ id }) => id === place.houseId)?.name;
+  const { form, show, place: formPlace } = itemForm({
     id: `contract-${formId}`,
+    about: houseName,
     addLabel: place.houseId ? 'addContract' : !place.id && 'addInsurance',
-    collapsed: true,
     build: (contract) => {
       const payers = contract ? null : payerFields(members, null);
       const sharesNow = () => chargeOn(charges, { kind: kind.value, placeId }, dateText(now))?.shares;
@@ -231,8 +245,10 @@ export function contractsOf(place, context, catalog) {
       };
       markSent(form);
       return contract ? api.updateInHousehold('contracts', contract.id, input) : api.addToHousehold('contracts', input);
-    }),
-    remove: (contract) => change(() => api.removeFromHousehold('contracts', contract.id)),
+    }, savedMessage(contract, 'contract', contractName(elements.kind?.value ?? place.kind, elements.provider.value),
+      related('house', houseName), related('member', place.memberId && nameOf(members, place.memberId)), related('holder', nameOf(members, elements.holderId.value)),
+      !contract && related('whoPays', namesOfShares(form, members)), elements.linkedTo?.value && related('relatedTo', elements.linkedTo.selectedOptions[0].textContent))),
+    remove: (contract) => change(() => api.removeFromHousehold('contracts', contract.id), removedMessage(contractName(contract.kind, contract.provider))),
   });
   const end = endForm(formId, context, catalog);
 
@@ -244,7 +260,7 @@ export function contractsOf(place, context, catalog) {
         h('div', { class: contract.holderId ? 'muted' : 'holder-missing' }, contract.holderId ? t('inNameOf', { name: nameOf(members, contract.holderId) }) : t('noHolder')),
         line && h('div', { class: 'muted' }, t('relatedWith', { name: lineName(line, houses) }))),
       h('span', { class: 'actions' },
-        h('button', { type: 'button', onclick: ({ target }) => show(contract, target.closest('li')) }, t('edit')),
+        iconButton('edit', 'edit', ({ target }) => show(contract, target.closest('li'))),
         (!contract.to || contract.to >= dateText(now)) && h('button', { type: 'button', onclick: ({ target }) => end.show(contract, target.closest('li')) }, t('endContract'))));
   };
   const services = CONTRACT_KINDS.flatMap((kind) => Object.entries(Object.groupBy(own.filter((contract) => contract.kind === kind), placeOf)).map(([id, list]) => ({ kind, id, list })));
@@ -257,7 +273,7 @@ export function contractsOf(place, context, catalog) {
         payersOf({ kind, placeId: id }, context)))
       : place.houseId && h('p', { class: 'muted' }, t('noContracts')),
     without.length > 0 && h('p', { class: 'muted without-contract' }, t('withoutContract', { services: without.map(({ service }) => t(`billKinds.${service}`)).join(', ') })),
-    form, end.form,
+    formPlace, end.place,
   ];
 }
 

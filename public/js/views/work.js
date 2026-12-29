@@ -4,7 +4,7 @@ import { MONTHS, budgetMonth, parseAmount, sum } from '../budget.js';
 import { h } from '../dom.js';
 import { formatCount, formatMoney, formatMonth, formatNumber, formatShortDate, monthName, t } from '../i18n.js';
 import { actionIcon } from '../icons.js';
-import { LONE_OCCUPATIONS, OCCUPATIONS, USUAL_MONTHS, USUAL_PAY_DAY, countedMonth, daysAway, mainOccupation, membersWithoutRevenues, salaryIn, salaryLines, salaryPeriods, weekdayHolidays, workDays } from '../work.js';
+import { LONE_OCCUPATIONS, OCCUPATIONS, USUAL_MONTHS, USUAL_PAY_DAY, countedMonth, daysAway, mainOccupation, mealDays, membersWithoutRevenues, salaryIn, salaryLines, salaryPeriods, weekdayHolidays } from '../work.js';
 import { dateInput } from '../popups.js';
 import { dateText } from './charges.js';
 import { checkbox, checked, field, iconButton, itemForm, markSent, options, section } from './forms.js';
@@ -196,14 +196,13 @@ function vacationPart(member, context) {
   const row = (year) => {
     const item = saved.find((entry) => entry.year === year) ?? { year, periods: [] };
     const own = salaryPeriods(salaries, member.id);
-    const rulesOf = (month) => salaryIn(own, `${year}-${String(month + 1).padStart(2, '0')}`);
-    const rules = rulesOf(11) ?? own.at(-1)?.item;
+    const rules = salaryIn(own, `${year}-12`) ?? own.at(-1)?.item;
     const away = daysAway(year, absences, member.id, rules);
-    const days = MONTHS.map((_, month) => workDays(year, month, rulesOf(month) ?? rules, away));
+    const days = mealDays(year, { salaries, absences }, member);
     return h('li', { 'data-year': year },
       h('span', { class: 'grow' }, h('strong', {}, String(year)), ` ${t('vacationDays', { days: formatCount(away.length) })}`,
         item.periods.length > 0 && h('div', { class: 'muted' }, item.periods.map(({ from, to }) => (from === to ? formatShortDate(from) : t('fromTo', { from: formatShortDate(from), to: formatShortDate(to) }))).join(' · ')),
-        h('div', { class: 'muted work-days' }, `${t('daysOfWork')}: ${days.map((count, month) => `${monthName(month)} ${count}`).join(' · ')}`),
+        h('div', { class: 'muted work-days' }, `${t('daysOfWork')}: ${days.map((count, month) => `${monthName(month)} ${count ?? '–'}`).join(' · ')}`),
         h('div', { class: 'muted' }, `${t('holidaysOnWeekdays')}: ${weekdayHolidays(year, rules).map(({ date, name }) => `${t(`holidays.${name}`)} (${date.slice(8)}/${date.slice(5, 7)})`).join(', ')}`)),
       iconButton('edit', 'edit', ({ target }) => show(item, target.closest('li'))));
   };

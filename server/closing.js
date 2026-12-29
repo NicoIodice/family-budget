@@ -17,7 +17,7 @@ export function closingOf(year, { config, household, readings, tariffs, refuels 
   return {
     schemaVersion: CLOSING_VERSION,
     year,
-    members, owners, houses, contracts, amounts, cars, charges, incomes, salaries, absences: absences.filter((item) => [year - 1, year].includes(item.year)), // December can be paid in January
+    members, owners, houses, contracts, amounts, cars, charges, incomes, salaries, absences: absences.filter((item) => item.year === year),
     // Readings taken this year that count for the next one are mentioned too.
     readings: Object.fromEntries(readings.map(({ key, kind, houseId, items }) => [key,
       withEstimates(kind, items, tariffsOf(tariffs, houseId))

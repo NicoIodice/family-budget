@@ -84,27 +84,43 @@ export function countedMonth(payslip, { payDay }) {
 }
 
 /**
- * What the companies pay in a year, as lines of revenue: { id, memberId, kind, name, values }. The months of a salary are those
- * of its payslips, each with the meal allowance of its own days of work, so the first one can be of December of the year before.
+ * The payslips that count in a year: { item, month, index, mealDays }, with the month of the payslip and the one where it counts
+ * (0 to 11). The first one can be of December of the year before. The days of the meal allowance are the days of work of the
+ * payslip, without the vacations of the month where it counts: that is where the family wants to see them.
  */
-export const salaryLines = (year, { salaries = [], absences = [] }, members) => members.flatMap((member) => {
+function payslipsOf(year, { salaries = [], absences = [] }, member) {
   const periods = salaryPeriods(salaries, member.id);
-  if (!periods.length) return [];
-  const values = Object.fromEntries(SALARY_KINDS.map((kind) => [kind, MONTHS.map(() => null)]));
-  const payslips = [[year - 1, 11], ...MONTHS.map((_, month) => [year, month])];
-  for (const [payslipYear, month] of payslips) {
+  const seen = new Set();
+  return [[year - 1, 11], ...MONTHS.map((_, month) => [year, month])].flatMap(([payslipYear, month]) => {
     const payslip = `${payslipYear}-${String(month + 1).padStart(2, '0')}`;
     const item = member.endedOn && payslip > member.endedOn.slice(0, 7) ? null : salaryIn(periods, payslip);
-    const [counted, index] = item ? countedMonth(payslip, item).split('-').map(Number) : [];
-    if (counted !== year) continue;
+    const counted = item && countedMonth(payslip, item);
+    if (!counted?.startsWith(`${year}-`)) return [];
+    // Two payslips are in the same month when the day it is paid changes. The vacations are taken away only once.
+    const away = seen.has(counted) ? [] : daysAway(year, absences, member.id, item).filter((date) => date.startsWith(counted));
+    seen.add(counted);
+    return [{ item, month, index: Number(counted.slice(5)) - 1, mealDays: Math.max(0, workDays(payslipYear, month, item) - away.length) }];
+  });
+}
+
+/** The days of meal allowance that count in each month of a year, null in a month without a payslip. */
+export function mealDays(year, household, member) {
+  const days = MONTHS.map(() => null);
+  for (const { index, mealDays: count } of payslipsOf(year, household, member)) days[index] = (days[index] ?? 0) + count;
+  return days;
+}
+
+/** What the companies pay in a year, as lines of revenue: { id, memberId, kind, name, values }. */
+export const salaryLines = (year, household, members) => members.flatMap((member) => {
+  const values = Object.fromEntries(SALARY_KINDS.map((kind) => [kind, MONTHS.map(() => null)]));
+  for (const { item, month, index, mealDays: count } of payslipsOf(year, household, member)) {
     const paid = {
       salary: item.base,
-      mealAllowance: item.mealRate && item.mealRate * workDays(payslipYear, month, item, daysAway(payslipYear, absences, member.id, item)),
+      mealAllowance: item.mealRate && item.mealRate * count,
       holidayBonus: item.holidayMonth === month + 1 ? item.holidayBonus : null,
       christmasBonus: item.christmasMonth === month + 1 ? item.christmasBonus : null,
     };
-    // Two payslips are in the same month when the day it is paid changes.
-    for (const kind of SALARY_KINDS) if (paid[kind] !== null) values[kind][index - 1] = sum([values[kind][index - 1] ?? 0, paid[kind]]);
+    for (const kind of SALARY_KINDS) if (paid[kind] !== null) values[kind][index] = sum([values[kind][index] ?? 0, paid[kind]]);
   }
   return SALARY_KINDS.map((kind) => ({ id: `${kind}-${member.id}`, memberId: member.id, kind, name: '', values: values[kind] }))
     .filter((line) => line.values.some((value) => value !== null));

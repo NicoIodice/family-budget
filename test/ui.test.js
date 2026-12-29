@@ -282,6 +282,12 @@ test('the overview is ready without data, and shows what is added in the other p
   assert.deepEqual([...line('Condomínio').children].slice(1, 6).map((cell) => [cell.textContent, Boolean(cell.querySelector('.planned'))]),
     [['–', false], ['40,00', true], ['45,00', false], ['40,00', true], ['–', false]]);
   await store.updateBill(YEAR, 'condominium', house.id, 2, { amount: null });
+  // The same for the amount of the contract of TV and internet.
+  const contract = (await store.getHousehold()).contracts.find(({ kind }) => kind === 'telecom');
+  await store.updateHouseholdItem('contracts', contract.id, { ...contract, amount: 35, from: `${YEAR}-05-01` });
+  await main.start();
+  await go('overview');
+  assert.deepEqual([...line('Tv/Net/Voz').children].slice(4, 6).map((cell) => [cell.textContent, Boolean(cell.querySelector('.planned'))]), [['–', false], ['35,00', true]]);
   assert.match($('#trend .needs').textContent, /receitas e despesas no mesmo mês/);
 
   await store.addHouseholdItem('amounts', { houseId: (await store.addHouseholdItem('houses', { name: 'Garagem', type: 'garage', ownership: 'letOut', paysCondominium: false })).id, kind: 'rentIncome', amount: 80, from: `${YEAR}-03-01` });
@@ -372,7 +378,7 @@ test('the expenses page', async (t) => {
 
   await t.test('shows every table of the current year, empty', () => {
     assert.equal($('#year').value, String(YEAR));
-    assert.deepEqual(texts('#view .card h2'), ['Imóvel', 'Resumo', 'Comida', 'Pesquisar nos talões', 'Luz e gás · Energia Exemplo', 'Água · Águas Exemplo', 'TV/NET/VOZ · Rede Exemplo', 'Condomínio']);
+    assert.deepEqual(texts('#view .card h2'), ['Imóvel', 'Resumo', 'Comida', 'Pesquisar nos talões', 'Luz e gás · Energia Exemplo', 'Água · Águas Exemplo', 'Tv/Net/Voz · Rede Exemplo', 'Condomínio']);
     assert.equal(document.querySelectorAll('#food tbody tr').length, 1);
     assert.equal(foodTotal().at(-1), 'Sem dados');
   });
@@ -777,7 +783,7 @@ test('the end of a year', async (t) => {
     await goToClosing();
     assert.deepEqual(texts('#missing h3'), ['Meses sem valor', 'Contas por pagar', 'Serviços não verificados']);
     assert.match($('.missing-list li').textContent, /Água · Águas Exemplo mai/);
-    assert.match(texts('.missing-list li').at(-1), /TV\/NET\/VOZ dez$/);
+    assert.match(texts('.missing-list li').at(-1), /Tv\/Net\/Voz dez$/);
     assert.equal(document.querySelectorAll('nav a[href="#/closing"]').length, 0);
     $('.missing-list button').click();
     await until(() => window.scrolledTo === water);
@@ -1296,6 +1302,7 @@ test('the profile: members, houses, contracts and cars', async (t) => {
     tile('gas').click();
     assert.deepEqual([...input(form, 'kind').options].map(({ value }) => value), ['energy', 'gas']); // it can come with the electricity
     assert.equal(input(form, 'kind').value, 'gas');
+    assert.equal(input(form, 'amount').closest('.field').hidden, true); // it depends on what is used
     assert.equal($(`#${form}-form .joint`).hidden, true);
     cancel(form);
     tile('water').click();
@@ -1317,12 +1324,14 @@ test('the profile: members, houses, contracts and cars', async (t) => {
     tile('water').click(); // now it leads to the contract
     assert.equal(document.activeElement.dataset.service, 'water');
     tile('telecom').click();
-    type(form, { provider: 'Rede Nova', holderId: ana.id, from: `${YEAR}-01-01` });
+    assert.equal(input(form, 'amount').closest('.field').hidden, false);
+    type(form, { provider: 'Rede Nova', amount: '35,5', holderId: ana.id, from: `${YEAR}-01-01` });
     submit(form);
     await until(() => document.querySelectorAll('[data-contract]').length === 2);
+    assert.match($('[data-service="telecom"] [data-contract]').textContent, /35,50\s€ por mês/);
     assert.ok((await store.getCatalog()).providers.some(({ name }) => name === 'Rede Nova'));
     await go('monthly');
-    assert.deepEqual(texts('#view .card h2').slice(-3), ['Água · Águas de Coimbra', 'TV/NET/VOZ · Rede Nova', 'Renda']);
+    assert.deepEqual(texts('#view .card h2').slice(-3), ['Água · Águas de Coimbra', 'Tv/Net/Voz · Rede Nova', 'Renda']);
     await go('profile');
   });
 
@@ -1356,8 +1365,8 @@ test('the profile: members, houses, contracts and cars', async (t) => {
     const charges = $(`[data-member="${ana.id}"] .member-part.charges`);
     assert.match(charges.querySelector('.year-part').textContent, new RegExp(`^20,00.* em ${YEAR} \\(100%\\)`));
     const tips = [...charges.querySelectorAll('.mini')].map((item) => item.dataset.tip);
-    assert.ok(tips.includes('TV/NET/VOZ · Casa <b>'), tips.join());
-    [...charges.querySelectorAll('.mini')].find((tile) => tile.dataset.tip.startsWith('TV')).click();
+    assert.ok(tips.includes('Tv/Net/Voz · Casa <b>'), tips.join());
+    [...charges.querySelectorAll('.mini')].find((tile) => tile.dataset.tip.startsWith('Tv')).click();
     assert.equal(document.activeElement.dataset.payers, `telecom-${house.id}`);
     assert.equal($(`[data-member="${rui.id}"] .belongings .mini svg`).dataset.kind, 'rented');
   });

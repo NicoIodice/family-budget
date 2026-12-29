@@ -3,7 +3,7 @@ import { api } from '../api.js';
 import { parseAmount, sum } from '../budget.js';
 import { VEHICLE_COSTS, chargeOn, chargePeriods, chargeTargets, periodsOf, sameShares } from '../charges.js';
 import { h } from '../dom.js';
-import { CONTRACT_KINDS, HOUSE_CONTRACTS, covers, energyPartner, placeOf, servicesWithout, slotKey } from '../household.js';
+import { CONTRACT_KINDS, FIXED_CONTRACTS, HOUSE_CONTRACTS, covers, energyPartner, placeOf, servicesWithout, slotKey } from '../household.js';
 import { formatCount, formatMoney, formatMonth, formatNumber, formatPlain, formatShortDate, t } from '../i18n.js';
 import { actionIcon, billIcon, personIcon } from '../icons.js';
 import { currentMembers } from '../members.js';
@@ -250,7 +250,7 @@ function endForm(place, context, catalog) {
     const payers = payerFields(state, chargeOn(state.household.charges, target, dateText(now))?.shares);
     const next = h('fieldset', { class: 'next-contract' }, h('div', { class: 'fields' },
       field(t('newProvider'), providerInput(catalog, () => contract.kind), 'wide'),
-      contract.memberId && amountField(null),
+      FIXED_CONTRACTS.includes(contract.kind) && amountField(null),
       field(t('holder'), holderSelect(members, contract.holderId), 'wide'),
       field(t('startDate'), nextFrom), payers.fields));
     const startsNext = h('input', { type: 'checkbox', name: 'startsNext', checked: Boolean(contract.memberId), onchange: () => update() });
@@ -345,9 +345,14 @@ export function contractsOf(place, context, catalog) {
       const kind = place.memberId ? { value: place.kind } : h('select', { name: 'kind', onchange: () => {
         provider.querySelector('input').value = '';
         if (!contract) payers.set(sharesNow());
+        showAmount();
       } }, options(contract ? [...new Set([...HOUSE_CONTRACTS, contract.kind])] : kindsToAdd(), contract?.kind ?? service, (item) => t(`billKinds.${item}`)));
       if (!contract) payers.set(sharesNow());
       const provider = providerInput(catalog, () => kind.value, contract?.provider);
+      const amount = amountField(contract?.amount);
+      const amountHint = h('p', { class: 'muted form-hint' }, t('amountHint'));
+      const showAmount = () => { amount.hidden = amountHint.hidden = !FIXED_CONTRACTS.includes(kind.value); };
+      showAmount();
       const joint = h('p', { class: 'joint full', role: 'status', hidden: true });
       form.oninput = form.onchange = () => {
         const partner = partnerOf(form, contract);
@@ -361,19 +366,19 @@ export function contractsOf(place, context, catalog) {
         joint, section(t('formSections.contract'), [place.houseId && field(t('service'), kind, 'wide'),
         place.kind === 'mobile' && field(t('phoneName'), h('input', { name: 'phone', maxlength: 40, autocomplete: 'off', value: contract?.phone, placeholder: t('phoneExample') }), 'wide'),
         field(t('provider'), provider, 'wide'),
-        place.memberId && amountField(contract?.amount),
+        amount,
         place.memberId && relatedField(context, contract?.linkedTo, (name) => { provider.querySelector('input').value = name; }),
         field(t('holder'), holder, 'wide')]),
         payerSection(payers),
         periodSection(field(t('startDate'), dateInput({ type: 'date', name: 'from', required: true, value: contract?.from })),
           (!contract || contract.to) && field(t('endDate'), dateInput({ type: 'date', name: 'to', value: contract?.to }))),
-        h('p', { class: 'muted form-hint' }, t('contractHint')),
+        amountHint, h('p', { class: 'muted form-hint' }, t('contractHint')),
       ].flat();
     },
     save: (contract, { elements }) => change(() => {
       const input = {
         houseId: place.houseId, memberId: place.memberId, kind: elements.kind?.value ?? place.kind, provider: elements.provider.value, holderId: elements.holderId.value,
-        phone: elements.phone?.value ?? place.phone, amount: parseAmount(elements.amount?.value ?? ''),
+        phone: elements.phone?.value ?? place.phone, amount: FIXED_CONTRACTS.includes(elements.kind?.value ?? place.kind) ? parseAmount(elements.amount.value) : null,
         // A related contract that has ended is not in the list, and stays.
         linkedTo: elements.linkedTo ? elements.linkedTo.value || null : contract?.linkedTo ?? null,
         from: elements.from.value || null, to: elements.to?.value || null, shares: chosenShares(form, members),

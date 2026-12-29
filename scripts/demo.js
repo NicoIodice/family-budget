@@ -61,6 +61,7 @@ for (const [kind, placeId, from, shares] of [
   ['rent', flat.id, `${year - 1}-01-01`, only(rui)], ['electricity', flat.id, `${year - 1}-01-01`, only(rui)],
 ]) await store.addHouseholdItem('charges', { kind, placeId, from, shares });
 const line = (await store.getHousehold()).contracts.find(({ kind }) => kind === 'telecom');
+await store.updateHouseholdItem('contracts', line.id, { ...line, amount: 36 });
 for (const [member, payer, provider] of [[ana, ana, line.provider], [rui, rui, 'Outra Rede'], [eva, ana, line.provider]]) {
   await store.addHouseholdItem('contracts', { memberId: member.id, kind: 'mobile', provider, amount: 10, holderId: payer.id, linkedTo: provider === line.provider ? line.id : null, from: `${year}-01-01`, shares: only(payer) });
   for (let month = 0; month < months; month += 1) await store.updateBill(year, 'mobile', member.id, month, { amount: 10 });

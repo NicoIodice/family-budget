@@ -484,6 +484,21 @@ test('the rent is a bill while the house is rented, with the amount of each mont
   assert.deepEqual(expectedAmounts(2030, [{ amount: 1, from: '2030-01-01', to: '2030-01-14' }, { amount: 2, from: '2030-01-15', to: null }]).slice(0, 2), [1, 2]);
 });
 
+test('the contract of TV and internet has an amount per month, and the ones that depend on what is used have none', async () => {
+  const store = newStore();
+  const { id: houseId } = await dummyHouse(store);
+  const { contracts } = await store.getHousehold();
+  const [line, water] = ['telecom', 'water'].map((kind) => contracts.find((contract) => contract.kind === kind));
+  await store.updateHouseholdItem('contracts', line.id, { ...line, amount: 30 });
+  assert.equal((await store.updateHouseholdItem('contracts', water.id, { ...water, amount: 30 })).amount, null);
+  await refuses([[() => store.updateHouseholdItem('contracts', line.id, { ...line, amount: 0 }), 'invalidAmount']]);
+  // The next contract has its own.
+  await store.endContract(line.id, { to: '2030-03-31', next: { provider: 'B', amount: 25, holderId: line.holderId, from: '2030-04-01', to: null } });
+  const expected = async (kind) => billSlots(2030, await store.getHousehold()).find((slot) => slot.key === `${kind}-${houseId}`).expected;
+  assert.deepEqual(await expected('telecom'), [30, 30, 30, ...Array(9).fill(25)]);
+  assert.deepEqual(await expected('water'), Array(12).fill(null));
+});
+
 test('a garage or a house rented to others needs no contracts, and is not the main one', () => {
   const homes = [{ id: 'g', type: 'garage', ownership: 'owned' }, { id: 'l', type: 'house', ownership: 'letOut' }, { id: 'h', type: 'house', ownership: 'owned' }];
   const contracts = [{ houseId: 'h', kind: 'telecom', from: '2029-01-01', to: null }];

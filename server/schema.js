@@ -287,7 +287,7 @@ export function validatePeriod(input) {
  * The company that provides a service to a house or to a member, and in whose name it is. Two contracts of the same service
  * cannot be valid on the same day. "saved" is the contract being changed: a mobile phone of a house, from before phones
  * belonged to members, can stay there.
- * The contract of a member can have what is paid every month, which is offered when its bills are filled in.
+ * One that costs the same every month (TV and internet, or of a member) can have that amount, which is offered when its bills are filled in.
  * A member can have several phones, each with a name: a contract with the same name is of the same phone.
  */
 export function validateContract(input, { members, houses }, others, saved = null) {
@@ -322,7 +322,8 @@ export function validateContract(input, { members, houses }, others, saved = nul
   if (others.some((other) => placeOf(other) === placeOf(place) && kindsClash(other.kind, kind) && overlaps(other))) {
     throw new ValidationError(ofMember ? 'duplicatePhone' : 'duplicateContract', 409);
   }
-  const amount = ofMember && input.amount !== undefined && input.amount !== null ? validateAmount(input.amount) : null;
+  const isFixed = ofMember || kind === 'telecom';
+  const amount = isFixed && input.amount !== undefined && input.amount !== null ? validateAmount(input.amount) : null;
   if (amount !== null && amount <= 0) throw new ValidationError('invalidAmount');
   const linkedTo = (ofMember && input.linkedTo) || null;
   if (linkedTo) {

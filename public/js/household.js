@@ -5,6 +5,8 @@ import { METERS, MONTHS } from './budget.js';
 export const HOUSE_CONTRACTS = ['energy', 'electricity', 'gas', 'water', 'telecom'];
 /** Services of a person, that stay the same in another house. They can be related to the contract of a house with the same company. */
 export const MEMBER_CONTRACTS = ['mobile', 'phoneinsurance'];
+/** Contracts that cost the same every month, so the amount can be in them. The others depend on what is used. */
+export const FIXED_CONTRACTS = ['telecom', ...MEMBER_CONTRACTS];
 export const CONTRACT_KINDS = [...HOUSE_CONTRACTS, ...MEMBER_CONTRACTS];
 /** Every kind of bill. The rent, the home loan (mortgage) and the condominium have no contract: they follow from the house and its amounts. */
 export const BILL_KINDS = [...CONTRACT_KINDS, 'rent', 'mortgage', 'condominium'];
@@ -190,7 +192,7 @@ const hasData = (data, key) => Boolean(data.bills[key]?.months.some((month) => m
 /**
  * The bills to show for a year: those with a contract in it, or with amounts in the data of the years given.
  * { key, kind, placeId, house, member, providers, active, expected }, with the house or the member (and the name of the phone) it belongs to, where "active" says which months have a contract, and "expected"
- * the amount defined for each month, of a rent, a condominium or the contract of a member. A condominium also has "due", the last day to pay each month.
+ * the amount defined for each month, of a rent, a condominium or a contract that always costs the same. A condominium also has "due", the last day to pay each month.
  */
 export function billSlots(year, { houses, contracts, amounts: saved = [], loans = [], members = [] }, ...years) {
   const amounts = endPaidLoans(saved, loans);
@@ -211,7 +213,7 @@ export function billSlots(year, { houses, contracts, amounts: saved = [], loans 
     const active = MONTHS.map((_, month) => inUse[month] && valid.some((period) => monthsBetween(year, period)[month]));
     return [{
       key, kind, placeId: house.id, house, member: null, active,
-      expected: expectedAmounts(year, defined).map((amount, month) => (active[month] ? amount : null)),
+      expected: expectedAmounts(year, FIXED_CONTRACTS.includes(kind) ? own : defined).map((amount, month) => (active[month] ? amount : null)),
       ...(kind === 'condominium' && { due: dueDates(year, defined).map((date, month) => (active[month] ? date : null)) }),
       providers: !CONTRACT_KINDS.includes(kind) ? [] : [...new Set((valid.length ? valid : own.slice(-1)).map((contract) => contract.provider))],
     }];
@@ -233,8 +235,8 @@ export function billSlots(year, { houses, contracts, amounts: saved = [], loans 
 }
 
 /**
- * The bills of a year, where a month without an amount has the one defined in the profile (rents, home loans, condominiums
- * and phones): it is due even before it is written. What was written always counts. planned[key][month] is true for those
+ * The bills of a year, where a month without an amount has the one defined in the profile (rents, home loans, condominiums,
+ * TV and internet, and phones): it is due even before it is written. What was written always counts. planned[key][month] is true for those
  * that are only defined.
  */
 export function withDefined(data, slots) {

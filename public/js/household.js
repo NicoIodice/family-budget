@@ -26,6 +26,8 @@ export const emptyTaxRecord = () => ({ initialValue: null, taxValue: null, build
 /** Where a property is, with the longest length of each part. All of it is optional. */
 export const ADDRESS_TEXTS = { street: 120, postalCode: 12, locality: 60, parish: 160, municipality: 60, district: 60, country: 60 };
 export const emptyAddress = () => Object.fromEntries(Object.keys(ADDRESS_TEXTS).map((name) => [name, '']));
+/** The parts of it that the tax document says, shown and filled in with it. */
+export const PLACES = ['district', 'municipality', 'parish'];
 export const isInPortugal = ({ country }) => /^(portugal)?$/i.test(country.trim());
 /** The name of a place without the code of the tax office: "Lisboa" of "11 - Lisboa". */
 export const placeName = (place) => place.replace(/^[\dA-Z]{2} - /, '');
@@ -130,6 +132,12 @@ export function amountPeriods(amounts, houseId, kind) {
     const ends = [item.to, own[index + 1] && dayBefore(own[index + 1].from)].filter(Boolean).sort();
     return { item, amount: item.amount, from: item.from, to: ends[0] ?? null };
   });
+}
+
+/** The period of an amount that is valid on a day or, when there is none, the last that started before it, or the first to come. */
+export function amountNow(amounts, houseId, kind, day) {
+  const periods = amountPeriods(amounts, houseId, kind);
+  return periods.findLast(({ from }) => from <= day) ?? periods[0] ?? null;
 }
 
 /**

@@ -382,6 +382,11 @@ select:disabled::picker-icon { display: none; }
 .fold > summary :is(h3, h4) { margin: 0; font-size: 1rem; }
 .fold > .facts { margin-top: 0; padding-top: 12px; }
 .fold > .fields { margin-top: 8px; }
+.amount-now { display: flex; align-items: flex-start; gap: 10px; padding-top: 12px; }
+.amount-now > .facts { flex: 1; margin-top: 0; padding-top: 0; border-top: 0; }
+.amount-now > .actions { flex: none; margin-left: auto; }
+.amount-now .form-place { margin-top: 0; }
+.amount-now .actions { align-items: center; }
 .loan { margin-top: 14px; padding-top: 10px; border-top: 1px solid var(--line); }
 .loan > .form-place { margin-top: 6px; }
 .fold.paid-off { --service: var(--good); border-color: color-mix(in srgb, var(--good) 45%, var(--line)); background: color-mix(in srgb, var(--good) 7%, var(--surface)); }
@@ -518,6 +523,8 @@ input[type='radio'] { accent-color: var(--accent); margin: 0; }
   .item:is(.vehicle, .house) .item-head > .grow, .member-head > .grow { flex-basis: calc(100% - 72px); }
   .item:is(.vehicle, .house) .item-head > :is(.icon-button, .actions), .member-head > .actions { margin-left: auto; }
   .facts { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .amount-now { flex-wrap: wrap; }
+  .amount-now > .facts { flex-basis: 100%; }
   .stats dd { font-size: 1.35rem; }
   .empty { padding: 24px 16px; }
   .rows > li, .rows > li > label { flex-wrap: wrap; }
@@ -530,6 +537,7 @@ input[type='radio'] { accent-color: var(--accent); margin: 0; }
   .entry-form, .fields { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .entry-form .field:has(.picker, [name='type'], [name='ownership'], [name='carId'], [name='gender'], [name='taxRole'], [name='kind'], [name='holderId'], [name='payer'], [name='linkedTo']) { grid-column: 1 / -1; }
   .form-place > button { width: 100%; }
+  .amount-now .form-place > button { width: 44px; }
   .entry-form .actions { flex-wrap: wrap; }
   .entry-form .actions > button { flex: 1; }
 

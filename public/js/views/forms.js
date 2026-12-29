@@ -36,6 +36,9 @@ export function section(title, fields, { closed = false, ...attributes } = {}) {
     : h('div', { ...attributes, class: className, role: 'group', 'aria-label': title }, h('h3', {}, title), content);
 }
 
+/** Names and values, without those that are not known. */
+export const factList = (items) => h('dl', { class: 'facts' }, items.filter(([, value]) => value).map(([name, value]) => h('div', {}, h('dt', {}, name), h('dd', {}, value))));
+
 export const options = (list, selected, name) => list.map((value) => h('option', { value, selected: value === selected }, name(value)));
 
 /** A list of entries: on a phone each row becomes a block, where every value has the name of its column. */
@@ -86,6 +89,22 @@ function putInPopup(form, { title, about, wide, onclose }) {
   dialog.addEventListener('close', onclose);
   open();
   return close;
+}
+
+/** A popup about something that is saved apart, such as a phone, with its lists and forms. draw(context) gives its content, and a change that is saved closes it. */
+export function openPopup(context, { title, about, draw }) {
+  const { dialog, close, open } = createDialog('charge-popup', 'charge-title');
+  const change = async (action, message) => {
+    const saved = await context.change(action, message);
+    if (saved) close();
+    return saved;
+  };
+  dialog.append(h('div', {},
+    h('div', { class: 'page-head' }, h('h2', { id: 'charge-title' }, title), button('close', close)),
+    h('p', { class: 'problem negative', role: 'alert' }),
+    about && h('p', { class: 'muted' }, about),
+    draw({ ...context, change })));
+  open();
 }
 
 /** A button with only a drawing. What it does appears as a hint, and is read aloud. */

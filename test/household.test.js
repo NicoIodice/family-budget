@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
 import { monthsInUse } from '../public/js/car.js';
-import { amountKindsOf, ADDRESS_TEXTS, amountPeriods, billSlots, carsOf, emptyAddress, emptyTaxRecord, expectedAmounts, houseOf, houseStatus, loanOf, placeOptions, kindsClash, missingSetup, monthsBetween, oldTariffs, rentIncomeLines, servicesWithout } from '../public/js/household.js';
+import { amountKindsOf, ADDRESS_TEXTS, amountNow, amountPeriods, billSlots, carsOf, emptyAddress, emptyTaxRecord, expectedAmounts, houseOf, houseStatus, loanOf, placeOptions, kindsClash, missingSetup, monthsBetween, oldTariffs, rentIncomeLines, servicesWithout } from '../public/js/household.js';
 import { DISTRICTS, prepareCatalog, withPlaceCodes } from '../server/catalog.js';
 import { closingOf } from '../server/closing.js';
 import { migrate } from '../server/migrate.js';
@@ -427,6 +427,39 @@ test('a new rent or condominium ends the one before it, and opens it again when 
     ...[null, 0, 32, 1.5, '8'].map((dueDay) => [() => add('2031-01-01', 1, { dueDay }), 'invalidDueDay']),
   ]);
   assert.equal((await add('2031-01-01', 300, { kind: 'rent' })).dueDay, null);
+});
+
+test('the condominium saved with its property is corrected, or gets a new amount when it starts later', async () => {
+  const store = newStore();
+  const [ana, rui] = [await store.addMember({ name: 'Ana' }), await store.addMember({ name: 'Rui' })];
+  const only = ({ id }) => [{ memberId: id, percent: 100 }];
+  const house = await store.addHouseholdItem('houses', { name: 'Casa', type: 'house', ownership: 'owned', paysCondominium: true, residents: [ana.id],
+    condominium: { amount: 40, dueDay: 8, from: '2030-01-01', to: '2030-12-31', shares: only(ana) } });
+  const now = async () => {
+    const { amounts, charges } = await store.getHousehold();
+    return { amounts: amountPeriods(amounts, house.id, 'condominium').map(({ amount, from, to }) => [amount, from, to]), payers: charges.map(({ from, shares }) => [from, shares[0].memberId === ana.id ? 'ana' : 'rui']) };
+  };
+  const idOf = async (from) => (await store.getHousehold()).amounts.find((item) => item.from === from).id;
+  const save = (condominium) => store.updateHouseholdItem('houses', house.id, { ...house, condominium });
+  const id = await idOf('2030-01-01');
+
+  await save({ id, amount: 41, dueDay: 9, from: '2030-01-01', to: '2030-12-31' }); // a correction, that does not say who pays
+  assert.deepEqual(await now(), { amounts: [[41, '2030-01-01', '2030-12-31']], payers: [['2030-01-01', 'ana']] });
+  await save({ id, amount: 45, dueDay: 8, from: '2031-01-01', to: '2031-12-31', shares: only(rui) });
+  const both = { amounts: [[41, '2030-01-01', '2030-12-31'], [45, '2031-01-01', '2031-12-31']], payers: [['2030-01-01', 'ana'], ['2031-01-01', 'rui']] };
+  assert.deepEqual(await now(), both);
+  await save(undefined); // nothing about it was changed
+  const next = { amount: 1, dueDay: 8, to: null };
+  await refuses([
+    [() => save({ ...next, id, from: '2031-01-01' }), 'duplicateCondominium'], [() => save({ ...next, from: '2030-01-01' }), 'duplicateCondominium'],
+    [() => save({ ...next, id: 'x', from: '2032-01-01' }), 'entryNotFound'], [() => save({ ...next, id, from: '2032-01-01', dueDay: 0 }), 'invalidDueDay'],
+  ]);
+  assert.deepEqual(await now(), both);
+
+  const { amounts } = await store.getHousehold();
+  const on = (day) => amountNow(amounts, house.id, 'condominium', day)?.amount;
+  assert.deepEqual([on('2029-01-01'), on('2030-06-01'), on('2031-06-01'), on('2035-01-01')], [41, 41, 45, 45]);
+  assert.equal(amountNow(amounts, 'x', 'condominium', '2030-01-01'), null);
 });
 
 test('the condominium has a last day to pay in each month', () => {

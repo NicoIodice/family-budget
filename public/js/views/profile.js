@@ -5,21 +5,23 @@ import {
   CATEGORIES, CO2_METHODS, END_REASONS, FUELS, OLDEST_CAR, REGISTRATION_NUMBERS, VEHICLE_KINDS, burnsFuel, canHaveNoFuel, carProblem, electrificationsOf, fuelsOf, hasRegistration,
   parseRegistrationNumber, registrationProblem, savedChassis, savedPlate, vehicleYear,
 } from '../car.js';
-import { VEHICLE_COSTS, chargePeriods, chargesAfter, costsOf } from '../charges.js';
+import { VEHICLE_COSTS, chargesAfter, costsOf } from '../charges.js';
 import { h } from '../dom.js';
 import {
-  ADDRESS_TEXTS, AMOUNT_KINDS, BUILDING_TYPES, OLDEST_MATRIX_YEAR, OWNERSHIPS, PROPERTY_TYPES, TAX_TEXTS, TAX_VALUES, amountKindsOf, amountPeriods, houseStatus, isHome, isInPortugal, loanOf, placeOptions, yearAfter,
+  ADDRESS_TEXTS, BUILDING_TYPES, OLDEST_MATRIX_YEAR, OWNERSHIPS, PLACES, PROPERTY_TYPES, TAX_TEXTS, TAX_VALUES, houseStatus, isHome, isInPortugal, placeOptions,
 } from '../household.js';
 import { formatMoney, formatNumber, formatPlain, formatShortDate, t } from '../i18n.js';
 import { GENDERS, GENDER_SYMBOLS, MEMBER_END_REASONS, TAX_ROLES, currentMembers, formatNif, savedNif } from '../members.js';
 import { comboInput, dateInput } from '../popups.js';
-import { actionIcon, billIcon, houseIcon, personIcon, vehicleIcon } from '../icons.js';
-import { chosenShares, contractsOf, costPayers, dateText, goTo, namesOfShares, payerFields, payersFor, payersOf, peopleOf, period, targetName } from './charges.js';
+import { actionIcon, houseIcon, personIcon, vehicleIcon } from '../icons.js';
+import { amountKindsShown, amountsOf } from './amounts.js';
+import { contractsOf, costPayers, dateText, goTo, period, targetName } from './charges.js';
+import { condominiumFields, condominiumOf } from './condominium.js';
 import { endText, powertrainName, powertrainText } from './car.js';
 import { chargeTiles, openNewCharge, openTarget, tile, unassignedNote, yearPart } from './member-charges.js';
 import { related, removedMessage, savedMessage } from './messages.js';
 import { pictureButton, pictureField } from './pictures.js';
-import { field, fold, iconButton, itemForm, markSent, options, section, star } from './forms.js';
+import { factList, field, fold, iconButton, itemForm, markSent, options, section, star } from './forms.js';
 
 const checkbox = (label, attributes) => h('label', {}, h('input', { type: 'checkbox', ...attributes }), label);
 const checked = (form, name) => [...form.querySelectorAll(`[name="${name}"]:checked`)].map((input) => input.value);
@@ -168,111 +170,6 @@ function membersCard(context, catalog) {
       h('ul', { class: 'members' }, former.map((member) => formerMember(member, { edit: show, picture: pictureFor(member), contributions })))));
 }
 
-/** What was repaid of the home loan of a property, and what is still owed. With nothing owed, the property is paid. */
-function loanParts(house, { state, change }) {
-  const { entries, debt, paidOff, paidOn } = loanOf(state.household.loans, house.id);
-  const { form, show, place } = itemForm({
-    id: `loan-${house.id}`,
-    addLabel: 'repayLoan',
-    about: house.name,
-    nameOf: () => t('amounts.mortgage'),
-    build: (item) => {
-      const before = item ? entries[entries.indexOf(item) - 1]?.debt ?? null : debt;
-      const amount = (name, value) => h('input', { name, inputmode: 'decimal', autocomplete: 'off', value: value != null && formatNumber(value) });
-      const all = h('input', { type: 'checkbox', name: 'allPaid', checked: item?.debt === 0, onchange: () => update() });
-      const [repaid, left] = [amount('repaid', item?.repaid), amount('debt', item?.debt)];
-      left.required = true;
-      const date = dateInput({ type: 'date', name: 'date', required: true, value: item?.date });
-      const [dateField, leftField] = [field(t('date'), date), field(t('debtAfter'), left)];
-      const isFirst = !entries.length || (item && entries.length === 1); // when it was paid can be unknown
-      repaid.oninput = () => {
-        const value = parseAmount(repaid.value);
-        if (before !== null && Number.isFinite(value) && value <= before) left.value = formatNumber(before - value);
-      };
-      function update() {
-        const [input, mark] = [date.querySelector('input'), dateField.querySelector('.star')];
-        leftField.hidden = all.checked;
-        left.disabled = all.checked;
-        input.required = !(all.checked && isFirst);
-        mark.hidden = !input.required;
-        if (all.checked && before !== null && !repaid.value) repaid.value = formatNumber(before);
-      }
-      update();
-      return [
-        before !== null && h('p', { class: 'full' }, t('owedNow', { amount: formatMoney(before) })),
-        h('label', { class: 'full check' }, all, t('allRepaid')), dateField, field(t('repaid'), repaid), leftField,
-        h('p', { class: 'muted form-hint' }, t(isFirst ? 'firstRepaymentHint' : 'repaymentHint')),
-      ];
-    },
-    save: (item, { elements }) => change(() => {
-      const input = { houseId: house.id, date: elements.date.value || null, repaid: parseAmount(elements.repaid.value), debt: elements.allPaid.checked ? 0 : parseAmount(elements.debt.value) };
-      markSent(form);
-      return item ? api.updateInHousehold('loans', item.id, input) : api.addToHousehold('loans', input);
-    }, savedMessage(item, 'repayment', [t('amounts.mortgage'), house.name].join(' · '), related('repaid', elements.repaid.value), elements.allPaid.checked ? t(paidName(house)) : related('debtAfter', elements.debt.value))),
-    remove: (item) => change(() => api.removeFromHousehold('loans', item.id), removedMessage([t('amounts.mortgage'), house.name].join(' · '))),
-  });
-  const list = entries.length > 0 && h('ul', { class: 'rows' }, entries.toReversed().map((item) => h('li', { 'data-loan': item.id },
-    h('span', { class: 'grow' }, item.debt === 0 ? t('loanPaid') : t('stillOwed', { amount: formatMoney(item.debt) }),
-      h('span', { class: 'muted' }, [item.date && ` ${formatShortDate(item.date)}`, item.repaid && t('repaidThen', { amount: formatMoney(item.repaid) })].filter(Boolean).join(' · '))),
-    iconButton('edit', 'edit', ({ target }) => show(item, target.closest('li'))))));
-  return { debt, paidOff, paidOn, list, place };
-}
-const paidName = ({ type }) => (['apartment', 'villa', 'house'].includes(type) ? 'housePaid' : 'propertyPaid');
-
-/** One kind of amount of a property, in a section that closes: what it is now, every value it had and a form for the next one, with who pays. */
-function amountsOf(house, kind, context) {
-  const { state, change, now } = context;
-  const { members } = state.config;
-  const target = { kind, placeId: house.id };
-  const today = dateText(now);
-  const periods = amountPeriods(state.household.amounts, house.id, kind).reverse();
-  const about = [t(`amounts.${kind}`), house.name].join(' · ');
-  const { form, show, place } = itemForm({
-    id: `${kind}-${house.id}`,
-    addLabel: 'addAmount',
-    about,
-    build: (item) => [
-      field(t('monthlyAmount'), h('input', { name: 'amount', required: true, autocomplete: 'off', inputmode: 'decimal', value: item ? formatNumber(item.amount) : null })),
-      kind === 'condominium' && dueDayField((item ?? periods[0]?.item)?.dueDay),
-      ...periodFields(['from', 'to'], item?.from, item?.to, kind === 'condominium' && !item),
-      kind !== 'rentIncome' && payersFor(target, item, context, { required: false })?.fields,
-      h('p', { class: 'muted form-hint' }, t(`amountHints.${kind}`)),
-    ].flat(),
-    save: (item, { elements }) => change(() => {
-      const input = { houseId: house.id, kind, amount: parseAmount(elements.amount.value), ...(elements.dueDay && { dueDay: Number(elements.dueDay.value) }), from: elements.from.value || null, to: elements.to.value || null, shares: chosenShares(form, members) };
-      markSent(form);
-      return item ? api.updateInHousehold('amounts', item.id, input) : api.addToHousehold('amounts', input);
-    }, savedMessage(item, 'amount', about, related('monthlyAmount', elements.amount.value), related('dueDay', elements.dueDay?.value), related('whoPays', namesOfShares(form, members)))),
-    remove: (item) => change(() => api.removeFromHousehold('amounts', item.id), removedMessage(about)),
-  });
-  const isNow = ({ from, to }) => from <= today && (!to || to >= today);
-  const current = periods.find(isNow);
-  const payers = kind !== 'rentIncome' && chargePeriods(state.household.charges, target).find(isNow);
-  const rows = periods.length > 0 && h('ul', { class: 'rows' }, periods.map((item) => h('li', { 'data-amount': item.item.id },
-    h('span', { class: 'grow' }, t('perMonth', { amount: formatMoney(item.amount) }), item.item.dueDay && ` · ${t('dueUntil', { day: item.item.dueDay })}`, h('span', { class: 'muted' }, ` ${period({ from: item.from, to: [item.to, house.to].filter(Boolean).sort()[0] })}`)),
-    iconButton('edit', 'edit', ({ target }) => show(item.item, target.closest('li'))))));
-  const loan = kind === 'mortgage' && loanParts(house, context);
-  if (loan?.paidOff) {
-    return fold(`${kind}-of-${house.id}`, {
-      class: 'paid-off', 'data-amounts': kind, icon: actionIcon('paid', 22), title: t(`amounts.${kind}`), end: h('span', { class: 'status good' }, t(paidName(house))),
-    },
-      h('p', {}, loan.paidOn ? t('loanPaidOn', { date: formatShortDate(loan.paidOn) }) : t('loanAllPaid'), house.purchasePrice !== null && ` ${t('boughtFor', { amount: formatMoney(house.purchasePrice) })}`),
-      loan.list, rows, h('div', { hidden: true }, place, loan.place), periods.length > 0 && payersOf(target, context));
-  }
-  return fold(`${kind}-of-${house.id}`, {
-    'data-amounts': kind, icon: billIcon(kind === 'rentIncome' ? 'rent' : kind, 22), title: t(`amounts.${kind}`),
-    end: [payers && peopleOf(payers.shares, state), current ? h('strong', {}, formatMoney(current.amount)) : h('span', { class: 'muted' }, t('nobody'))],
-  },
-    rows || h('p', { class: 'muted' }, t('noAmounts')),
-    place,
-    loan && [h('div', { class: 'loan' }, h('h5', {}, t('debt')), loan.list || h('p', { class: 'muted' }, t('noDebtKnown')), loan.place)],
-    kind !== 'rentIncome' && payersOf(target, context));
-}
-
-/** The amounts a property has now, and those it had before. */
-const amountKindsShown = (house, { state }) => AMOUNT_KINDS.filter((kind) =>
-  amountKindsOf(house).includes(kind) || state.household.amounts.some((item) => item.houseId === house.id && item.kind === kind));
-
 const houseDetails = (house) => [
   house.type ? t(`propertyTypes.${house.type}`) : t('typeMissing'),
   t(`ownerships.${house.ownership}`), house.mainHome && house.ownership === 'rented' && t('houseStatuses.main').toLowerCase(), t(house.paysCondominium ? 'withCondominium' : 'withoutCondominium'),
@@ -281,30 +178,28 @@ const houseDetails = (house) => [
   ]),
 ].filter(Boolean).join(' · ');
 
-/** Names and values, without those that are not known. */
-const factList = (items) => h('dl', { class: 'facts' }, items.filter(([, value]) => value).map(([name, value]) => h('div', {}, h('dt', {}, name), h('dd', {}, value))));
-
-/** What the tax office has about a property. Nothing when none of it is known. */
-function taxFacts({ id, taxRecord: record }) {
+/** What the tax office has about a property, which starts with where it is. Nothing when none of it is known. */
+function taxFacts({ id, address, taxRecord: record }) {
+  const places = PLACES.map((name) => [t(`address.${name}`), address[name]]).filter(([, value]) => value);
   const facts = [
     ...TAX_VALUES.map((name) => [name, record?.[name] != null && formatNumber(record[name])]),
     ['buildingId', record?.buildingId], ['buildingType', record?.buildingType && t(`taxRecord.buildingTypes.${record.buildingType}`)],
     ['article', record?.article], ['fraction', record?.fraction], ['floor', record?.floor], ['matrixYear', record?.matrixYear],
   ].filter(([, value]) => value).map(([name, value]) => [t(`taxRecord.${name}`), value]);
-  return facts.length > 0 && fold(`tax-of-${id}`, { icon: actionIcon('document', 22), title: t('taxRecord.title') }, factList(facts));
+  const all = [...places, ...facts];
+  return all.length > 0 && fold(`tax-of-${id}`, { icon: actionIcon('document', 22), title: t('taxRecord.title') }, factList(all));
 }
 
-/** The address in one line. The country alone says nothing. */
-function addressText(address) {
-  const { street, postalCode, locality, parish, municipality, district, country } = address;
-  const parts = [street, [postalCode, locality].filter(Boolean).join(' '), parish, municipality, district].filter(Boolean);
-  return parts.length > 0 && [...new Set(parts), country].filter(Boolean).join(', ');
+/** The address in one line. The country alone says nothing, and the district, the municipality and the parish are with the tax document. */
+function addressText({ street, postalCode, locality, country }) {
+  const parts = [street, [postalCode, locality].filter(Boolean).join(' ')].filter(Boolean);
+  return parts.length > 0 && [...parts, country].filter(Boolean).join(', ');
 }
 
-/** In Portugal the district, the municipality and the parish are chosen from lists, each one inside the one before. */
+/** The address and, apart, the places of the tax document. In Portugal the district, the municipality and the parish are chosen from lists, each one inside the one before. */
 function addressFields(address, districts) {
   const input = (name, attributes) => h('input', { name, maxlength: ADDRESS_TEXTS[name], autocomplete: 'off', value: address?.[name], ...attributes });
-  const country = input('country', { value: address?.country || (address && addressText(address) ? '' : 'Portugal') });
+  const country = input('country', { value: address?.country || (address && Object.values(address).some(Boolean) ? '' : 'Portugal') });
   const chosen = { district: address?.district ?? '', municipality: address?.municipality ?? '' };
   const list = (name, options, onchoose) => comboInput({ name, maxlength: ADDRESS_TEXTS[name], value: address?.[name], onchoose },
     () => (isInPortugal({ country: country.value }) ? placeOptions(districts, chosen)[options] : []));
@@ -329,17 +224,20 @@ function addressFields(address, districts) {
     set(parish, '');
   });
   const text = (name, control = input(name), size = undefined) => field(t(`address.${name}`), control, size);
-  return section(t('address.title'), [
-    text('street', undefined, 'full'), text('postalCode', input('postalCode', { placeholder: '0000-000' })), text('locality'), text('country', country),
-    text('district', district, 'wide'), text('municipality', municipality, 'wide'), text('parish', parish, 'full'),
-  ]);
+  return {
+    address: section(t('address.title'), [
+      text('street', undefined, 'full'), text('postalCode', input('postalCode', { placeholder: '0000-000' })), text('locality'), text('country', country),
+    ]),
+    places: [text('district', district, 'wide'), text('municipality', municipality, 'wide'), text('parish', parish, 'full')],
+  };
 }
 
-function taxFields(record, now) {
+function taxFields(record, places, now) {
   const text = (name, size) => field(t(`taxRecord.${name}`), h('input', { name, maxlength: TAX_TEXTS[name], autocomplete: 'off', value: record?.[name] }), size);
   const choice = (name, values, label) => field(t(`taxRecord.${name}`), h('select', { name }, h('option', { value: '' }, '–'), options(values, record?.[name], label)));
   const years = Array.from({ length: now.getFullYear() - OLDEST_MATRIX_YEAR + 1 }, (_, index) => now.getFullYear() - index);
   return section(t('taxRecord.title'), [
+    places,
     TAX_VALUES.map((name) => field(t(`taxRecord.${name}`), h('input', { name, inputmode: 'decimal', autocomplete: 'off', value: record?.[name] != null && formatNumber(record[name]) }))),
     text('buildingId', 'wide'), choice('buildingType', BUILDING_TYPES, (value) => t(`taxRecord.buildingTypes.${value}`)),
     text('article'), text('fraction'), text('floor'), choice('matrixYear', years, (value) => value),
@@ -352,18 +250,9 @@ const readTaxRecord = (elements) => ({
   buildingType: elements.buildingType.value || null, matrixYear: Number(elements.matrixYear.value) || null,
 });
 
-/** The last day of each month to pay the condominium. */
-const dueDayField = (day) => field(t('dueDay'), h('input', { type: 'number', name: 'dueDay', required: true, min: 1, max: 31, step: 1, value: day }));
-/** From when and until when. The condominium is defined for 12 months, until another end is chosen. */
-function periodFields([fromName, toName], from, to, isYearly = true) {
-  let chosen = !isYearly;
-  const end = dateInput({ type: 'date', name: toName, value: to, onchange: () => { chosen = true; } });
-  const start = dateInput({ type: 'date', name: fromName, required: true, value: from, onchange: ({ target }) => { if (!chosen && target.value) end.querySelector('input').value = yearAfter(target.value); } });
-  return [field(t('startDate'), start), field(t('endDate'), end)];
-}
-
 /** The form of a property only asks for what makes sense for its type and situation. */
-function houseFields(house, { state, now }, districts, hasCondominium) {
+function houseFields(house, context, districts, condominium) {
+  const { state, now } = context;
   const { members } = state.config;
   const select = (name, list, names) => h('select', { name, required: true, onchange: update },
     name === 'type' && house && !house.type && h('option', { value: '' }, t('notDefined')), options(list, house?.[name], (item) => t(`${names}.${item}`)));
@@ -381,13 +270,9 @@ function houseFields(house, { state, now }, districts, hasCondominium) {
 
   const owners = h('fieldset', { class: 'checks' }, h('legend', {}, t('houseOwners')), currentMembers(members, house?.owners).map((member) =>
     checkbox(member.name, { name: 'owners', value: member.id, checked: house?.owners.includes(member.id) })));
-  // A property that starts to pay the condominium says at once how much, and until which day of the month.
-  const newYear = `${now.getFullYear()}-01-01`;
-  const condominium = h('fieldset', { class: 'condominium' }, h('legend', {}, t('amounts.condominium')), h('div', { class: 'fields' },
-    field(t('monthlyAmount'), h('input', { name: 'condominiumAmount', required: true, autocomplete: 'off', inputmode: 'decimal' })), dueDayField(null),
-    ...periodFields(['condominiumFrom', 'condominiumTo'], newYear, yearAfter(newYear)), payerFields(state, null, { required: false }).fields));
   const price = field(t('purchasePrice'), h('input', { name: 'purchasePrice', inputmode: 'decimal', autocomplete: 'off', value: house?.purchasePrice != null && formatNumber(house.purchasePrice) }));
-  const mainHome = checkbox(t('mainHome'), { name: 'mainHome', checked: house?.mainHome });
+  const mainHome = h('label', { class: 'full check' }, h('input', { type: 'checkbox', name: 'mainHome', checked: house?.mainHome }), t('mainHome'));
+  const { address, places } = addressFields(house?.address, districts);
 
   function update() {
     const values = { type: type.value, ownership: ownership.value };
@@ -396,8 +281,7 @@ function houseFields(house, { state, now }, districts, hasCondominium) {
     mainHome.hidden = !isHome(values);
     const rented = values.ownership === 'rented';
     if (!chosen) pays.checked = !rented;
-    condominium.hidden = !pays.checked || hasCondominium;
-    condominium.disabled = condominium.hidden;
+    condominium.show(pays.checked);
     start.textContent = t(rented ? 'startDate' : 'boughtOn');
     end.textContent = t(rented ? 'endDate' : 'soldOn');
     if (rented !== wasRented) endInput.querySelector('input').value = ''; // the end of a rent is not a sale
@@ -412,9 +296,10 @@ function houseFields(house, { state, now }, districts, hasCondominium) {
     field(t('description'), h('input', { name: 'description', maxlength: 200, autocomplete: 'off', value: house?.description }), 'wide'),
     field(start, dateInput({ type: 'date', name: 'from', value: house?.from })), field(end, endInput), price,
     owners, residents,
-    h('fieldset', { class: 'checks' }, mainHome, h('label', {}, pays, t('paysCondominium'))), condominium,
-    addressFields(house?.address, districts),
-    taxFields(house?.taxRecord, now),
+    mainHome,
+    section(t('amounts.condominium'), [h('label', { class: 'full check' }, pays, t('paysCondominium')), condominium.fields]),
+    address,
+    taxFields(house?.taxRecord, places, now),
   ];
 }
 
@@ -424,6 +309,7 @@ function housesCard(context, catalog, districts) {
   const { houses } = state.household;
   const namesIn = (form, name) => members.filter(({ id }) => checked(form, name).includes(id)).map((member) => member.name).join(', ');
   let picture = null;
+  let condominium = null;
   const { form, show, place } = itemForm({
     id: 'house',
     addLabel: 'addHouse',
@@ -435,15 +321,14 @@ function housesCard(context, catalog, districts) {
         status = houseStatus({ ownership: elements.ownership.value, mainHome: elements.mainHome.checked });
         picture.refresh();
       };
-      return [picture.place, ...houseFields(house, context, districts, Boolean(house?.paysCondominium) || state.household.amounts.some(({ houseId, kind }) => houseId === house?.id && kind === 'condominium'))];
+      condominium = condominiumFields(house, context);
+      return [picture.place, ...houseFields(house, context, districts, condominium)];
     },
     save: (house, { elements }) => change(() => {
       const input = {
         name: elements.name.value, description: elements.description.value, type: elements.type.value, ownership: elements.ownership.value, paysCondominium: elements.paysCondominium.checked,
         mainHome: elements.mainHome.checked, owners: checked(form, 'owners'), residents: checked(form, 'residents'), from: elements.from.value || null, to: elements.to.value || null,
-        ...(!elements.condominiumAmount.matches(':disabled') && { condominium: {
-          amount: parseAmount(elements.condominiumAmount.value), dueDay: Number(elements.dueDay.value), from: elements.condominiumFrom.value || null, to: elements.condominiumTo.value || null, shares: chosenShares(form, members),
-        } }),
+        condominium: condominium.read(form),
         address: Object.fromEntries(Object.keys(ADDRESS_TEXTS).map((name) => [name, elements[name].value])), taxRecord: readTaxRecord(elements),
         purchasePrice: elements.ownership.value === 'rented' ? null : parseAmount(elements.purchasePrice.value),
       };
@@ -468,7 +353,7 @@ function housesCard(context, catalog, districts) {
         currentMembers(members).some(({ id }) => house.residents.includes(id)) && h('p', {}, h('span', { class: 'muted' }, `${t(isHome(house) ? 'residents' : 'users')}: `),
           currentMembers(members).filter(({ id }) => house.residents.includes(id)).map((member) => member.name).join(', ')),
         taxFacts(house)),
-      amountKindsShown(house, context).map((kind) => amountsOf(house, kind, context)),
+      amountKindsShown(house, context).map((kind) => (kind === 'condominium' ? condominiumOf(house, context) : amountsOf(house, kind, context))),
       h('h4', { class: 'contracts-title' }, t('contracts')),
       contractsOf({ houseId: house.id }, context, catalog))),
     members.length ? place : needs('errors.needMember'));

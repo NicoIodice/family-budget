@@ -1076,8 +1076,10 @@ test('the profile: members, houses, contracts and cars', async (t) => {
     submit('house');
     await until(() => $('#houses .about .fold'));
     const facts = [...document.querySelectorAll('#houses .about .facts > div')].map((fact) => [...fact.children].map((part) => part.textContent.replace(/\s/g, ' ')));
-    assert.deepEqual(facts, [['Valor inicial (€)', '1 000,50'], ['Tipo de prédio', 'Urbano'], ['Artigo', '12'], ['Ano de inscrição na matriz', '1999']]);
+    assert.deepEqual(facts, [['Freguesia', 'Freguesia Exemplo'], ['Valor inicial (€)', '1 000,50'], ['Tipo de prédio', 'Urbano'], ['Artigo', '12'], ['Ano de inscrição na matriz', '1999']]);
+    assert.doesNotMatch($('#houses .about').textContent, /Morada:/); // the parish alone is not an address
     $('#houses .about [aria-label="Editar"]').click();
+    assert.deepEqual(['district', 'municipality', 'parish', 'street'].map((name) => input('house', name).closest('details')?.querySelector('h3').textContent), [...Array(3).fill('Caderneta predial'), undefined]);
     assert.equal(input('house', 'initialValue').value.replace(/\s/g, ' '), '1 000,50');
     cancel('house');
   });
@@ -1124,7 +1126,7 @@ test('the profile: members, houses, contracts and cars', async (t) => {
     await until(() => badges().length === 1);
     assert.equal(badges()[0].querySelector('svg').dataset.kind, 'main');
     assert.equal(badges()[0].dataset.tip, 'Casa <b> · Habitação principal · proprietário · vive nele');
-    assert.match($('#houses .about').textContent, /Morada: .*Freguesia Exemplo, Portugal.*Proprietários: Ana/);
+    assert.match($('#houses .about').textContent, /Proprietários: Ana.*FreguesiaFreguesia Exemplo/);
     badges()[0].click();
     assert.equal(document.activeElement, $('#houses .house'));
     await store.updateHouseholdItem('houses', house.id, { ...(await store.getHousehold()).houses[0], ownership: 'rented', mainHome: false, residents: [ana.id, rui.id] });
@@ -1681,6 +1683,86 @@ test('the profile: members, houses, contracts and cars', async (t) => {
     assert.ok($(`#mortgage-${garage.id}`));
     assert.match($(`#condominium-${garage.id}`).textContent, /Pagar até.*08\/02/);
     await go('profile');
+  });
+
+  await t.test('the condominium is in the form of the property, in its own popup and in the charges of a member', async () => {
+    const [ana, rui] = await store.getMembers();
+    const shop = await store.addHouseholdItem('houses', { name: 'Loja X', type: 'shop', ownership: 'owned', paysCondominium: true });
+    await main.start();
+    await go('profile');
+    const card = (selector) => $(`[data-house="${shop.id}"] ${selector}`);
+    const edit = () => card('.about [aria-label="Editar"]').click();
+    const section = () => card('[data-amounts="condominium"]');
+    const amounts = async () => (await store.getHousehold()).amounts.filter(({ houseId }) => houseId === shop.id).map(({ amount, from, to }) => [amount, from, to]);
+    const note = () => $('#house-form .condominium [role="status"]').textContent;
+
+    // It is there, and can stay for later.
+    edit();
+    assert.equal(input('house', 'condominiumAmount').closest('fieldset').hidden, false);
+    assert.equal(input('house', 'condominiumAmount').required, false);
+    submit('house');
+    await until(() => !$('dialog'));
+    assert.deepEqual(await amounts(), []);
+
+    edit();
+    type('house', { condominiumAmount: '20', dueDay: '5', condominiumFrom: `${YEAR - 1}-01-01` });
+    submit('house');
+    await until(() => !$('dialog') && section().querySelector('[data-amount]'));
+    assert.match(section().textContent, /terminou em 31\/12.*Defina o novo valor/); // it was only for last year
+
+    // A later start is a new amount, and is said before saving.
+    edit();
+    assert.equal(input('house', 'condominiumAmount').value, '20,00');
+    assert.match(note(), /^Corrige o valor atual/);
+    type('house', { condominiumAmount: '22', condominiumFrom: `${YEAR}-01-01` });
+    assert.match(note(), /^É um novo valor: o atual fica no histórico até 31\/12/);
+    assert.equal(input('house', 'condominiumTo').value, `${YEAR}-12-31`);
+    $(`#house-form [data-person="${ana.id}"]`).click();
+    submit('house');
+    await until(() => !$('dialog') && /Ana.*22,00/.test(section().querySelector('summary').textContent));
+    assert.deepEqual(await amounts(), [[20, `${YEAR - 1}-01-01`, `${YEAR - 1}-12-31`], [22, `${YEAR}-01-01`, `${YEAR}-12-31`]]);
+    assert.doesNotMatch(section().textContent, /20,00/); // only what is paid now
+
+    section().querySelector('[aria-label="Histórico do condomínio"]').click();
+    assert.equal(document.querySelectorAll('dialog [data-amount]').length, 2);
+    document.querySelectorAll('dialog [data-amount]')[1].querySelector('[aria-label="Editar"]').click();
+    const old = `condominium-history-${shop.id}`;
+    type(old, { amount: '19' });
+    submit(old);
+    await until(() => !$('dialog'));
+    assert.equal((await amounts())[0][0], 19);
+
+    // Someone else starts to pay it, and what was before stays.
+    const addCharge = (member) => {
+      $(`[data-member="${member.id}"] [aria-label="Adicionar encargo"]`).click();
+      type('charge', { kind: 'condominium' });
+    };
+    addCharge(rui);
+    type('charge', { houseId: shop.id });
+    assert.match($('#charge-form').textContent, /22,00.*Agora paga: Ana/);
+    type('charge', { from: `${YEAR}-01-02` });
+    submit('charge');
+    await until(() => !$('dialog') && /Rui/.test(section().querySelector('summary').textContent));
+    assert.equal((await amounts()).length, 2);
+    // Who pays changed after the amount started, so the form of the property does not change it.
+    edit();
+    assert.equal($(`#house-form [data-person="${ana.id}"]`).closest('[hidden]') !== null, true);
+    assert.match(note(), /histórico do condomínio/);
+    cancel('house');
+
+    // A property that did not pay it starts to.
+    const flat = await store.addHouseholdItem('houses', { name: 'Loja Y', type: 'shop', ownership: 'owned', paysCondominium: false });
+    await main.start();
+    await go('profile');
+    addCharge(rui);
+    type('charge', { houseId: flat.id });
+    type('charge', { condominiumAmount: '9', dueDay: '3' });
+    submit('charge');
+    await until(() => !$('dialog') && /Rui.*9,00/.test($(`[data-house="${flat.id}"] [data-amounts="condominium"] summary`)?.textContent));
+    assert.equal((await store.getHousehold()).houses.find(({ id }) => id === flat.id).paysCondominium, true);
+    $(`[data-member="${rui.id}"] [aria-label="Condomínio · Loja Y"]`).click();
+    assert.match($('dialog h2').textContent, /Histórico do condomínio/);
+    $('dialog .page-head button').click();
   });
 
   await t.test('the gas of the company of the electricity goes to the same contract, which is said before saving', async () => {

@@ -166,14 +166,21 @@ export function createHousehold(storage, exclusive, usage) {
     return contract;
   }
 
-  /** The first amount of the condominium can come with the property: { amount, dueDay, from, to, shares }. It is checked before anything is saved. */
-  async function prepareCondominium(input, house) {
+  /**
+   * The condominium can come with the property: { id, amount, dueDay, from, to, shares }. With the id of an amount it corrects
+   * it, unless it starts later: then it is a new one, and the one before stays. It is checked before anything is saved.
+   */
+  async function prepareCondominium(input, house, houseId = null) {
     if (!input || !house.paysCondominium) return null;
-    const { houseId, ...values } = validateHouseAmount({ ...input, houseId: 'new', kind: 'condominium' }, [{ id: 'new' }], []);
+    const own = (await lists.amounts.all()).filter((item) => item.houseId === houseId && item.kind === 'condominium');
+    const { houseId: _, ...values } = validateHouseAmount({ ...input, houseId: 'new', kind: 'condominium' }, [{ id: 'new' }], []);
+    const saved = input.id ? { ...find(own, input.id) } : null;
+    const before = saved && values.from <= saved.from ? saved : undefined; // what is corrected
+    if (own.some(({ id, from }) => id !== before?.id && from === values.from)) throw new ValidationError('duplicateCondominium', 409);
     const shares = await checkShares(input.shares, values.from);
     return async (id) => {
-      const amount = await lists.amounts.add({ houseId: id, ...values });
-      if (shares) await saveShares(amount, shares);
+      const amount = before ? await lists.amounts.update(before.id, values) : await lists.amounts.add({ houseId: id, ...values });
+      if (shares) await saveShares(amount, shares, before);
     };
   }
 
@@ -281,11 +288,10 @@ export function createHousehold(storage, exclusive, usage) {
       const values = await check(input, id);
       const before = { ...find(await lists[list].all(), id) };
       const shares = isPaid(list, values) ? await checkShares(input.shares, values.from) : null;
-      const hasCondominium = list === 'houses' && (await lists.amounts.all()).some(({ houseId, kind }) => houseId === id && kind === 'condominium');
-      const addCondominium = list === 'houses' && !hasCondominium ? await prepareCondominium(input.condominium, values) : null;
+      const saveCondominium = list === 'houses' ? await prepareCondominium(input.condominium, values, id) : null;
       const join = list === 'contracts' ? await prepareJoin(values, id) : null;
       const item = await lists[list].update(id, values);
-      await addCondominium?.(id);
+      await saveCondominium?.(id);
       if (shares) await saveShares(item, shares, before);
       if (list === 'cars' && before.ownerId !== item.ownerId && input.chargesFrom) await giveCosts(before, item, validateDate(input.chargesFrom));
       if (list === 'contracts') {

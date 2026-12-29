@@ -3,35 +3,20 @@ import { api } from '../api.js';
 import { parseAmount, sum } from '../budget.js';
 import { CHARGE_KINDS, VEHICLE_COSTS, chargeOn, periodsOf } from '../charges.js';
 import { h } from '../dom.js';
-import { phoneLines, placeOf, slotKey } from '../household.js';
+import { amountNow, phoneLines, placeOf, slotKey } from '../household.js';
 import { formatMoney, formatShortDate, t } from '../i18n.js';
 import { billIcon, phoneIcon } from '../icons.js';
-import { createDialog, dateInput } from '../popups.js';
+import { dateInput } from '../popups.js';
 import {
   amountField, contractName, contractsOf, costPayers, currentCharges, dateText, giveCharge, goTo, holderSelect, nameOf, namesOfShares, payerFields, percentText, providerInput, readShares, relatedField, sharesText, targetName,
 } from './charges.js';
+import { condominiumFields, openCondominium } from './condominium.js';
 import { related, savedMessage } from './messages.js';
-import { button, field, itemForm, markSent, options } from './forms.js';
+import { field, itemForm, markSent, openPopup, options } from './forms.js';
 
 /** A small square card with a drawing. What it is appears as a hint, and is read aloud. */
 export const tile = ({ className, about, icon, onclick }) =>
   h('button', { type: 'button', class: `mini ${className}`, 'aria-label': about, 'data-tip': about, onclick }, icon);
-
-/** A popup about a member. draw(context) gives its content, and a change that is saved closes it. */
-function openPopup(context, { title, about, draw }) {
-  const { dialog, close, open } = createDialog('charge-popup', 'charge-title');
-  const change = async (action, message) => {
-    const saved = await context.change(action, message);
-    if (saved) close();
-    return saved;
-  };
-  dialog.append(h('div', {},
-    h('div', { class: 'page-head' }, h('h2', { id: 'charge-title' }, title), button('close', close)),
-    h('p', { class: 'problem negative', role: 'alert' }),
-    about && h('p', { class: 'muted' }, about),
-    draw({ ...context, change })));
-  open();
-}
 
 /** A new phone, that can come with its insurance. */
 function newPhone(member, context, catalog) {
@@ -74,7 +59,7 @@ function newPhone(member, context, catalog) {
 }
 
 /** Something that already exists, such as the water of a property or the refuels of a vehicle, which the member pays from a day on. */
-function takeOver(targets, member, context) {
+function takeOver(targets, member, context, { choose = true } = {}) {
   const { state, now } = context;
   const { members } = state.config;
   const keyOf = ({ kind, placeId }) => slotKey(kind, placeId);
@@ -88,7 +73,7 @@ function takeOver(targets, member, context) {
   update();
   return {
     fields: [
-      field(t('whatToPay'), select, 'wide'),
+      choose && field(t('whatToPay'), select, 'wide'),
       payerFields(context.state, [{ memberId: member.id, percent: 100 }]).fields,
       field(t('startDate'), dateInput({ type: 'date', name: 'from', required: true, value: dateText(now) })), before,
     ],
@@ -105,11 +90,54 @@ function takeOver(targets, member, context) {
   };
 }
 
+/** The properties whose condominium a member can start to pay: those that have none yet, or that someone else pays too. */
+function condominiumHouses(others, { state, now }) {
+  const { houses, amounts } = state.household;
+  const isOther = (house) => others.some(({ kind, placeId }) => kind === 'condominium' && placeId === house.id);
+  return houses.filter((house) => (!house.to || house.to >= dateText(now)) && (isOther(house) || !house.paysCondominium || !amountNow(amounts, house.id, 'condominium', dateText(now))));
+}
+
+/** The condominium of a property: how much it is and since when, when that is not known yet, or only who pays it from a day on. */
+function condominiumCharge(houses, others, member, context) {
+  const { household } = context.state;
+  let part = null;
+  const fields = h('div', { class: 'fields full' });
+  /** The property then pays the condominium too. */
+  const define = (house) => {
+    const condominium = condominiumFields(house, context, { shares: [{ memberId: member.id, percent: 100 }], required: true });
+    return {
+      fields: [condominium.fields],
+      save: (form) => api.updateInHousehold('houses', house.id, { ...house, paysCondominium: true, condominium: condominium.read(form) }),
+      message: (form) => savedMessage(null, 'amount', [t('amounts.condominium'), house.name].join(' · '), related('monthlyAmount', form.elements.condominiumAmount.value),
+        related('dueDay', form.elements.dueDay.value), related('whoPays', namesOfShares(form, context.state.config.members))),
+    };
+  };
+  const update = () => {
+    const house = houses.find(({ id }) => id === select.value);
+    const amount = amountNow(household.amounts, house.id, 'condominium', dateText(context.now));
+    const target = amount && others.find(({ kind, placeId }) => kind === 'condominium' && placeId === house.id);
+    part = target ? takeOver([target], member, context, { choose: false }) : define(house);
+    fields.replaceChildren(...[
+      target && h('p', { class: 'full' }, [t('perMonth', { amount: formatMoney(amount.amount) }), amount.item.dueDay && t('dueUntil', { day: amount.item.dueDay })].filter(Boolean).join(' · ')),
+      ...part.fields,
+    ].flat().filter(Boolean));
+  };
+  const select = h('select', { name: 'houseId', onchange: update }, options(houses.map(({ id }) => id), null, (id) => houses.find((house) => house.id === id).name));
+  update();
+  return { fields: [field(t('house'), select, 'wide'), fields], save: (form) => part.save(form), message: (form) => part.message(form) };
+}
+
 const NEW_PHONE = 'new-phone';
 /** Adds a charge to a member: a new phone, or anything of the family that they do not pay alone yet. */
 export function openNewCharge(member, context, catalog) {
   const others = currentCharges(context).filter(({ shares }) => !(shares.length === 1 && shares[0].memberId === member.id));
-  const kinds = CHARGE_KINDS.filter((kind) => others.some((target) => target.kind === kind));
+  const houses = condominiumHouses(others, context);
+  const kinds = CHARGE_KINDS.filter((kind) => (kind === 'condominium' ? houses.length > 0 : others.some((target) => target.kind === kind)));
+  const partOf = (kind) => {
+    if (kind === NEW_PHONE) return newPhone(member, context, catalog);
+    if (kind === 'condominium') return condominiumCharge(houses, others, member, context);
+    return takeOver(others.filter((target) => target.kind === kind), member, context);
+  };
   openPopup(context, {
     title: t('newChargeOf', { name: member.name }),
     draw: ({ change }) => {
@@ -121,7 +149,7 @@ export function openNewCharge(member, context, catalog) {
         build: () => {
           const fields = h('div', { class: 'fields full' });
           const show = (kind) => {
-            part = kind === NEW_PHONE ? newPhone(member, context, catalog) : takeOver(others.filter((target) => target.kind === kind), member, context);
+            part = partOf(kind);
             fields.replaceChildren(...part.fields.flat().filter(Boolean));
           };
           show(NEW_PHONE);
@@ -154,13 +182,17 @@ function openLine(member, line, context, catalog) {
   });
 }
 
-/** Opens where something is paid by someone: the popup of a phone or of a cost of a vehicle, or the part of a property. */
+/** Opens where something is paid by someone: the popup of a phone, of a condominium or of a cost of a vehicle, or the part of a property. */
 export function openTarget({ kind, placeId }, context, catalog) {
   if (VEHICLE_COSTS.includes(kind)) {
     openPopup(context, { title: targetName({ kind, placeId }, context), draw: (inside) => costPayers({ kind, placeId }, inside) });
     return true;
   }
-  const { contracts } = context.state.household;
+  const { contracts, houses } = context.state.household;
+  if (kind === 'condominium') {
+    openCondominium(houses.find(({ id }) => id === placeId), context);
+    return true;
+  }
   const contract = contracts.find((item) => item.kind === kind && item.memberId && placeOf(item) === placeId);
   if (contract) {
     const { phones, others } = phoneLines(contracts, contract.memberId, dateText(context.now));

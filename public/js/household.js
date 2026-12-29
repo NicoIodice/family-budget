@@ -6,14 +6,14 @@ export const HOUSE_CONTRACTS = ['energy', 'electricity', 'gas', 'water', 'teleco
 /** Services of a person, that stay the same in another house. They can be related to the contract of a house with the same company. */
 export const MEMBER_CONTRACTS = ['mobile', 'phoneinsurance'];
 export const CONTRACT_KINDS = [...HOUSE_CONTRACTS, ...MEMBER_CONTRACTS];
-/** Every kind of bill. The rent and the condominium have no contract: they follow from the house and its amounts. */
-export const BILL_KINDS = [...CONTRACT_KINDS, 'rent', 'condominium'];
+/** Every kind of bill. The rent, the home loan (mortgage) and the condominium have no contract: they follow from the house and its amounts. */
+export const BILL_KINDS = [...CONTRACT_KINDS, 'rent', 'mortgage', 'condominium'];
 
 export const PROPERTY_TYPES = ['apartment', 'villa', 'house', 'garage', 'storage', 'shop', 'land', 'other'];
 /** Bought, rented from someone, or bought and rented to someone else. */
 export const OWNERSHIPS = ['owned', 'rented', 'letOut'];
-/** What is paid or received every month: the rent paid, the rent received and the condominium. */
-export const AMOUNT_KINDS = ['rent', 'rentIncome', 'condominium'];
+/** What is paid or received every month: the rent or the home loan paid, the rent received and the condominium. */
+export const AMOUNT_KINDS = ['rent', 'mortgage', 'rentIncome', 'condominium'];
 
 /** The kinds of property for the Portuguese tax office. */
 export const BUILDING_TYPES = ['urban', 'rural', 'mixed'];
@@ -62,11 +62,11 @@ export function houseStatus({ ownership, mainHome }) {
 export const isHome = ({ type, ownership }) => !['garage', 'storage', 'shop', 'land', 'other'].includes(type) && ownership !== 'letOut';
 /** Which amounts a house has now. */
 export const amountKindsOf = ({ ownership, paysCondominium }) => [
-  ownership === 'rented' && 'rent', ownership === 'letOut' && 'rentIncome', paysCondominium && 'condominium',
+  ownership === 'rented' ? 'rent' : 'mortgage', ownership === 'letOut' && 'rentIncome', paysCondominium && 'condominium',
 ].filter(Boolean);
 
 /** The services that a contract pays for. */
-const covers = (kind) => (kind === 'energy' ? ['electricity', 'gas'] : [kind]);
+export const covers = (kind) => (kind === 'energy' ? ['electricity', 'gas'] : [kind]);
 
 /** Whether two contracts of a house would pay for the same thing. */
 export function kindsClash(a, b) {
@@ -165,6 +165,7 @@ export function billSlots(year, { houses, contracts, amounts = [], members = [] 
     const periods = {
       condominium: [house].filter((item) => item.paysCondominium),
       // After the house is bought, only the rents that ended count.
+      mortgage: defined, // only while there is an amount
       rent: defined.filter(({ to }) => house.ownership === 'rented' || to),
     }[kind] ?? own;
     // Nothing is paid after a house is left or sold. The rent also needs the house to be there already.

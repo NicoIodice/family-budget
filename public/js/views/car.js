@@ -132,7 +132,7 @@ function payerField(kind, entry, car, cars, form, { state, now }) {
   form.replaceChildren(); // what it had before does not count
   update();
   form.onchange = ({ target }) => { if (['date', 'carId'].includes(target.name)) update(); };
-  return members.length > 1 && field(t('paidBy'), select);
+  return members.length > 1 && field(t('paidBy'), select, 'wide');
 }
 /** Who paid a cost, in the list. A closed year has the family of then. */
 function payerText(kind, entry, car, { state, closing }) {

@@ -40,7 +40,7 @@ function fieldsOf(dialog, code) {
 }
 
 /** What shows the border: the field, or the whole group of a tick box. */
-const marked = (control) => (control.type === 'checkbox' && control.closest('fieldset')) || control;
+const marked = (control) => control.closest?.('.payer-choice') || (control.type === 'checkbox' && control.closest('fieldset')) || control;
 export const markField = (control) => marked(control).setAttribute('aria-invalid', 'true');
 /** A field that is being corrected is no longer red. */
 export const unmarkField = (control) => marked(control).removeAttribute?.('aria-invalid');

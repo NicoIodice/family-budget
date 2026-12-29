@@ -244,7 +244,7 @@ input.cell { min-height: 28px; padding: 0 4px; border-color: var(--line); border
 .receipt .entry-form { padding-top: 14px; border-top: 1px solid var(--line); }
 .popup .problem { position: sticky; z-index: 2; top: -22px; margin: 12px -22px; padding: 10px 22px; background: color-mix(in srgb, var(--danger) 14%, var(--surface)); font-weight: 600; }
 :is(input, select)[aria-invalid='true'] { border-color: var(--danger); box-shadow: 0 0 0 1px var(--danger); }
-fieldset[aria-invalid='true'] { outline: 2px solid var(--danger); outline-offset: 6px; border-radius: 4px; }
+:is(fieldset, .payer-choice)[aria-invalid='true'] { outline: 2px solid var(--danger); outline-offset: 6px; border-radius: 4px; }
 .popup .problem:empty { display: none; }
 .charge-popup { width: min(640px, calc(100vw - 24px)); }
 .charge-popup :is(.entry-form, .fields) { grid-template-columns: repeat(2, minmax(0, 1fr)); }
@@ -357,6 +357,35 @@ select:disabled::picker-icon { display: none; }
 .in-charge { display: flex; flex-wrap: wrap; gap: 8px; margin: 8px 0; }
 .in-charge:has(+ .form-place + .form-place > .icon-button) { display: inline-flex; margin-right: 8px; vertical-align: middle; }
 .payers > .form-place:has(> .icon-button) { display: inline-block; margin-top: 0; vertical-align: middle; }
+.payer-choice { position: relative; }
+.payer-choice > .in-charge { margin: 4px 0 0; }
+.entry-form .behind { position: absolute; z-index: -1; bottom: 0; left: 0; width: 1px; min-height: 0; height: 1px; padding: 0; border: 0; opacity: 0; appearance: none; pointer-events: none; }
+.payers-head { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; }
+.payers-head > .form-place { flex: none; margin: 0; }
+.payers-head .icon-button { width: 44px; }
+.payers-head > .form-place:has(form) { flex-basis: 100%; }
+.people-shown { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; vertical-align: middle; }
+.person-shown { display: inline-flex; align-items: center; gap: 6px; }
+.person-shown > .person-picture { width: 26px; height: 26px; }
+/* The services of a property, and what it costs every month */
+.contracts-title { margin-top: 16px; }
+.services { display: flex; flex-wrap: wrap; gap: 10px; margin: 8px 0; }
+.service-tile { display: grid; flex: 1 1 100px; justify-items: center; gap: 6px; max-width: 150px; padding: 12px 8px; border: 1px solid color-mix(in srgb, var(--service) 45%, var(--line)); border-radius: 12px; background: color-mix(in srgb, var(--service) 9%, var(--surface)); font-size: 0.86rem; }
+.service-tile:hover { border-color: var(--service); background: color-mix(in srgb, var(--service) 16%, var(--surface)); }
+.service-icon { display: grid; flex: none; place-items: center; color: var(--service, var(--accent)); }
+.service-water { --service: var(--blue); }
+.service-electricity { --service: var(--warning); }
+.service-gas { --service: var(--danger); }
+.service-telecom { --service: var(--violet); }
+.service-tile.missing { --service: var(--muted); border-style: dashed; background: var(--raised); color: var(--muted); }
+.service-head { display: flex; align-items: center; gap: 8px; }
+.amounts { margin-top: 12px; padding: 0 14px; border: 1px solid var(--line); border-radius: 10px; }
+.amounts[open] { padding-bottom: 14px; }
+.amounts > summary { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; min-height: 48px; padding: 8px 0; cursor: pointer; list-style: none; }
+.amounts > summary::-webkit-details-marker { display: none; }
+.amounts > summary::after { width: 8px; height: 8px; margin: 0 4px; border: solid var(--muted); border-width: 0 2px 2px 0; content: ''; transform: rotate(45deg); }
+.amounts[open] > summary::after { transform: rotate(-135deg); }
+.amounts > summary h4 { margin: 0; }
 .person { display: flex; align-items: center; gap: 8px; min-height: 44px; padding: 4px 14px 4px 5px; border-radius: 999px; }
 .person[aria-pressed='true'] { border-color: var(--accent); background: var(--soft); color: var(--accent); font-weight: 600; }
 .person-picture { display: grid; flex: none; place-items: center; width: 34px; height: 34px; border-radius: 50%; background: var(--soft); color: var(--accent); }

@@ -1157,8 +1157,17 @@ test('the profile: members, houses, contracts and cars', async (t) => {
   await t.test('the company comes from a list that is searched while typing', async () => {
     const [ana] = await store.getMembers();
     const form = `contract-${house.id}`;
-    open(form);
-    type(form, { kind: 'water', holderId: ana.id, from: `${YEAR}-01-01` });
+    // Each service has a drawing, which is grey until it has a contract.
+    const tile = (service) => $(`#houses [data-tile="${service}"]`);
+    const grey = () => [...document.querySelectorAll('#houses .service-tile.missing')].map((item) => item.dataset.tile);
+    assert.deepEqual(grey(), ['water', 'electricity', 'gas', 'telecom']);
+    assert.match($('#houses .house').textContent, /Ainda não há contratos/);
+    tile('gas').click();
+    assert.deepEqual([...input(form, 'kind').options].map(({ value }) => value), ['energy', 'gas']); // it can come with the electricity
+    assert.equal(input(form, 'kind').value, 'gas');
+    cancel(form);
+    tile('water').click();
+    type(form, { holderId: ana.id, from: `${YEAR}-01-01` });
     assert.equal(input(form, 'payer').value, ana.id); // who has the contract pays it, until someone else is chosen
     input(form, 'provider').value = 'aguas coimbra';
     fire(input(form, 'provider'), 'input');
@@ -1172,8 +1181,11 @@ test('the profile: members, houses, contracts and cars', async (t) => {
     await until(() => $('[data-contract]') && !$('dialog'));
     assert.match($('.toast').textContent, /^Novo contrato criado: Água · Águas de CoimbraImóvel: Casa <b>Em nome de: AnaQuem paga: Ana/);
     // What is not in the list can be used, and is there the next time.
-    open(form);
-    type(form, { kind: 'telecom', provider: 'Rede Nova', holderId: ana.id, from: `${YEAR}-01-01` });
+    assert.deepEqual(grey(), ['electricity', 'gas', 'telecom']);
+    tile('water').click(); // now it leads to the contract
+    assert.equal(document.activeElement.dataset.service, 'water');
+    tile('telecom').click();
+    type(form, { provider: 'Rede Nova', holderId: ana.id, from: `${YEAR}-01-01` });
     submit(form);
     await until(() => document.querySelectorAll('[data-contract]').length === 2);
     assert.ok((await store.getCatalog()).providers.some(({ name }) => name === 'Rede Nova'));
@@ -1206,7 +1218,7 @@ test('the profile: members, houses, contracts and cars', async (t) => {
     submit(form);
     await until(() => document.querySelectorAll('[data-service="water"] [data-contract]').length === 2);
     assert.match(row().textContent, /^Outra Água/);
-    assert.deepEqual(texts('[data-service="water"] [data-charge] .grow').map((text) => text.split(' desde')[0]), ['Ana 25% · Rui 75%', 'Ana']);
+    assert.deepEqual(texts('[data-service="water"] [data-charge] .grow').map((text) => text.split(' desde')[0]), ['Ana 25%Rui 75%', 'Ana']);
     assert.match(texts('[data-service="water"] [data-charge]')[1], /Contas até agora: 20,00/);
     // Each member has what they own and what they are in charge of, apart from each other.
     const charges = $(`[data-member="${ana.id}"] .member-part.charges`);
@@ -1618,5 +1630,52 @@ test('the profile: members, houses, contracts and cars', async (t) => {
     assert.match($('.people').textContent, /Ana.*Renault Clio/);
     assert.deepEqual([january('Água'), january('Comida')], ['10,00', '7,00']);
     await choose('');
+  });
+
+  await t.test('what a property costs each month is in sections that close, and who pays is chosen by picture', async () => {
+    const [ana, rui] = await store.getMembers();
+    const garage = await store.addHouseholdItem('houses', { name: 'Garagem X', type: 'garage', ownership: 'owned', paysCondominium: true });
+    await main.start();
+    await go('profile');
+    const section = (kind) => $(`[data-house="${garage.id}"] [data-amounts="${kind}"]`);
+    const people = (form) => [...document.querySelectorAll(`#${form}-form .person`)];
+    const saved = async () => (await store.getHousehold()).charges.filter(({ placeId }) => placeId === garage.id).map(({ kind, from, shares }) => [kind, from, shares[0].memberId === ana.id ? 'ana' : 'rui']);
+    assert.deepEqual(['mortgage', 'condominium', 'rent'].map((kind) => section(kind)?.open), [false, false, undefined]);
+
+    const form = `condominium-${garage.id}`;
+    open(form);
+    assert.deepEqual(people(form).map((person) => person.textContent), ['Ana', 'Rui', 'Várias pessoas']);
+    type(form, { amount: '12', dueDay: '8', from: `${YEAR}-01-01` });
+    assert.equal(input(form, 'to').value, `${YEAR}-12-31`); // 12 months
+    people(form)[1].click();
+    assert.deepEqual(people(form).map((person) => person.getAttribute('aria-pressed')), ['false', 'true', 'false']);
+    submit(form);
+    await until(() => !$('dialog') && /Rui.*12,00/.test(section('condominium').querySelector('summary').textContent));
+    assert.match($('.toast').textContent, /Pagar até ao dia: 8Quem paga: Rui/);
+    assert.deepEqual(await saved(), [['condominium', `${YEAR}-01-01`, 'rui']]);
+    assert.equal(section('condominium').querySelector('button.person'), null); // only to be seen
+    assert.ok(section('condominium').querySelector('.person-shown .person-picture svg'));
+
+    // The next one starts with the same day, and a correction can change who pays.
+    open(form);
+    assert.equal(input(form, 'dueDay').value, '8');
+    cancel(form);
+    section('condominium').querySelector('[data-amount] [aria-label="Editar"]').click();
+    people(form)[0].click();
+    type(form, { from: `${YEAR}-02-01` });
+    submit(form);
+    await until(() => !$('dialog') && /Ana/.test(section('condominium').querySelector('summary').textContent));
+    assert.deepEqual(await saved(), [['condominium', `${YEAR}-02-01`, 'ana']]);
+
+    const loan = `mortgage-${garage.id}`;
+    open(loan);
+    type(loan, { amount: '300', from: `${YEAR}-01-01` });
+    submit(loan);
+    await until(() => !$('dialog') && /300,00/.test(section('mortgage').textContent));
+    assert.ok(texts('#members .unassigned button').includes('Crédito habitação · Garagem X')); // nobody was chosen
+    await go('monthly');
+    assert.ok($(`#mortgage-${garage.id}`));
+    assert.match($(`#condominium-${garage.id}`).textContent, /Pagar até.*08\/02/);
+    await go('profile');
   });
 });

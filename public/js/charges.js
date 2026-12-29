@@ -1,7 +1,7 @@
 // Charges: who pays each bill and each vehicle, since when, and how much each member has paid. No DOM and no server code.
 import { MONTHS, sum } from './budget.js';
 import { powertrain } from './car.js';
-import { BILL_KINDS, monthsBetween, placeOf, slotKey } from './household.js';
+import { BILL_KINDS, amountPeriods, monthsBetween, placeOf, slotKey } from './household.js';
 
 /** What a vehicle costs, each with someone in charge. Its place is the vehicle. */
 export const VEHICLE_COSTS = ['refuels', 'maintenance'];
@@ -98,10 +98,10 @@ export function contributions(year, { bills, cars, entries, charges, food = [] }
   return result;
 }
 
-/** Everything that somebody has to pay: the contracts, the rents, the condominiums and the vehicles. isActive({ from, to }) says which ones count. */
-export const chargeTargets = ({ contracts, houses, cars }, isActive) => [
+/** Everything that somebody has to pay: the contracts, the rents, the home loans, the condominiums and the vehicles. isActive({ from, to }) says which ones count. */
+export const chargeTargets = ({ contracts, houses, cars, amounts = [] }, isActive) => [
   ...contracts.filter(isActive).map((contract) => ({ kind: contract.kind, placeId: placeOf(contract) })),
-  ...houses.filter(isActive).flatMap((house) => [house.ownership === 'rented' && 'rent', house.paysCondominium && 'condominium'].filter(Boolean).map((kind) => ({ kind, placeId: house.id }))),
+  ...houses.filter(isActive).flatMap((house) => [house.ownership === 'rented' && 'rent', amountPeriods(amounts, house.id, 'mortgage').some(isActive) && 'mortgage', house.paysCondominium && 'condominium'].filter(Boolean).map((kind) => ({ kind, placeId: house.id }))),
   ...cars.filter(({ endedOn }) => isActive({ from: null, to: endedOn })).flatMap((car) => costsOf(car).map((kind) => ({ kind, placeId: car.id }))),
 ];
 

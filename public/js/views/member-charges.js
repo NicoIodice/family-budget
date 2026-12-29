@@ -52,7 +52,7 @@ function newPhone(member, context, catalog) {
       field(t('contractDate'), dateInput({ type: 'date', name: 'from', required: true })),
       relatedField(context, null, (name) => { provider.querySelector('input').value = name; }),
       field(t('holder'), holderSelect(members, member.id), 'wide'),
-      payerFields(members, [{ memberId: member.id, percent: 100 }]).fields,
+      payerFields(context.state, [{ memberId: member.id, percent: 100 }]).fields,
       h('label', { class: 'full check' }, isInsured, t('hasInsurance')), insurance,
       h('p', { class: 'muted full' }, `${t('phoneHint')} ${t('amountHint')}`),
     ],
@@ -89,7 +89,7 @@ function takeOver(targets, member, context) {
   return {
     fields: [
       field(t('whatToPay'), select, 'wide'),
-      payerFields(members, [{ memberId: member.id, percent: 100 }]).fields,
+      payerFields(context.state, [{ memberId: member.id, percent: 100 }]).fields,
       field(t('startDate'), dateInput({ type: 'date', name: 'from', required: true, value: dateText(now) })), before,
     ],
     save: (form) => {

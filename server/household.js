@@ -72,10 +72,23 @@ export function createHousehold(storage, exclusive, usage) {
     for (const charge of (await lists.charges.all()).filter(isGone)) await lists.charges.remove(charge.id);
   }
 
-  /** Who pays from the day a contract starts, unless it stays the same. */
-  async function saveShares({ kind, from, ...contract }, shares) {
+  /** Who pays something from a day on, checked. Without shares, it stays as it was. */
+  async function checkShares(shares, from) {
+    if (!shares) return null;
+    const checked = validateShares(shares, await lists.members.all());
+    await checkPresent(checked.map(({ memberId }) => memberId), from);
+    return checked;
+  }
+
+  /** Who pays from the day a contract or an amount starts, unless it stays the same. "before" is what it was, when it is changed. */
+  async function saveShares({ kind, from, ...contract }, shares, before) {
     const target = { kind, placeId: placeOf(contract) };
     const charges = await lists.charges.all();
+    const start = before && before.from !== from && charges.find((charge) => isSameCharge(charge, target) && charge.from === before.from);
+    if (start && !charges.some((charge) => isSameCharge(charge, target) && charge.from === from)) { // it starts on another day
+      await lists.charges.update(start.id, { from, shares });
+      return;
+    }
     const current = chargeOn(charges, target, from);
     if (current && sameShares(current.shares, shares)) return;
     if (current?.from === from) await lists.charges.update(current.id, { shares });
@@ -102,8 +115,7 @@ export function createHousehold(storage, exclusive, usage) {
   async function addContract({ shares, ...input }, check = checks.contracts) {
     const values = await check(input);
     await checkPresent([values.holderId, values.memberId], values.to);
-    const checkedShares = shares === undefined ? null : validateShares(shares, await lists.members.all());
-    if (checkedShares) await checkPresent(checkedShares.map(({ memberId }) => memberId), values.from);
+    const checkedShares = await checkShares(shares, values.from);
     return async () => {
       const contract = await lists.contracts.add(values);
       if (checkedShares) await saveShares(contract, checkedShares);
@@ -124,11 +136,15 @@ export function createHousehold(storage, exclusive, usage) {
     return contract;
   }
 
-  /** The first amount of the condominium can come with the property: { amount, dueDay, from, to }. It is checked before anything is saved. */
-  function prepareCondominium(input, house) {
+  /** The first amount of the condominium can come with the property: { amount, dueDay, from, to, shares }. It is checked before anything is saved. */
+  async function prepareCondominium(input, house) {
     if (!input || !house.paysCondominium) return null;
     const { houseId, ...values } = validateHouseAmount({ ...input, houseId: 'new', kind: 'condominium' }, [{ id: 'new' }], []);
-    return (id) => lists.amounts.add({ houseId: id, ...values });
+    const shares = await checkShares(input.shares, values.from);
+    return async (id) => {
+      const amount = await lists.amounts.add({ houseId: id, ...values });
+      if (shares) await saveShares(amount, shares);
+    };
   }
 
   /** Checks a new item, or the new values of the item with this id. */
@@ -184,6 +200,9 @@ export function createHousehold(storage, exclusive, usage) {
     return { houses, contracts, amounts, cars, charges };
   }
 
+  /** What has someone who pays it. A rent that is received has not. */
+  const isPaid = (list, { kind }) => list === 'contracts' || (list === 'amounts' && kind !== 'rentIncome');
+
   /** Refuses to remove what something else needs. */
   const inUse = {
     // A property always stays, with the date it was sold or left. Only undoing takes away one that was just added.
@@ -212,9 +231,11 @@ export function createHousehold(storage, exclusive, usage) {
       if (list === 'contracts') return input?.insurance ? addPhone(input) : (await addContract(input ?? {}))();
       const values = await checked(list)(input);
       const addPicture = ['houses', 'cars'].includes(list) ? usage.preparePicture(input.picture) : null;
-      const addCondominium = list === 'houses' ? prepareCondominium(input.condominium, values) : null;
+      const shares = isPaid(list, values) ? await checkShares(input.shares, values.from) : null;
+      const addCondominium = list === 'houses' ? await prepareCondominium(input.condominium, values) : null;
       const item = await lists[list].add(values);
       await addCondominium?.(item.id);
+      if (shares) await saveShares(item, shares);
       await addPicture?.(list, item.id);
       await learn[list]?.(values);
       // Tariffs saved before there was a house are for the first one where the family lives.
@@ -227,10 +248,12 @@ export function createHousehold(storage, exclusive, usage) {
       await exists(list, id, 'entryNotFound');
       const values = await check(input, id);
       const before = { ...find(await lists[list].all(), id) };
+      const shares = isPaid(list, values) ? await checkShares(input.shares, values.from) : null;
       const hasCondominium = list === 'houses' && (await lists.amounts.all()).some(({ houseId, kind }) => houseId === id && kind === 'condominium');
-      const addCondominium = list === 'houses' && !hasCondominium ? prepareCondominium(input.condominium, values) : null;
+      const addCondominium = list === 'houses' && !hasCondominium ? await prepareCondominium(input.condominium, values) : null;
       const item = await lists[list].update(id, values);
       await addCondominium?.(id);
+      if (shares) await saveShares(item, shares, before);
       if (list === 'cars' && before.ownerId !== item.ownerId && input.chargesFrom) await giveCosts(before, item, validateDate(input.chargesFrom));
       if (list === 'contracts') {
         await unlink(id);

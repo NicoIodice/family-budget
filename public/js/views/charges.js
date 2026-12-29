@@ -3,12 +3,12 @@ import { api } from '../api.js';
 import { parseAmount, sum } from '../budget.js';
 import { VEHICLE_COSTS, chargeOn, chargePeriods, chargeTargets, periodsOf, sameShares } from '../charges.js';
 import { h } from '../dom.js';
-import { CONTRACT_KINDS, HOUSE_CONTRACTS, placeOf, servicesWithout, slotKey } from '../household.js';
+import { CONTRACT_KINDS, HOUSE_CONTRACTS, covers, placeOf, servicesWithout, slotKey } from '../household.js';
 import { formatCount, formatMoney, formatMonth, formatNumber, formatPlain, formatShortDate, t } from '../i18n.js';
-import { personIcon } from '../icons.js';
+import { actionIcon, billIcon, personIcon } from '../icons.js';
 import { currentMembers } from '../members.js';
 import { comboInput, dateInput } from '../popups.js';
-import { field, iconButton, itemForm, markSent, options } from './forms.js';
+import { field, iconButton, itemForm, markSent, options, star } from './forms.js';
 import { related, removedMessage, savedMessage } from './messages.js';
 import { pictureOf } from './pictures.js';
 
@@ -23,6 +23,7 @@ export const sharesText = (shares, members) => shares.map(({ memberId, percent }
 
 /** Shows a part of the page and marks it for a moment. */
 export function goTo(element) {
+  for (let part = element.closest('details'); part; part = part.parentElement.closest('details')) part.open = true;
   if (!element.hasAttribute('tabindex')) element.tabIndex = -1;
   // What is taller than the window starts at its title.
   element.scrollIntoView?.({ block: element.getBoundingClientRect().height > window.innerHeight * 0.7 ? 'start' : 'center' });
@@ -32,21 +33,41 @@ export function goTo(element) {
   element.classList.add('found-here');
 }
 
+/** The picture of a member or, without one, a drawing. */
+function personPicture(id, state) {
+  const address = pictureOf('members', id, state);
+  return h('span', { class: 'person-picture' }, address ? h('img', { src: address, alt: '' }) : personIcon(20));
+}
+/** Who pays something, only to be seen: the picture and the name of each one. */
+export const peopleOf = (shares, state) => h('span', { class: 'people-shown' }, shares.map(({ memberId, percent }) => h('span', { class: 'person-shown' },
+  personPicture(memberId, state), h('span', {}, nameOf(state.config.members, memberId), percent < 100 && ` ${percentText(percent)}`))));
+
 const SEVERAL = 'several';
-/** One member who pays everything, or several with a percentage each. */
-export function payerFields(members, shares, { label = 'whoPays', several = shares?.length > 1 } = {}) {
-  members = currentMembers(members, shares?.map(({ memberId }) => memberId));
+/** One member who pays everything, or several with a percentage each. They are chosen by picture. */
+export function payerFields(state, shares, { label = 'whoPays', several = shares?.length > 1, required = true } = {}) {
+  const members = currentMembers(state.config.members, shares?.map(({ memberId }) => memberId));
   const percents = h('fieldset', { class: 'shares' }, h('legend', {}, t('percentOfEach')), h('div', { class: 'fields' },
     members.map((member) => field(member.name, h('input', {
       name: `share-${member.id}`, inputmode: 'decimal', autocomplete: 'off', placeholder: '0', value: formatPlain(shares?.find(({ memberId }) => memberId === member.id)?.percent ?? null),
     })))));
-  const payer = h('select', { name: 'payer', required: true, onchange: () => update() },
+  // The list keeps what is chosen, and is not seen: the pictures change it.
+  const payer = h('select', { name: 'payer', class: 'behind', required, tabindex: '-1', 'aria-hidden': 'true', onchange: () => update(), onfocus: () => people[0]?.focus() },
     h('option', { value: '' }, t('choose')), options(members.map(({ id }) => id), shares?.length === 1 && !several ? shares[0].memberId : null, (id) => nameOf(members, id)),
     members.length > 1 && h('option', { value: SEVERAL, selected: several }, t('severalPay')));
-  const update = () => { percents.hidden = payer.value !== SEVERAL; };
+  const choose = (value) => {
+    payer.value = !required && payer.value === value ? '' : value;
+    payer.dispatchEvent(new window.Event('change', { bubbles: true }));
+  };
+  const person = (value, ...content) => h('button', { type: 'button', class: 'person', 'data-person': value, onclick: () => choose(value) }, content);
+  const people = members.map(({ id, name }) => person(id, personPicture(id, state), h('span', {}, name)));
+  if (members.length > 1) people.push(person(SEVERAL, h('span', { class: 'person-picture' }, actionIcon('share', 20)), h('span', {}, t('several'))));
+  const update = () => {
+    percents.hidden = payer.value !== SEVERAL;
+    for (const item of people) item.setAttribute('aria-pressed', String(item.dataset.person === payer.value));
+  };
   update();
   return {
-    fields: [field(t(label), payer, 'wide'), percents],
+    fields: [h('div', { class: 'field full payer-choice', role: 'group', 'aria-label': t(label) }, h('span', {}, t(label), required && star()), h('div', { class: 'in-charge' }, people), payer), percents],
     /** Shows other shares, such as those of another service. */
     set(next) {
       payer.value = next?.length > 1 ? SEVERAL : next?.[0].memberId ?? '';
@@ -61,6 +82,18 @@ export function readShares({ elements }, members) {
   if (elements.payer.value !== SEVERAL) return [{ memberId: elements.payer.value, percent: 100 }];
   return members.filter(({ id }) => elements[`share-${id}`]).map(({ id }) => ({ memberId: id, percent: parseAmount(elements[`share-${id}`].value) })).filter(({ percent }) => percent);
 }
+/** The same, when nobody has to be chosen. */
+export const chosenShares = (form, members) => (form.elements.payer?.value ? readShares(form, members) : undefined);
+
+/**
+ * Who pays an amount or a contract, in its form: chosen at once in a new one, and corrected in one that exists, unless
+ * who pays changed after it started. Then each change has its own form.
+ */
+export function payersFor(target, item, { state, now }, choices) {
+  const periods = chargePeriods(state.household.charges, target);
+  if (item && periods.some(({ from }) => from > item.from)) return null;
+  return payerFields(state, (item ? periods.findLast(({ from }) => from <= item.from) : periods.findLast(({ from }) => from <= dateText(now)) ?? periods.at(-1))?.shares, choices);
+}
 
 export const holderSelect = (members, holderId, onchange) => h('select', { name: 'holderId', required: true, onchange },
   !holderId && h('option', { value: '' }, t('choose')), options(currentMembers(members, [holderId]).map(({ id }) => id), holderId, (id) => nameOf(members, id)));
@@ -71,6 +104,7 @@ export const providerInput = (catalog, kindOf, value, name = 'provider') => comb
 export const contractName = (kind, provider) => `${t(`billKinds.${kind}`)} · ${provider}`;
 /** Who was chosen to pay in a form, for the message. Percentages that are still wrong are refused when saving. */
 export function namesOfShares(form, members) {
+  if (!form.elements.payer?.value) return null;
   try {
     return sharesText(readShares(form, members), members);
   } catch {
@@ -107,7 +141,7 @@ function paidIn(charge, years) {
  * and a "chooser" of who is in charge, that comes before the list.
  */
 export function payersOf(target, context, periods = chargePeriods(context.state.household.charges, target), {
-  label = 'whoPays', created = 'payer', hint = 'payerHint', addLabel = periods.length ? 'changePayer' : 'setPayer', addIcon, several, chooser, shown = periods,
+  label = 'whoPays', created = 'payer', hint = 'payerHint', addLabel = periods.length ? 'changePayer' : 'setPayer', addIcon = 'share', several, chooser, shown = periods,
 } = {}) {
   const { state, change, contributions } = context;
   const { members } = state.config;
@@ -118,7 +152,7 @@ export function payersOf(target, context, periods = chargePeriods(context.state.
     nameOf: () => t(label),
     about,
     build: (charge) => [
-      ...payerFields(members, (charge ?? periods.at(-1))?.shares, { label, ...(!charge && several && { several }) }).fields,
+      ...payerFields(state, (charge ?? periods.at(-1))?.shares, { label, ...(!charge && several && { several }) }).fields,
       field(t('startDate'), dateInput({ type: 'date', name: 'from', required: true, value: charge?.from })),
       h('p', { class: 'muted form-hint' }, t(hint)),
     ],
@@ -134,15 +168,14 @@ export function payersOf(target, context, periods = chargePeriods(context.state.
     const paid = Object.entries(paidIn(charge, contributions));
     const amounts = paid.map(([id, amount]) => (paid.length > 1 ? `${nameOf(members, id)} ${formatMoney(amount)}` : formatMoney(amount))).join(' · ');
     return h('li', { 'data-charge': charge.id ?? 'owner' },
-      h('span', { class: 'grow' }, sharesText(charge.shares, members), h('span', { class: 'muted' }, ` ${[!charge.id && isOwner(charge) && `(${t('ownsIt')})`, period(charge)].filter(Boolean).join(' ')}`),
+      h('span', { class: 'grow' }, peopleOf(charge.shares, state), h('span', { class: 'muted' }, ` ${[!charge.id && isOwner(charge) && `(${t('ownsIt')})`, period(charge)].filter(Boolean).join(' ')}`),
         amounts && h('div', { class: 'muted' }, t('paidSoFar', { amounts }))),
       charge.id && iconButton('edit', 'edit', ({ target: clicked }) => show(charge, clicked.closest('li'))));
   };
   return h('div', { class: 'payers', 'data-payers': slotKey(target.kind, target.placeId) },
-    h('h5', {}, t(label)), chooser, chooser && place,
+    chooser ? [h('h5', {}, t(label)), chooser, place] : h('div', { class: 'payers-head' }, h('h5', {}, t(label)), place),
     chooser && shown.length > 0 && h('p', { class: 'muted' }, t('inChargeHistory')),
-    shown.length > 0 ? h('ul', { class: 'rows' }, shown.toReversed().map(row)) : !chooser && h('p', { class: 'muted' }, t('noPayer')),
-    !chooser && place);
+    shown.length > 0 ? h('ul', { class: 'rows' }, shown.toReversed().map(row)) : !chooser && h('p', { class: 'muted' }, t('noPayer')));
 }
 
 /** Gives something to pay to other members from a day on. What was before is kept, with its days. */
@@ -185,13 +218,12 @@ export function costPayers(target, context) {
   const choices = currentMembers(members, current?.shares.map(({ memberId }) => memberId));
   const person = (member) => {
     const percent = current?.shares.find(({ memberId }) => memberId === member.id)?.percent ?? 0;
-    const address = pictureOf('members', member.id, state);
     return h('button', { type: 'button', class: 'person', 'aria-pressed': String(percent > 0), onclick: () => { if (percent < 100) show(member); } },
-      h('span', { class: 'person-picture' }, address ? h('img', { src: address, alt: '' }) : personIcon(20)),
+      personPicture(member.id, state),
       h('span', {}, member.name, percent > 0 && percent < 100 && ` ${percentText(percent)}`));
   };
   return payersOf(target, context, periods, {
-    ...words, addLabel: choices.length > 1 && 'shareCharge', addIcon: 'share', several: true, shown: periods.some(({ id }) => id) ? periods : [],
+    ...words, addLabel: choices.length > 1 && 'shareCharge', several: true, shown: periods.some(({ id }) => id) ? periods : [],
     chooser: [h('div', { class: 'in-charge', role: 'group', 'aria-label': t('inCharge') }, choices.map(person)), place],
   });
 }
@@ -208,7 +240,7 @@ function endForm(place, context, catalog) {
     const notes = h('div', { class: 'pending-bills full', 'aria-live': 'polite' });
     const to = dateInput({ type: 'date', name: 'to', required: true, value: contract.to, onchange: () => update() });
     const nextFrom = dateInput({ type: 'date', name: 'nextFrom', required: true });
-    const payers = payerFields(members, chargeOn(state.household.charges, target, dateText(now))?.shares);
+    const payers = payerFields(state, chargeOn(state.household.charges, target, dateText(now))?.shares);
     const next = h('fieldset', { class: 'next-contract' }, h('div', { class: 'fields' },
       field(t('newProvider'), providerInput(catalog, () => contract.kind), 'wide'),
       contract.memberId && amountField(null),
@@ -257,6 +289,22 @@ function endForm(place, context, catalog) {
   return made;
 }
 
+/** The services of a property, each with its drawing. "energy" is two of them in one contract. */
+const SERVICES = ['water', 'electricity', 'gas', 'telecom'];
+
+/** A drawing for each service: grey until it has a contract, which a click adds, and then with its colour, which leads to the contract. */
+function serviceTiles(houseId, own, add, today) {
+  return h('div', { class: 'services', role: 'group', 'aria-label': t('contracts') }, SERVICES.map((service) => {
+    const contract = own.find(({ kind, to }) => covers(kind).includes(service) && (!to || to >= today));
+    const name = t(`billKinds.${service}`);
+    const about = contract ? contractName(contract.kind, contract.provider) : t('defineService', { name });
+    return h('button', {
+      type: 'button', class: `service-tile service-${service}${contract ? '' : ' missing'}`, 'data-tile': service, 'aria-label': about, 'data-tip': about,
+      onclick: () => (contract ? goTo(document.querySelector(`[data-house="${houseId}"] [data-service="${contract.kind}"]`)) : add(service)),
+    }, h('span', { class: 'service-icon' }, billIcon(service, 26)), h('span', {}, name));
+  }));
+}
+
 /**
  * The contracts of a property ({ houseId }), by service, or one line of a member, such as a phone or its insurance:
  * { memberId, kind, id, phone }, without an id when it has no contract yet. Each one says who pays it.
@@ -270,19 +318,22 @@ export function contractsOf(place, context, catalog) {
   const own = contracts.filter((contract) => (place.houseId ? contract.houseId === place.houseId : contract.kind === place.kind && contract.memberId && placeOf(contract) === place.id));
 
   const houseName = houses.find(({ id }) => id === place.houseId)?.name;
+  let service = null; // the one of the drawing that was chosen
+  /** Electricity and gas can be in one contract, so that is offered too. */
+  const kindsToAdd = () => HOUSE_CONTRACTS.filter((item) => covers(item).some((part) => covers(service).includes(part)));
   const { form, show, place: formPlace } = itemForm({
     id: `contract-${formId}`,
     nameOf: (contract) => contractName(contract.kind, contract.provider),
     about: houseName,
     addLabel: place.houseId ? 'addContract' : !place.id && 'addInsurance',
     build: (contract) => {
-      const payers = contract ? null : payerFields(members, null);
+      const payers = contract ? payersFor({ kind: contract.kind, placeId: placeOf(contract) }, contract, context) : payerFields(state, null);
       const sharesNow = () => chargeOn(charges, { kind: kind.value, placeId }, dateText(now))?.shares;
       const kind = place.memberId ? { value: place.kind } : h('select', { name: 'kind', onchange: () => {
         provider.querySelector('input').value = '';
-        payers?.set(sharesNow());
-      } }, options([...new Set([...HOUSE_CONTRACTS, contract?.kind].filter(Boolean))], contract?.kind, (item) => t(`billKinds.${item}`)));
-      payers?.set(sharesNow());
+        if (!contract) payers.set(sharesNow());
+      } }, options(contract ? [...new Set([...HOUSE_CONTRACTS, contract.kind])] : kindsToAdd(), contract?.kind ?? service, (item) => t(`billKinds.${item}`)));
+      if (!contract) payers.set(sharesNow());
       const provider = providerInput(catalog, () => kind.value, contract?.provider);
       const holder = holderSelect(members, contract?.holderId, ({ target }) => {
         if (payers?.isEmpty()) payers.set([{ memberId: target.value, percent: 100 }]);
@@ -305,16 +356,20 @@ export function contractsOf(place, context, catalog) {
         phone: elements.phone?.value ?? place.phone, amount: parseAmount(elements.amount?.value ?? ''),
         // A related contract that has ended is not in the list, and stays.
         linkedTo: elements.linkedTo ? elements.linkedTo.value || null : contract?.linkedTo ?? null,
-        from: elements.from.value || null, to: elements.to?.value || null, ...(!contract && { shares: readShares(form, members) }),
+        from: elements.from.value || null, to: elements.to?.value || null, shares: chosenShares(form, members),
       };
       markSent(form);
       return contract ? api.updateInHousehold('contracts', contract.id, input) : api.addToHousehold('contracts', input);
     }, savedMessage(contract, 'contract', contractName(elements.kind?.value ?? place.kind, elements.provider.value),
       related('house', houseName), related('member', place.memberId && nameOf(members, place.memberId)), related('holder', nameOf(members, elements.holderId.value)),
-      !contract && related('whoPays', namesOfShares(form, members)), elements.linkedTo?.value && related('relatedTo', elements.linkedTo.selectedOptions[0].textContent))),
+      related('whoPays', namesOfShares(form, members)), elements.linkedTo?.value && related('relatedTo', elements.linkedTo.selectedOptions[0].textContent))),
     remove: (contract) => change(() => api.removeFromHousehold('contracts', contract.id), removedMessage(contractName(contract.kind, contract.provider))),
   });
   const end = endForm(formId, context, catalog);
+  const add = (chosen) => {
+    service = chosen;
+    show();
+  };
 
   const row = (contract) => {
     const line = contracts.find(({ id }) => id === contract.linkedTo);
@@ -330,14 +385,16 @@ export function contractsOf(place, context, catalog) {
   const services = CONTRACT_KINDS.flatMap((kind) => Object.entries(Object.groupBy(own.filter((contract) => contract.kind === kind), placeOf)).map(([id, list]) => ({ kind, id, list })));
   const without = place.houseId ? servicesWithout(now.getFullYear(), { houses: houses.filter(({ id }) => id === placeId), contracts }).filter(({ months }) => months.includes(now.getMonth())) : [];
   return [
+    place.houseId && serviceTiles(place.houseId, own, add, dateText(now)),
     services.length > 0
       ? services.map(({ kind, id, list }) => h('div', { class: 'service', 'data-service': kind },
-        h('h5', {}, [t(`billKinds.${kind}`), list[0].phone].filter(Boolean).join(' · ')),
+        h('div', { class: 'service-head' }, place.houseId && h('span', { class: `service-icon service-${covers(kind)[0]}` }, billIcon(kind, 22)),
+          h('h5', { class: 'grow' }, [t(`billKinds.${kind}`), list[0].phone].filter(Boolean).join(' · ')), place.houseId && iconButton('add', 'anotherContract', () => add(kind))),
         h('ul', { class: 'rows' }, list.toSorted((a, b) => b.from.localeCompare(a.from)).map(row)),
         payersOf({ kind, placeId: id }, context)))
       : place.houseId && h('p', { class: 'muted' }, t('noContracts')),
     without.length > 0 && h('p', { class: 'muted without-contract' }, t('withoutContract', { services: without.map(({ service }) => t(`billKinds.${service}`)).join(', ') })),
-    formPlace, end.place,
+    !place.houseId && formPlace, end.place, // for a property, the drawings open the form
   ];
 }
 

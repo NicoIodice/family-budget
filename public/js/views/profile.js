@@ -55,7 +55,7 @@ function houseTile(house, member, now) {
 
 /** A part of the row of a member, with small cards, or a text when there are none. */
 const memberPart = (key, tiles, extra) => h('section', { class: `member-part ${key}` },
-  h('h4', {}, t(key), extra), tiles.length ? h('div', { class: 'minis' }, tiles) : h('p', { class: 'muted' }, t(`none.${key}`)));
+  h('h4', {}, t(key), extra), tiles.length ? h('div', { class: 'minis' }, tiles) : h('p', { class: 'muted' }, t(`nothingYet.${key}`)));
 
 /** Who the member is, what they have and what they are in charge of, kept apart. */
 function memberRow(member, { change, picture, edit, addCharge, belongings, charges, part }) {

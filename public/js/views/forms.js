@@ -22,7 +22,7 @@ const openFolds = new Set(); // those that were opened stay open after a change
 /** A section that closes, with a drawing, a title and what matters of it at the end. With an "id" it is remembered whether it is open. */
 export function fold(id, { icon, title, end, level = 'h4', class: className = '', ...attributes }, ...content) {
   return h('details', {
-    ...attributes, class: `fold ${className}`.trim(), open: openFolds.has(id),
+    ...attributes, class: `fold ${className || ''}`.trim(), open: openFolds.has(id),
     ontoggle: ({ currentTarget }) => id && openFolds[currentTarget.open ? 'add' : 'delete'](id),
   }, h('summary', {}, icon && h('span', { class: 'fold-icon' }, icon), h(level, { class: 'grow' }, title), end), content);
 }

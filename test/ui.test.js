@@ -1770,6 +1770,8 @@ test('the profile: members, houses, contracts and cars', async (t) => {
     await go('profile');
     const missing = () => $(`[data-house="${flat.id}"] .condominium-missing`)?.textContent;
     assert.match(missing(), /Falta no condomínio: o valor atual, quem paga/);
+    const isIncomplete = () => $(`[data-house="${flat.id}"] [data-amounts="condominium"]`).classList.contains('incomplete');
+    assert.equal(isIncomplete(), true); // its section is highlighted too
     assert.equal($(`[data-house="${free.id}"] .condominium-missing`), null);
     addCharge(rui);
     assert.ok(![...input('charge', 'houseId').options].some(({ value }) => value === free.id));
@@ -1778,6 +1780,7 @@ test('the profile: members, houses, contracts and cars', async (t) => {
     submit('charge');
     await until(() => !$('dialog') && /Rui.*9,00/.test($(`[data-house="${flat.id}"] [data-amounts="condominium"] summary`)?.textContent));
     assert.equal(missing(), undefined);
+    assert.equal(isIncomplete(), false);
 
     // The property and its condominium are marked together, with the same colour.
     const cards = () => [...document.querySelectorAll(`.mini[data-place="${flat.id}"]`)];

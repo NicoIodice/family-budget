@@ -78,7 +78,7 @@ export function openCondominium(house, context) {
   });
 }
 
-/** What is paid now, in a section that closes. What was before is in the history, behind a small button. */
+/** What is paid now, in a section that closes, and is yellow while the amount or who pays is missing. What was before is in the history, behind a small button. */
 export function condominiumOf(house, context) {
   const { state, now } = context;
   const today = dateText(now);
@@ -89,7 +89,7 @@ export function condominiumOf(house, context) {
   const payers = chargePeriods(state.household.charges, { kind: KIND, placeId: house.id }).find(isOn(today));
   const to = [shown?.to, house.to].filter(Boolean).sort()[0];
   return fold(`${KIND}-of-${house.id}`, {
-    'data-amounts': KIND, icon: billIcon(KIND, 22), title: t(`amounts.${KIND}`),
+    class: missingCondominium(house, state.household, today).length > 0 && 'incomplete', 'data-amounts': KIND, icon: billIcon(KIND, 22), title: t(`amounts.${KIND}`),
     end: [payers && peopleOf(payers.shares, state), isValid ? h('strong', {}, formatMoney(shown.amount)) : h('span', { class: 'muted' }, t('nobody'))],
   },
     shown && !isValid && shown.to < today && h('p', { class: 'needs' }, t('condominiumEnded', { date: formatShortDate(shown.to) })),

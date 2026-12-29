@@ -328,7 +328,7 @@ select:disabled::picker-icon { display: none; }
 .item h3 { margin: 0; font-size: 1.05rem; }
 .item h4 { margin: 14px 0 0; font-size: 0.95rem; }
 .needs { margin-top: 14px; padding: 10px 14px; border-radius: 10px; background: var(--raised); }
-.condominium-missing { margin-bottom: 10px; }
+.condominium-missing { margin-bottom: 10px; background: var(--warning-soft); }
 .car-type { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; }
 .car-type .status { white-space: normal; }
 
@@ -405,6 +405,9 @@ select:disabled::picker-icon { display: none; }
 .loan { margin-top: 14px; padding-top: 10px; border-top: 1px solid var(--line); }
 .loan > .form-place { margin-top: 6px; }
 .fold.paid-off { --service: var(--good); border-color: color-mix(in srgb, var(--good) 45%, var(--line)); background: color-mix(in srgb, var(--good) 7%, var(--surface)); }
+/* Something that has to be filled in is missing. */
+.fold.incomplete { --service: var(--warning); border-color: var(--warning); background: var(--warning-soft); }
+.fold.incomplete .muted { color: var(--text); }
 .fold-icon { display: grid; flex: none; place-items: center; color: var(--service, var(--accent)); }
 .person { display: flex; align-items: center; gap: 8px; min-height: 44px; padding: 4px 14px 4px 5px; border-radius: 999px; }
 .person[aria-pressed='true'] { border-color: var(--accent); background: var(--soft); color: var(--accent); font-weight: 600; }

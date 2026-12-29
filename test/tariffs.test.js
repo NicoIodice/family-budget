@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { calculateBill, priceChange, tariffsOf, withEstimates, withPeriods } from '../public/js/tariffs.js';
+import { calculateBill, priceChange, tariffOn, tariffsOf, withEstimates, withPeriods } from '../public/js/tariffs.js';
 import { dummyTariff } from './helpers/dummy.js';
 
 const amounts = (bill, item) => bill.lines.filter((line) => line.item === item).map((line) => line.amount);
@@ -9,6 +9,13 @@ const quantities = (bill, item) => bill.lines.filter((line) => line.item === ite
 test('a tariff ends on the day before the next one starts', () => {
   const periods = withPeriods([dummyTariff('water', '2030-03-01'), dummyTariff('water', '2029-01-01')]);
   assert.deepEqual(periods.map(({ from, to }) => [from, to]), [['2029-01-01', '2030-02-28'], ['2030-03-01', null]]);
+});
+
+test('the tariff in force is the last one that started', () => {
+  const periods = withPeriods([dummyTariff('water', '2030-03-01'), dummyTariff('water', '2029-01-01')]);
+  const on = (day) => tariffOn(periods, day)?.from;
+  assert.deepEqual(['2028-05-01', '2030-02-28', '2030-03-01', '2031-01-01'].map(on), ['2029-01-01', '2029-01-01', '2030-03-01', '2030-03-01']);
+  assert.equal(tariffOn([], '2030-01-01'), null);
 });
 
 test('water: tiers follow the days, and only the water part has VAT', () => {

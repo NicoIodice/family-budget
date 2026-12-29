@@ -351,7 +351,10 @@ export const translations = {
     tariffsUsed: 'Tarifas deste imóvel:',
     tariffsWaiting: 'As tarifas pertencem a um imóvel. As que já existem passam para a primeira casa que adicionar.',
     tariffsNeedHouse: 'As tarifas pertencem a um imóvel. Adicione-o primeiro no perfil.',
-    tariffsHint: 'Preços sem IVA. Cada tarifa vale até ao dia anterior à seguinte, mesmo a meio do ano. Clique num período para o alterar ou remover. As percentagens comparam com o período anterior.',
+    tariffsHint: 'Preços sem IVA. Cada tarifa vale até ao dia anterior à seguinte, mesmo a meio do ano. Aqui está a que está em vigor. Clique no período para a alterar ou remover.',
+    tariffChanges: 'Mostrar a diferença para a tarifa anterior',
+    tariffHistory: 'Histórico das tarifas',
+    nextTariff: 'Há uma nova tarifa a partir de {date}. Está no histórico.',
     tariffFields: {
       water: { waterDay: 'Água, tarifa fixa (€/dia)', waterTier1: 'Água, 1.º escalão, até 5 m³ por 30 dias (€/m³)', waterTier2: 'Água, 2.º escalão, de 6 a 15 m³ por 30 dias (€/m³)', waterTier3: 'Água, acima de 15 m³ por 30 dias (€/m³; vazio: igual ao 2.º)', waterResource: 'Taxa de recursos hídricos, água (€/m³)', sewageDay: 'Saneamento, tarifa fixa (€/dia)', sewage: 'Saneamento, tarifa variável (€/m³)', sewageResource: 'Taxa de recursos hídricos, saneamento (€/m³)', wasteDay: 'Resíduos, tarifa fixa (€/dia)', waste: 'Resíduos, tarifa variável (€/m³)', wasteManagement: 'Taxa de gestão de resíduos (€/m³)', vatReduced: 'IVA da água (%)' },
       electricity: { energy: 'Energia (€/kWh)', powerDay: 'Potência (€/dia)', accessDay: 'Acesso às redes (€/dia)', discount: 'Desconto (%)', audiovisualMonth: 'Contribuição audiovisual (€/mês)', dgegMonth: 'Taxa DGEG (€/mês)', energyTax: 'Imposto especial de consumo (€/kWh)', reducedKwh: 'Consumo com IVA reduzido (kWh por 30 dias)', vatReduced: 'IVA reduzido (%)', vatNormal: 'IVA normal (%)' },
@@ -989,7 +992,10 @@ export const translations = {
     tariffsUsed: 'Tariffs of this property:',
     tariffsWaiting: 'Tariffs belong to a property. Those already here go to the first home you add.',
     tariffsNeedHouse: 'Tariffs belong to a property. Add it in the profile first.',
-    tariffsHint: 'Prices without VAT. Each tariff is valid until the day before the next one, even in the middle of a year. Click a period to change or remove it. Percentages compare with the period before.',
+    tariffsHint: 'Prices without VAT. Each tariff is valid until the day before the next one, even in the middle of a year. Here is the one in force. Click its period to change or remove it.',
+    tariffChanges: 'Show the difference from the tariff before',
+    tariffHistory: 'Tariff history',
+    nextTariff: 'There is a new tariff from {date}. It is in the history.',
     tariffFields: {
       water: { waterDay: 'Water, fixed (€/day)', waterTier1: 'Water, tier 1, up to 5 m³ per 30 days (€/m³)', waterTier2: 'Water, tier 2, 6 to 15 m³ per 30 days (€/m³)', waterTier3: 'Water, above 15 m³ per 30 days (€/m³; empty: same as tier 2)', waterResource: 'Water resources fee, water (€/m³)', sewageDay: 'Sewage, fixed (€/day)', sewage: 'Sewage, variable (€/m³)', sewageResource: 'Water resources fee, sewage (€/m³)', wasteDay: 'Waste, fixed (€/day)', waste: 'Waste, variable (€/m³)', wasteManagement: 'Waste management fee (€/m³)', vatReduced: 'VAT on water (%)' },
       electricity: { energy: 'Energy (€/kWh)', powerDay: 'Contracted power (€/day)', accessDay: 'Network access (€/day)', discount: 'Discount (%)', audiovisualMonth: 'Audiovisual contribution (€/month)', dgegMonth: 'DGEG fee (€/month)', energyTax: 'Special consumption tax (€/kWh)', reducedKwh: 'Use with reduced VAT (kWh per 30 days)', vatReduced: 'Reduced VAT (%)', vatNormal: 'Normal VAT (%)' },

@@ -31,7 +31,7 @@ const NOT_IN_MENU = ['profile', 'settings', 'closing'];
 const YEAR_PAGES = ['home', 'overview', 'monthly', 'car', 'closing']; // the year in the header only matters in these
 
 // The year is the one in the header. Without a houseId, the expenses show every house together.
-const state = { config: null, household: null, pictures: null, years: [], expenseYears: [], year: null, compareYear: null, expensesAs: 'tables', houseId: null, tariffHouse: null, carId: null, today: null, noticeHidden: false, lastPurchase: null };
+const state = { config: null, household: null, pictures: null, years: [], expenseYears: [], year: null, compareYear: null, expensesAs: 'tables', houseId: null, tariffHouse: null, tariffChanges: false, carId: null, today: null, noticeHidden: false, lastPurchase: null };
 let section = null; // the part of the next page to scroll to
 let renderCount = 0;
 let shownPage = null;

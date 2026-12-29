@@ -372,7 +372,7 @@ test('the expenses page', async (t) => {
 });
 
 test('tariffs and the estimated bills', async (t) => {
-  const { url, store } = await startApp(t);
+  const { url, store } = await startApp(t, { today: `${YEAR}-12-01` });
   baseUrl = url;
   await main.start();
   await go('tariffs');
@@ -381,6 +381,10 @@ test('tariffs and the estimated bills', async (t) => {
   const { id: houseId } = await dummyHouse(store);
   const water = `water-${houseId}`;
   const input = (name) => $(`#tariff-water-form [name="${name}"]`);
+  const tickChanges = (checked) => {
+    $('#tariff-changes').checked = checked;
+    fire($('#tariff-changes'), 'change');
+  };
   await main.start();
   const reading = (month, water) => store.addReading('water', { houseId, date: `${YEAR}-0${month}-20`, billMonth: `${YEAR}-0${month + 2}`, values: { water } });
 
@@ -398,20 +402,36 @@ test('tariffs and the estimated bills', async (t) => {
     input('from').value = `${YEAR}-05-10`;
     input('waste').value = '0.6';
     fire($('#tariff-water-form'), 'submit');
-    await until(() => document.querySelectorAll('#tariffs-water thead .link').length === 2);
-    assert.match(texts('#tariffs-water thead .link')[1], new RegExp(`09/05/${YEAR % 100}`));
-    assert.deepEqual(texts('#tariffs-water .status'), ['+20%']);
+    await until(() => new RegExp(`10/05/${YEAR % 100}`).test($('#tariffs-water thead').textContent));
+    assert.equal(document.querySelectorAll('#tariffs-water thead .link').length, 1); // only the one in force
   });
 
-  await t.test('a tariff can be changed and removed', async () => {
-    $('#tariffs-water thead .link').click();
+  await t.test('the difference from the tariff before is only shown when it is asked for', async () => {
+    assert.deepEqual([$('#tariff-changes').checked, $('#tariffs-water .status')], [false, null]);
+    tickChanges(true);
+    await until(() => texts('#tariffs-water .status').join() === '+20%');
+    tickChanges(false);
+    await until(() => !$('#tariffs-water .status'));
+    tickChanges(true);
+    await until(() => $('#tariffs-water .status'));
+  });
+
+  await t.test('every tariff is in the history, where it can be changed and removed', async () => {
+    const openHistory = () => $('#tariffs-water [aria-label="Histórico das tarifas"]').click();
+    openHistory();
+    assert.equal(document.querySelectorAll('dialog thead .link').length, 2);
+    assert.match(texts('dialog thead .link')[1], new RegExp(`09/05/${YEAR % 100}`));
+    assert.deepEqual(texts('dialog td .status'), ['+20%']);
+    $('dialog thead .link').click();
+    assert.equal(document.querySelectorAll('dialog').length, 1);
     assert.equal(input('from').value, `${YEAR}-05-10`);
     input('waste').value = '0.55';
     fire($('#tariff-water-form'), 'submit');
     await until(() => texts('#tariffs-water .status')[0] === '+10%');
     $('#tariffs-water thead .link').click();
     pressRemove('tariff-water');
-    await until(() => document.querySelectorAll('#tariffs-water thead .link').length === 1);
+    await until(() => new RegExp(`01/01/${YEAR % 100}`).test($('#tariffs-water thead').textContent));
+    assert.equal($('#tariffs-water [aria-label="Histórico das tarifas"]'), null); // there is only one
   });
 
   await t.test('the bill is estimated, explained, and compared with the amount billed', async () => {

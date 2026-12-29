@@ -1,14 +1,16 @@
+// The prices in force of water, electricity and gas in each property. Those of before are in the history of each supply.
 import { api } from '../api.js';
 import { compareAmounts } from '../budget.js';
 import { h } from '../dom.js';
 import { chosenHouse } from '../household.js';
 import { formatPercent, formatRate, formatShortDate, t } from '../i18n.js';
-import { PERCENT_FIELDS, SUPPLIES, priceChange, withPeriods } from '../tariffs.js';
+import { PERCENT_FIELDS, SUPPLIES, priceChange, tariffOn, withPeriods } from '../tariffs.js';
 import { actionIcon, billIcon } from '../icons.js';
 import { dateInput } from '../popups.js';
-import { periodSection } from './charges.js';
-import { field, itemForm, markSent, section } from './forms.js';
+import { dateText, periodSection } from './charges.js';
+import { field, iconButton, itemForm, markSent, section } from './forms.js';
 import { related, removedMessage, savedMessage } from './messages.js';
+import { openFrame } from './popup.js';
 
 const value = (name, amount) => (PERCENT_FIELDS.includes(name) && amount !== null ? `${formatRate(amount)}%` : formatRate(amount));
 
@@ -22,19 +24,19 @@ function changeBadge(name, now, before) {
 }
 
 /** The tariffs of a supply in one house. Without a house, those that wait for the first one can only be read. */
-function supplyCard(supply, all, houseId, { change, state }) {
+function supplyCard(supply, all, houseId, { change, state, now }) {
   const saved = all.filter((tariff) => (tariff.houseId ?? null) === houseId);
   const latest = withPeriods(saved.length ? saved : all).at(-1);
   const { fields, optional } = SUPPLIES[supply];
   const label = (name) => t(`tariffFields.${supply}.${name}`);
-  const tariffs = withPeriods(saved).reverse();
 
   const houseName = state.household.houses.find(({ id }) => id === houseId)?.name;
+  const about = [t(`supplies.${supply}`), houseName].filter(Boolean).join(' · ');
   const { form, show, place } = itemForm({
     id: `tariff-${supply}`,
     addLabel: 'addTariff',
     icon: billIcon(supply, 22),
-    about: [t(`supplies.${supply}`), houseName].filter(Boolean).join(' · '),
+    about,
     // A new tariff starts with the latest prices, or those of another house, so only what changed has to be typed.
     build: (tariff) => [
       periodSection(field(t('validFrom'), dateInput({ type: 'date', name: 'from', required: true, value: tariff?.from }))),
@@ -52,23 +54,36 @@ function supplyCard(supply, all, houseId, { change, state }) {
     remove: (tariff) => change(() => api.removeTariff(supply, tariff.id), removedMessage(t(`supplies.${supply}`))),
   });
 
+  const name = t(`supplies.${supply}`);
+  const sorted = withPeriods(saved);
+  const current = tariffOn(sorted, dateText(now));
+  const next = sorted[sorted.indexOf(current) + 1];
+  const dates = ({ from, to }) => `${formatShortDate(from)} – ${to ? formatShortDate(to) : t('stillValid')}`;
+  /** A column for each tariff, where a click in its dates edits it. The change is from the tariff before. */
+  const table = (shown, { withChanges, onedit = show }) => h('div', { class: 'table-scroll', tabindex: '0', role: 'region', 'aria-label': name },
+    h('table', { class: 'tariffs' },
+      h('thead', {}, h('tr', {},
+        h('th', { scope: 'col' }, t('price')),
+        shown.map((tariff) => h('th', { scope: 'col' },
+          houseId ? h('button', { type: 'button', class: 'link', 'data-tip': t('edit'), onclick: () => onedit(tariff) }, dates(tariff)) : dates(tariff))))),
+      h('tbody', {}, fields.map((item) => h('tr', {},
+        h('th', { scope: 'row' }, label(item)),
+        shown.map((tariff) => h('td', {},
+          withChanges && changeBadge(item, tariff.values[item], sorted[sorted.indexOf(tariff) - 1]?.values[item]), ' ', value(item, tariff.values[item]))))))));
+
+  const openHistory = () => {
+    const { body, close } = openFrame({ id: 'tariff-history', title: t('tariffHistory'), about, icon: actionIcon('history', 22), size: 'wide' });
+    body.append(table(sorted.toReversed(), { withChanges: true, onedit: (tariff) => { close(); show(tariff); } }));
+  };
+
   return h('section', { class: 'card', id: `tariffs-${supply}` },
-    h('h2', {}, t(`supplies.${supply}`)),
+    h('div', { class: 'page-head' }, h('h2', { class: 'grow' }, name),
+      sorted.length > 1 && iconButton('history', 'tariffHistory', openHistory)),
     houseId && place,
-    tariffs.length === 0
-      ? h('p', { class: 'muted' }, t('noTariffs'))
-      : h('div', { class: 'table-scroll', tabindex: '0', role: 'region', 'aria-label': t(`supplies.${supply}`) },
-        h('table', { class: 'tariffs' },
-          h('thead', {}, h('tr', {},
-            h('th', { scope: 'col' }, t('price')),
-            tariffs.map((tariff) => {
-              const dates = `${formatShortDate(tariff.from)} – ${tariff.to ? formatShortDate(tariff.to) : t('stillValid')}`;
-              return h('th', { scope: 'col' }, houseId ? h('button', { type: 'button', class: 'link', 'data-tip': t('edit'), onclick: () => show(tariff) }, dates) : dates);
-            }))),
-          h('tbody', {}, fields.map((name) => h('tr', {},
-            h('th', { scope: 'row' }, label(name)),
-            tariffs.map(({ values }, index) => h('td', {},
-              changeBadge(name, values[name], tariffs[index + 1]?.values[name]), ' ', value(name, values[name])))))))));
+    current
+      ? [table([current], { withChanges: state.tariffChanges }),
+        next && h('p', { class: 'muted' }, t('nextTariff', { date: formatShortDate(next.from) }))]
+      : h('p', { class: 'muted' }, t('noTariffs')));
 }
 
 export async function tariffsView(context) {
@@ -84,5 +99,8 @@ export async function tariffsView(context) {
     house ? h('p', { class: 'muted' }, t('tariffsHint'))
       : h('section', { class: 'card', id: 'tariffs-need-house' }, h('h2', {}, t('firstHouse')),
         h('p', { class: 'muted' }, t(waiting ? 'tariffsWaiting' : 'tariffsNeedHouse'), ' ', h('a', { href: '#/profile' }, t('openProfile')))),
+    (house || waiting) && h('label', { class: 'switch' },
+      h('input', { type: 'checkbox', id: 'tariff-changes', role: 'switch', checked: state.tariffChanges, onchange: ({ target }) => show({ tariffChanges: target.checked }) }),
+      t('tariffChanges')),
     (house || waiting) && Object.keys(SUPPLIES).map((supply) => supplyCard(supply, tariffs[supply], house?.id ?? null, context)));
 }

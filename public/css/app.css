@@ -230,6 +230,13 @@ input.cell { min-height: 28px; padding: 0 4px; border-color: var(--line); border
 .details h3 { flex: 1; margin: 0; }
 .details tr > th:first-child { background: var(--raised); }
 .tariffs { width: auto; }
+/* An option that is on or off. */
+.switch { display: flex; align-items: center; gap: 10px; width: fit-content; min-height: 44px; margin: 8px 0 14px; cursor: pointer; }
+.switch input[type='checkbox'] { position: relative; flex: none; width: 44px; height: 24px; min-height: 0; margin: 0; padding: 0; border: 1px solid var(--muted); border-radius: 12px; background: var(--raised); appearance: none; cursor: pointer; }
+.switch input[type='checkbox']::before { position: absolute; inset: 0 auto 0 0; width: 16px; height: 16px; margin: auto 3px; border: 0; border-radius: 50%; background: var(--muted); transform: none; transition: translate 0.15s; content: ''; }
+.switch input[type='checkbox']:checked::after { content: none; }
+.switch input[type='checkbox']:checked { border-color: var(--accent); background: var(--accent); }
+.switch input[type='checkbox']:checked::before { background: var(--surface); translate: 20px 0; }
 .tariffs tbody tr > th:first-child { min-width: 280px; max-width: 340px; }
 .status.neutral { background: var(--raised); color: var(--muted); }
 .link { min-height: 0; padding: 0; border: 0; background: none; color: var(--accent); text-decoration: underline; }

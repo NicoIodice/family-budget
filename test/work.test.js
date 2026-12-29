@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { countedMonth, daysAway, easterOf, holidaysOf, mainOccupation, mealDays, membersWithoutRevenues, salaryLines, weekdayHolidays, workDays } from '../public/js/work.js';
+import { countedMonth, daysAway, easterOf, holidaysOf, mainOccupation, mealDays, membersWithoutRevenues, missingRevenue, salaryLines, weekdayHolidays, workDays } from '../public/js/work.js';
 import { closingOf } from '../server/closing.js';
 import { dummyStore } from './helpers/dummy.js';
 
@@ -39,38 +39,41 @@ test('the salary, its bonuses and the meal allowance are revenues of each month'
   assert.equal(of(2026, [{ ...members[0], endedOn: '2026-03-10' }]).salary.filter(Boolean).length, 3);
 });
 
-test('a payslip paid at the end of the month, or until the 8th of the next, counts in the next month, with its own days of work and without the vacations of that month', () => {
+test('a payslip paid at the end of the month, or until the 8th of the next, counts in the next month, with its own days of work and without the vacations of its month', () => {
   assert.deepEqual([1, 8, 9, 23, 24, 31].map((payDay) => countedMonth('2026-07', { payDay })), ['2026-08', '2026-08', '2026-07', '2026-07', '2026-08', '2026-08']);
   assert.equal(countedMonth('2026-12', { payDay: 26 }), '2027-01');
   const household = {
     salaries: [salary({ payDay: 26, from: '2025-12', christmasMonth: 11 })],
-    absences: [{ memberId: 'm', year: 2026, periods: [{ from: '2026-03-02', to: '2026-03-31' }, { from: '2026-08-03', to: '2026-08-04' }] }, { memberId: 'm', year: 2025, periods: [{ from: '2025-12-29', to: '2025-12-30' }] }],
+    absences: [{ memberId: 'm', year: 2026, periods: [{ from: '2026-01-05', to: '2026-01-06' }, { from: '2026-08-03', to: '2026-08-04' }] }, { memberId: 'm', year: 2025, periods: [{ from: '2025-12-29', to: '2025-12-30' }] }],
   };
   const of = (year, change = household) => Object.fromEntries(salaryLines(year, change, members).map(({ kind, values }) => [kind, values]));
   const lines = of(2026);
-  assert.deepEqual([lines.salary[0], lines.mealAllowance[0]], [1000, 100]); // the 20 days of December, whose vacations are of that year
+  assert.deepEqual([lines.salary[0], lines.mealAllowance[0]], [1000, 90]); // the 20 days of December, without 2 of vacations
   assert.deepEqual([lines.holidayBonus[6], lines.holidayBonus[7], lines.christmasBonus[11]], [null, 900, 800]);
-  assert.deepEqual([lines.mealAllowance[7], lines.mealAllowance[8]], [105, 105]); // the 23 days of July without 2 of August, and the 21 of August
-  assert.equal(lines.mealAllowance[2], 0); // never below zero: 19 days in February, and 22 of vacations in March
-  assert.deepEqual(mealDays(2026, household, members[0]).slice(6, 9), [19, 21, 21]);
+  // The vacations of January come out of February, and those of August out of September.
+  assert.deepEqual([lines.mealAllowance[1], lines.mealAllowance[7], lines.mealAllowance[8]], [95, 115, 95]);
+  assert.deepEqual(mealDays(2026, household, members[0]).slice(6, 9), [19, 23, 19]);
   assert.deepEqual(of(2025), {});
   // The last payslip is still received in the month after.
   const ended = [{ ...household.salaries[0], to: '2026-04' }];
   assert.deepEqual(of(2026, { salaries: ended }).salary.map(Boolean).lastIndexOf(true), 4);
-  assert.deepEqual([membersWithoutRevenues(members, ended, '2026-05').length, membersWithoutRevenues(members, ended, '2026-06').length], [0, 1]);
+  assert.deepEqual([membersWithoutRevenues(members, { salaries: ended }, '2026-05').length, membersWithoutRevenues(members, { salaries: ended }, '2026-06').length], [0, 1]);
   // When the day changes, two payslips are in one month.
   const changed = [...household.salaries, salary({ id: 't', from: '2026-03', payDay: 15 })];
   assert.deepEqual(of(2026, { salaries: changed }).salary.slice(0, 5), [1000, 1000, 2000, 1000, 1000]);
-  assert.equal(mealDays(2026, { ...household, salaries: changed }, members[0])[2], 22); // the vacations are taken away once
+  assert.equal(mealDays(2026, { ...household, salaries: changed }, members[0])[2], 41); // 19 of February and 22 of March
   assert.equal(mealDays(2026, { salaries: [salary({ from: '2026-06' })] }, members[0])[4], null);
 });
 
 test('a job is the main means of support, and who has nothing defined is known', () => {
   assert.deepEqual([mainOccupation({ occupations: ['freelancer', 'employee'] }), mainOccupation({ occupations: [] })], ['employee', null]);
   const list = [members[0], { id: 'a', occupations: [] }, { id: 'b', occupations: ['unemployed'] }, { id: 'c', occupations: ['freelancer'] }, { id: 'd', occupations: [], endedOn: '2026-01-01' }];
-  assert.deepEqual(membersWithoutRevenues(list, [], '2026-05').map(({ id }) => id), ['m', 'a']);
-  assert.deepEqual(membersWithoutRevenues(list, [salary({ to: '2026-04' })], '2026-05').map(({ id }) => id), ['m', 'a']);
-  assert.deepEqual(membersWithoutRevenues(list, [salary()], '2026-05').map(({ id }) => id), ['a']);
+  assert.deepEqual(membersWithoutRevenues(list, {}, '2026-05').map(({ id }) => id), ['m', 'a', 'c']);
+  const incomes = [{ memberId: 'c', kind: 'freelance' }, { memberId: 'm', kind: 'freelance' }];
+  assert.deepEqual(membersWithoutRevenues(list, { incomes }, '2026-05').map(({ id }) => id), ['m', 'a']); // a job also needs its salary
+  assert.deepEqual(list.slice(0, 4).map((member) => missingRevenue(member, {}, '2026-05')), ['salary', 'work', null, 'freelance']);
+  assert.deepEqual(membersWithoutRevenues(list, { incomes, salaries: [salary({ to: '2026-04' })] }, '2026-05').map(({ id }) => id), ['m', 'a']);
+  assert.deepEqual(membersWithoutRevenues(list, { incomes, salaries: [salary()] }, '2026-05').map(({ id }) => id), ['a']);
 });
 
 test('salaries and vacations are checked, kept and removed', async () => {
@@ -111,5 +114,5 @@ test('salaries and vacations are checked, kept and removed', async () => {
 test('a closed year keeps the salaries and its vacations', () => {
   const household = { houses: [], contracts: [], amounts: [], cars: [], salaries: [salary()], absences: [{ year: 2024 }, { year: 2025 }, { year: 2026 }, { year: 2027 }] };
   const closing = closingOf(2026, { config: { members, owners: {} }, household, readings: [], tariffs: {}, refuels: [] });
-  assert.deepEqual([closing.salaries.length, closing.absences.map(({ year }) => year)], [1, [2026]]);
+  assert.deepEqual([closing.salaries.length, closing.absences.map(({ year }) => year)], [1, [2025, 2026]]); // December can be paid in January
 });

@@ -392,6 +392,8 @@ select:disabled::picker-icon { display: none; }
 .payers-head > .form-place { flex: none; margin: 0; }
 .payers-head .icon-button { width: 44px; }
 .payers-head > .form-place:has(form) { flex-basis: 100%; }
+.payers-head > .part-end:has(form) { flex: 1 0 100%; flex-wrap: wrap; }
+.payers-head > .part-end > .form-place:has(form) { flex: 1 0 100%; min-width: 0; }
 .people-shown { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; vertical-align: middle; }
 .person-shown { display: inline-flex; align-items: center; gap: 6px; }
 .person-shown > .person-picture { width: 26px; height: 26px; }

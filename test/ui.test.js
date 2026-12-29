@@ -367,7 +367,7 @@ test('what a member lives on and receives is added in the profile, and is in the
   // The vacations take days away from the meal allowance.
   work(ana).click();
   const vacation = `vacation-${ana.id}`;
-  const days = () => Number(/mai (\d+)/.exec($(`dialog [data-year="${YEAR}"] .work-days`).textContent)[1]);
+  const days = () => Number(/jun (\d+)/.exec($(`dialog [data-year="${YEAR}"] .work-days`).textContent)[1]);
   const before = days();
   $(`dialog [data-year="${YEAR}"] .icon-button`).click();
   const monday = Array.from({ length: 7 }, (_, index) => `${YEAR}-05-${String(index + 8).padStart(2, '0')}`).find((date) => new Date(`${date}T00:00:00Z`).getUTCDay() === 1);
@@ -395,10 +395,50 @@ test('what a member lives on and receives is added in the profile, and is in the
   // The payslip of a month is paid on the 26th, so it counts in the next one.
   assert.deepEqual([line('Vencimento').children[1].textContent, line('Vencimento').children[2].textContent], ['–', '1\u00a0000,00']);
   assert.deepEqual([line('Subsídio de férias').children[8].textContent, line('Subsídio de Natal').children[12].textContent], ['900,00', '800,00']);
-  assert.equal(line('Subsídio de refeição').children[5].textContent, `${5 * (before - 1)},00`);
+  assert.equal(line('Subsídio de refeição').children[6].textContent, `${5 * (before - 1)},00`);
   assert.equal(line('Prémio').children[9].textContent, '70,00');
   assert.ok(line('Ana').classList.contains('member-group'));
   assert.doesNotMatch($('#family table').textContent, /Rui/); // without revenues there is no line
+});
+
+test('the green receipts are frequent, for each client, or occasional', async (t) => {
+  const { url, store } = await startApp(t, { members: ['Ana'], today: `${YEAR}-06-10` });
+  baseUrl = url;
+  const [{ id }] = await store.getMembers();
+  await store.updateMember(id, { name: 'Ana', occupations: ['freelancer'] });
+  await store.addHouseholdItem('incomes', { memberId: id, kind: 'freelance', name: 'Antigo', amount: 15, once: true, from: `${YEAR - 1}-03`, to: null });
+  await main.start();
+  await go('profile');
+  const work = () => $(`[data-member="${id}"] .work-button`);
+  const add = async (form, values) => {
+    openForm(form);
+    for (const [name, value] of Object.entries(values)) $(`#${form}-form [name="${name}"]`).value = value;
+    fire($(`#${form}-form`), 'submit');
+    await until(() => !$('dialog'));
+    work().click();
+  };
+  work().click();
+  assert.match($('dialog .occasional-receipts details').textContent, /Anos anteriores.*15,00.*Antigo/);
+  await add(`frequent-${id}`, { name: 'Loja', amount: '200', from: `${YEAR}-02` });
+  await add(`occasional-${id}`, { name: 'Festa', amount: '50', from: `${YEAR}-04` });
+  await add(`occasional-${id}`, { amount: '30', from: `${YEAR}-04` });
+  assert.match($('dialog .frequent-receipts .income-chip').textContent, /^Loja200,00/);
+  assert.equal(document.querySelectorAll('dialog .occasional-receipts > .rows > li').length, 2);
+  // A new amount of the same client, from its history.
+  $('dialog .frequent-receipts .income-chip').click();
+  const next = `income-history-${id}`;
+  openForm(next);
+  assert.equal($(`#${next}-form [name="name"]`).value, 'Loja');
+  $(`#${next}-form [name="amount"]`).value = '250';
+  $(`#${next}-form [name="from"]`).value = `${YEAR}-06`;
+  fire($(`#${next}-form`), 'submit');
+  await until(() => !$('dialog'));
+
+  await go('overview');
+  const line = (name) => [...document.querySelectorAll('#family tbody tr')].find((row) => row.firstChild.textContent === name);
+  assert.deepEqual([1, 2, 5, 6].map((month) => line('Recibos verdes · Loja').children[month].textContent), ['–', '200,00', '200,00', '250,00']);
+  assert.equal(line('Recibos verdes avulso').children[4].textContent, '80,00');
+  assert.equal(line('Ana').children[4].textContent, '280,00');
 });
 
 test('a new member can come with the salary, and a notice says when nothing is defined', async (t) => {

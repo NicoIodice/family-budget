@@ -18,6 +18,7 @@ const { store, dataDir } = await dummyStore({
 const [ana, rui, eva] = (await store.getConfig()).members;
 await store.updateMember(ana.id, { name: 'Ana', gender: 'female', taxRole: 'taxpayerA' });
 await store.updateMember(rui.id, { name: 'Rui', gender: 'male', taxRole: 'taxpayerB' });
+await store.updateMember(ana.id, { ...(await store.getMembers()).find(({ id }) => id === ana.id), occupations: ['employee', 'freelancer'] });
 await store.updateMember(eva.id, { name: 'Eva', gender: 'female', taxRole: 'dependent' });
 await store.setOwner('revenues:vencimento-ana', ana.id);
 await store.setOwner('revenues:vencimento-rui', rui.id);
@@ -70,9 +71,10 @@ for (const [member, payer, provider] of [[ana, ana, line.provider], [rui, rui, '
 await store.addHouseholdItem('contracts', { memberId: rui.id, kind: 'mobile', phone: 'Trabalho', provider: line.provider, amount: 15, holderId: rui.id, linkedTo: line.id, from: `${year}-02-01`, shares: only(rui),
   insurance: { provider: 'Seguros Exemplo', amount: 4.5 } });
 await store.addHouseholdItem('contracts', { memberId: ana.id, kind: 'phoneinsurance', provider: line.provider, holderId: ana.id, linkedTo: line.id, from: `${year}-03-01`, to: `${year}-08-31`, shares: only(ana) });
-for (const [member, kind, amount, from, once] of [
-  [ana, 'bonus', 313, `${year}-09`, true],
-]) await store.addHouseholdItem('incomes', { memberId: member.id, kind, name: '', amount, once, from, to: null });
+for (const [member, kind, amount, from, once, name = ''] of [
+  [ana, 'bonus', 313, `${year}-09`, true], [ana, 'freelance', 113, `${year}-02`, false, 'Cliente Exemplo'], [ana, 'freelance', 123, `${year}-05`, true, 'Tradução'],
+  [ana, 'freelance', 133, `${year}-10`, true], [ana, 'freelance', 143, `${year - 1}-11`, true, 'Revisão'],
+]) await store.addHouseholdItem('incomes', { memberId: member.id, kind, name, amount, once, from, to: null });
 const salary = { memberId: ana.id, employer: 'Empresa Exemplo', base: 1313, holidayBonus: 1213, holidayMonth: 7, christmasBonus: 1213, christmasMonth: 11, payDay: 26, mealRate: 7, carnival: true, municipalHoliday: '06-24', to: null };
 await store.addHouseholdItem('salaries', { ...salary, from: `${year - 1}-01` });
 await store.addHouseholdItem('salaries', { ...salary, base: 1363, from: `${year}-03` });

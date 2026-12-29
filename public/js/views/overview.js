@@ -84,7 +84,7 @@ export async function overviewView(context) {
   const { state, now, closing } = context;
   const data = await readOverview(state.year, context);
   const currentMonth = managedMonth(state.year, now);
-  const without = closing || state.years.includes(state.year) ? [] : membersWithoutRevenues(state.config.members, state.household.salaries, budgetMonth(dateText(now)));
+  const without = closing || state.years.includes(state.year) ? [] : membersWithoutRevenues(state.config.members, state.household, budgetMonth(dateText(now)));
   return h('div', {},
     h('div', { class: 'page-head' },
       h('h1', {}, t('tabs.overview')),

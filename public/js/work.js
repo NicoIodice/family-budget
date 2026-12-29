@@ -86,24 +86,20 @@ export function countedMonth(payslip, { payDay }) {
 /**
  * The payslips that count in a year: { item, month, index, mealDays }, with the month of the payslip and the one where it counts
  * (0 to 11). The first one can be of December of the year before. The days of the meal allowance are the days of work of the
- * payslip, without the vacations of the month where it counts: that is where the family wants to see them.
+ * month of the payslip, without the vacations of that month.
  */
 function payslipsOf(year, { salaries = [], absences = [] }, member) {
   const periods = salaryPeriods(salaries, member.id);
-  const seen = new Set();
   return [[year - 1, 11], ...MONTHS.map((_, month) => [year, month])].flatMap(([payslipYear, month]) => {
     const payslip = `${payslipYear}-${String(month + 1).padStart(2, '0')}`;
     const item = member.endedOn && payslip > member.endedOn.slice(0, 7) ? null : salaryIn(periods, payslip);
     const counted = item && countedMonth(payslip, item);
     if (!counted?.startsWith(`${year}-`)) return [];
-    // Two payslips are in the same month when the day it is paid changes. The vacations are taken away only once.
-    const away = seen.has(counted) ? [] : daysAway(year, absences, member.id, item).filter((date) => date.startsWith(counted));
-    seen.add(counted);
-    return [{ item, month, index: Number(counted.slice(5)) - 1, mealDays: Math.max(0, workDays(payslipYear, month, item) - away.length) }];
+    return [{ item, month, index: Number(counted.slice(5)) - 1, mealDays: workDays(payslipYear, month, item, daysAway(payslipYear, absences, member.id, item)) }];
   });
 }
 
-/** The days of meal allowance that count in each month of a year, null in a month without a payslip. */
+/** The days of meal allowance that count in each month of a year, null in a month without a payslip. Two payslips are in the same month when the day it is paid changes. */
 export function mealDays(year, household, member) {
   const days = MONTHS.map(() => null);
   for (const { index, mealDays: count } of payslipsOf(year, household, member)) days[index] = (days[index] ?? 0) + count;
@@ -126,6 +122,13 @@ export const salaryLines = (year, household, members) => members.flatMap((member
     .filter((line) => line.values.some((value) => value !== null));
 });
 
-/** Who is in the family without saying what they live on, or has a job without what it pays. Someone without revenues says so. */
-export const membersWithoutRevenues = (members, salaries, month) => members.filter((member) => !member.endedOn
-  && (!member.occupations?.length || (member.occupations.includes('employee') && !salaryPeriods(salaries, member.id).some(({ item, to }) => !to || countedMonth(to, item) >= month))));
+const hasFreelance = (member, incomes) => incomes.some(({ memberId, kind }) => memberId === member.id && kind === 'freelance');
+
+/** What is missing to know the revenues of a member: "work" (what they live on), "salary", "freelance" (the green receipts, when there is no job) or null. */
+export function missingRevenue(member, { salaries = [], incomes = [] }, month) {
+  const main = mainOccupation(member);
+  if (!main) return 'work';
+  if (main === 'employee') return salaryPeriods(salaries, member.id).some(({ item, to }) => !to || countedMonth(to, item) >= month) ? null : 'salary';
+  return main === 'freelancer' && !hasFreelance(member, incomes) ? 'freelance' : null;
+}
+export const membersWithoutRevenues = (members, household, month) => members.filter((member) => !member.endedOn && missingRevenue(member, household, month));

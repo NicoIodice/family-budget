@@ -4,18 +4,18 @@ import { MONTHS, budgetMonth, parseAmount, sum } from '../budget.js';
 import { h } from '../dom.js';
 import { formatCount, formatMoney, formatMonth, formatNumber, formatShortDate, monthName, t } from '../i18n.js';
 import { actionIcon } from '../icons.js';
-import { LONE_OCCUPATIONS, OCCUPATIONS, USUAL_MONTHS, USUAL_PAY_DAY, countedMonth, daysAway, mainOccupation, mealDays, membersWithoutRevenues, salaryIn, salaryLines, salaryPeriods, weekdayHolidays } from '../work.js';
+import { LONE_OCCUPATIONS, OCCUPATIONS, USUAL_MONTHS, USUAL_PAY_DAY, countedMonth, daysAway, mainOccupation, mealDays, missingRevenue, salaryIn, salaryLines, salaryPeriods, weekdayHolidays } from '../work.js';
 import { dateInput } from '../popups.js';
 import { dateText } from './charges.js';
 import { checkbox, checked, field, iconButton, itemForm, markSent, options, section } from './forms.js';
-import { incomePart } from './incomes.js';
+import { incomePart, receiptsPart } from './incomes.js';
 import { related, removedMessage, savedMessage } from './messages.js';
 import { openPopup } from './popup.js';
 
 const NUMBERS = MONTHS.map((_, index) => index + 1);
 const longMonth = (month) => monthName(month - 1, 'long');
 const amountInput = (name, value, attributes) => h('input', { name, inputmode: 'decimal', autocomplete: 'off', value: value ? formatNumber(value) : null, placeholder: t('optional'), ...attributes });
-const isWithout = (member, { state, now }) => membersWithoutRevenues([member], state.household.salaries, budgetMonth(dateText(now))).length > 0;
+const missingOf = (member, { state, now }) => (member.endedOn ? null : missingRevenue(member, state.household, budgetMonth(dateText(now))));
 
 /** What a member lives on, to choose. A job and green receipts can be together, and the others are alone. */
 function occupationFields(member, onchange) {
@@ -92,7 +92,8 @@ export function workFields(member, context) {
   const update = (occupations) => {
     const isEmployee = occupations.includes('employee');
     salary.hidden = Boolean(member) || !isEmployee;
-    const key = !occupations.length ? 'workMissing' : isEmployee && !member && !salary.querySelector('[name="base"]').value.trim() ? 'salaryMissing' : null;
+    const isFreelancer = occupations.includes('freelancer') && !(member && context.state.household.incomes.some(({ memberId, kind }) => memberId === member.id && kind === 'freelance'));
+    const key = !occupations.length ? 'workMissing' : isEmployee && !member && !salary.querySelector('[name="base"]').value.trim() ? 'salaryMissing' : isFreelancer ? 'receiptsLater' : null;
     notice.textContent = key ? t(key) : '';
     notice.hidden = !key;
   };
@@ -219,12 +220,14 @@ function openWork(member, context) {
     draw: (inside) => {
       const hasSalary = context.state.household.salaries.some(({ memberId }) => memberId === member.id);
       const isEmployee = member.occupations.includes('employee');
+      const missing = missingOf(member, context);
       return [
-        isWithout(member, context) && h('p', { class: 'needs pending' }, t(member.occupations.length ? 'salaryMissing' : 'workMissing')),
+        missing && h('p', { class: 'needs pending' }, t(`${missing}Missing`)),
         occupationPart(member, inside),
         (isEmployee || hasSalary) && salaryPart(member, inside),
         hasSalary && total > 0 && h('p', { class: 'muted' }, t('paidInYear', { amount: formatMoney(total), year })),
         hasSalary && vacationPart(member, inside),
+        receiptsPart(member, inside),
         incomePart(member, inside),
       ];
     },
@@ -233,6 +236,6 @@ function openWork(member, context) {
 
 /** The drawing that opens what a member lives on. It is marked while that is not known. */
 export function workButton(member, context) {
-  const isMissing = isWithout(member, context);
+  const isMissing = Boolean(missingOf(member, context));
   return iconButton('money', isMissing ? 'workAndRevenuesMissing' : 'workAndRevenues', () => openWork(member, context), `work-button${isMissing ? ' pending' : ''}`);
 }

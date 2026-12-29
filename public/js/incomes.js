@@ -5,12 +5,14 @@ export const INCOME_KINDS = ['salary', 'mealAllowance', 'holidayBonus', 'christm
 /** Those that are normally received once a year, and not every month. */
 export const ONCE_KINDS = ['holidayBonus', 'christmasBonus', 'bonus'];
 
+/** The green receipts that are not frequent are one line together, whoever they are for. */
+const isOccasional = ({ kind, once }) => kind === 'freelance' && once;
 /** What identifies an income of a member: its kind and its name, whatever the amount is. */
-const lineOf = ({ memberId, kind, name }) => [memberId, kind, name.toLowerCase()].join('|');
+const lineOf = (income) => (isOccasional(income) ? [income.memberId, income.kind] : [income.memberId, income.kind, income.name.toLowerCase()]).join('|');
 export const isSameIncome = (a, b) => lineOf(a) === lineOf(b);
 
 /**
- * The incomes together, one for each member, kind and name: { id, memberId, kind, name, items }, with the items from the
+ * The incomes together, one for each member, kind and name: { id, memberId, kind, name, occasional, items }, with the items from the
  * oldest: { item, from, to }. A new monthly amount ends the one before it. What is received once has only one month.
  */
 export function incomeLines(incomes) {
@@ -19,8 +21,9 @@ export function incomeLines(incomes) {
     const sorted = group.toSorted((a, b) => a.from.localeCompare(b.from));
     const monthly = sorted.filter(({ once }) => !once);
     const { id, memberId, kind, name } = sorted[0];
+    const occasional = isOccasional(sorted[0]);
     return {
-      id: `income-${id}`, memberId, kind, name,
+      id: `income-${id}`, memberId, kind, name: occasional ? '' : name, occasional,
       items: sorted.map((item) => {
         if (item.once) return { item, from: item.from, to: item.from };
         const next = monthly[monthly.indexOf(item) + 1];

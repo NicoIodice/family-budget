@@ -23,6 +23,13 @@ test('incomes with another name are apart, and stop when they end or the member 
   assert.deepEqual(incomesOfYear(2030, incomes, left).map(({ values }) => values.map((value) => value ?? 0).join()), ['0,1000,1000,1000,0,0,0,0,0,0,0,0', '0,10,10,10,10,10,0,0,0,0,0,0']);
 });
 
+test('each frequent client has a line, and the occasional green receipts are together', () => {
+  const receipt = (change) => salary({ kind: 'freelance', name: 'Loja', amount: 100, ...change });
+  const incomes = [receipt(), receipt({ id: 'b', once: true, from: '2030-05', amount: 40 }), receipt({ id: 'c', name: 'Outra', once: true, from: '2030-05', amount: 30 }), receipt({ id: 'd', name: '', once: true, from: '2030-07', amount: 20 })];
+  const [frequent, occasional, ...others] = incomesOfYear(2030, incomes, members);
+  assert.deepEqual([frequent.name, frequent.values[4], occasional.name, occasional.occasional, occasional.values[4], occasional.values[6], others.length], ['Loja', 100, '', true, 70, 20, 0]);
+});
+
 test('incomes are checked, kept and removed', async () => {
   const { store } = await dummyStore();
   const { id: memberId } = await store.addMember({ name: 'Ana' });

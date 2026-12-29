@@ -4,7 +4,7 @@ import { MONTHS, budgetMonth, parseAmount, sum } from '../budget.js';
 import { h } from '../dom.js';
 import { formatCount, formatMoney, formatMonth, formatNumber, formatShortDate, monthName, t } from '../i18n.js';
 import { actionIcon } from '../icons.js';
-import { LONE_OCCUPATIONS, OCCUPATIONS, USUAL_MONTHS, daysAway, mainOccupation, membersWithoutRevenues, salaryIn, salaryLines, salaryPeriods, weekdayHolidays, workDays } from '../work.js';
+import { LONE_OCCUPATIONS, OCCUPATIONS, USUAL_MONTHS, USUAL_PAY_DAY, countedMonth, daysAway, mainOccupation, membersWithoutRevenues, salaryIn, salaryLines, salaryPeriods, weekdayHolidays, workDays } from '../work.js';
 import { dateInput } from '../popups.js';
 import { dateText } from './charges.js';
 import { checkbox, checked, field, iconButton, itemForm, markSent, options, section } from './forms.js';
@@ -56,7 +56,8 @@ function salaryFields(item, before, context, { required = true } = {}) {
       field(t('salaryBase'), amountInput('base', start?.base, required && { required: true, placeholder: null })),
       field(t('mealRate'), amountInput('mealRate', start?.mealRate)),
       bonus('holidayBonus'), bonus('christmasBonus'),
-      h('p', { class: 'muted full' }, t('salaryHint')),
+      field(t('payDay'), h('select', { name: 'payDay' }, options(Array.from({ length: 31 }, (_, day) => day + 1), start?.payDay ?? USUAL_PAY_DAY, String))),
+      h('p', { class: 'muted full' }, `${t('salaryHint')} ${t('payDayHint')}`),
     ], { icon: actionIcon('money', 20) }),
     section(t('companyHolidays'), [
       h('label', { class: 'full check' }, h('input', { type: 'checkbox', name: 'carnival', checked: start?.carnival ?? true }), t('carnivalOff')),
@@ -65,8 +66,8 @@ function salaryFields(item, before, context, { required = true } = {}) {
       h('p', { class: 'muted full' }, t('companyHolidaysHint')),
     ], { icon: actionIcon('calendar', 20) }),
     section(t('formSections.period'), [
-      field(t('incomeFrom'), dateInput({ type: 'month', name: 'salaryFrom', required, value: item?.from ?? budgetMonth(dateText(context.now)) })),
-      item && field(t('incomeTo'), dateInput({ type: 'month', name: 'salaryTo', value: item.to })),
+      field(t('salaryFrom'), dateInput({ type: 'month', name: 'salaryFrom', required, value: item?.from ?? dateText(context.now).slice(0, 7) })),
+      item && field(t('salaryTo'), dateInput({ type: 'month', name: 'salaryTo', value: item.to })),
     ], { icon: actionIcon('calendar', 20) }),
   ];
 }
@@ -77,7 +78,7 @@ function readSalary({ elements }) {
     employer: elements.employer.value, base: amount('base'), mealRate: amount('mealRate'), holidayBonus: amount('holidayBonus'), christmasBonus: amount('christmasBonus'),
     holidayMonth: Number(elements.holidayMonth.value), christmasMonth: Number(elements.christmasMonth.value), carnival: elements.carnival.checked,
     municipalHoliday: elements.municipalDay.value ? `${pad(elements.municipalMonth.value)}-${pad(elements.municipalDay.value)}` : null,
-    from: elements.salaryFrom.value, to: elements.salaryTo?.value || null,
+    payDay: Number(elements.payDay.value), from: elements.salaryFrom.value, to: elements.salaryTo?.value || null,
   };
 }
 
@@ -128,7 +129,11 @@ function occupationPart(member, { change }) {
     iconButton('edit', 'edit', ({ target }) => show(member, target.closest('li'))))));
 }
 
-const bonusText = (item, kind, month) => item[kind] && t('bonusInMonth', { name: t(`incomeKinds.${kind}`), amount: formatMoney(item[kind]), month: longMonth(month) });
+/** "2,00 € in the payslip of July, which counts in August". */
+const bonusText = (item, kind, month) => {
+  const counted = Number(countedMonth(`2030-${String(month).padStart(2, '0')}`, item).slice(5));
+  return item[kind] && t(counted === month ? 'bonusInMonth' : 'bonusCounted', { name: t(`incomeKinds.${kind}`), amount: formatMoney(item[kind]), month: longMonth(month), counted: longMonth(counted) });
+};
 
 function salaryPart(member, context) {
   const { state, change } = context;
@@ -149,8 +154,8 @@ function salaryPart(member, context) {
   });
   const row = ({ item, from, to }) => h('li', { 'data-salary': item.id },
     h('span', { class: 'grow' }, t('perMonth', { amount: formatMoney(item.base) }),
-      h('span', { class: 'muted' }, ` ${[t('incomeSince', { month: formatMonth(from) }), to && t('incomeUntil', { month: formatMonth(to) })].filter(Boolean).join(' ')}`),
-      h('div', { class: 'muted' }, [item.employer, item.mealRate && t('mealPerDay', { amount: formatMoney(item.mealRate) }),
+      h('span', { class: 'muted' }, ` ${[t('payslipSince', { month: formatMonth(from) }), to && t('payslipUntil', { month: formatMonth(to) })].filter(Boolean).join(' ')}`),
+      h('div', { class: 'muted' }, [item.employer, t('paidOnDay', { day: item.payDay }), item.mealRate && t('mealPerDay', { amount: formatMoney(item.mealRate) }),
         bonusText(item, 'holidayBonus', item.holidayMonth), bonusText(item, 'christmasBonus', item.christmasMonth)].filter(Boolean).join(' · '))),
     iconButton('edit', 'edit', ({ target }) => show(item, target.closest('li'))));
   return block(t('salary'), place, periods.length ? h('ul', { class: 'rows' }, periods.toReversed().map(row)) : h('p', { class: 'muted' }, t('noSalary')));

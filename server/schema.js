@@ -266,8 +266,8 @@ export function validateIncome(input, members, others) {
 }
 
 /**
- * What a company pays a member from a month on, in net amounts: the salary of a month, each bonus with its month (1 to 12) and
- * the meal allowance of a day. Carnival and the holiday of the municipality ("06-24") are only for who has them.
+ * What a company pays a member from a payslip on, in net amounts: the salary of a month, each bonus with the month of its payslip
+ * (1 to 12), the meal allowance of a day, and the day of the month it is paid. Carnival and the holiday of the municipality ("06-24") are only for who has them.
  */
 export function validateSalary(input, members, others) {
   if (!isObject(input)) throw new ValidationError('invalidRequest');
@@ -281,6 +281,7 @@ export function validateSalary(input, members, others) {
   if (base === null) throw new ValidationError('invalidBase');
   const [holidayMonth, christmasMonth, municipalHoliday] = [input.holidayMonth, input.christmasMonth, input.municipalHoliday || null];
   if ([holidayMonth, christmasMonth].some((month) => !Number.isInteger(month) || month < 1 || month > 12) || typeof input.carnival !== 'boolean') throw new ValidationError('invalidRequest');
+  if (!Number.isInteger(input.payDay) || input.payDay < 1 || input.payDay > 31) throw new ValidationError('invalidRequest');
   if (municipalHoliday) {
     try {
       validateDate(`2030-${municipalHoliday}`); // the 29th of February does not exist in every year
@@ -294,7 +295,7 @@ export function validateSalary(input, members, others) {
   return {
     memberId: input.memberId, employer: validateText(input.employer, 60, 'invalidText'), base,
     holidayBonus: amountOf(input.holidayBonus, 'invalidHolidayBonus'), holidayMonth, christmasBonus: amountOf(input.christmasBonus, 'invalidChristmasBonus'), christmasMonth,
-    mealRate: amountOf(input.mealRate, 'invalidMealRate'), carnival: input.carnival, municipalHoliday, from, to,
+    mealRate: amountOf(input.mealRate, 'invalidMealRate'), carnival: input.carnival, municipalHoliday, payDay: input.payDay, from, to,
   };
 }
 

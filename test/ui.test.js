@@ -355,7 +355,8 @@ test('what a member lives on and receives is added in the profile, and is in the
   work(ana).click();
   assert.match($('dialog .pending').textContent, /Falta o vencimento/);
   openForm(salary);
-  assert.deepEqual([input(salary, 'holidayMonth').value, input(salary, 'christmasMonth').value, input(salary, 'salaryFrom').value], ['7', '12', `${YEAR}-06`]);
+  assert.deepEqual([input(salary, 'holidayMonth').value, input(salary, 'christmasMonth').value, input(salary, 'salaryFrom').value], ['7', '11', `${YEAR}-06`]);
+  assert.equal(input(salary, 'payDay').value, '26');
   type(salary, { base: 'x', salaryFrom: `${YEAR}-01` });
   submit(salary);
   await until(() => $('dialog .problem').textContent);
@@ -391,8 +392,10 @@ test('what a member lives on and receives is added in the profile, and is in the
   await go('overview');
   assert.equal($('#without-revenues'), null);
   const line = (name) => [...document.querySelectorAll('#family tbody tr')].find((row) => row.firstChild.textContent === name);
-  assert.deepEqual([line('Vencimento').children[7].textContent, line('Subsídio de férias').children[7].textContent, line('Subsídio de Natal').children[12].textContent], ['1\u00a0000,00', '900,00', '800,00']);
-  assert.equal(line('Subsídio de refeição').children[5].textContent, `${5 * (before - 1)},00`);
+  // The payslip of a month is paid on the 26th, so it counts in the next one.
+  assert.deepEqual([line('Vencimento').children[1].textContent, line('Vencimento').children[2].textContent], ['–', '1\u00a0000,00']);
+  assert.deepEqual([line('Subsídio de férias').children[8].textContent, line('Subsídio de Natal').children[12].textContent], ['900,00', '800,00']);
+  assert.equal(line('Subsídio de refeição').children[6].textContent, `${5 * (before - 1)},00`);
   assert.equal(line('Prémio').children[9].textContent, '70,00');
   assert.ok(line('Ana').classList.contains('member-group'));
   assert.doesNotMatch($('#family table').textContent, /Rui/); // without revenues there is no line

@@ -1,5 +1,5 @@
 // How each member earns a living, what the company of an employee pays, and the days that count for it. No DOM and no server code.
-import { MONTHS } from './budget.js';
+import { MONTHS, sum } from './budget.js';
 import { monthBefore } from './incomes.js';
 
 /** What a member lives on. The first one of the list that a member has is the main one, so a job comes before green receipts. */
@@ -10,7 +10,9 @@ export const mainOccupation = ({ occupations }) => OCCUPATIONS.find((item) => oc
 
 /** What the company pays, as lines of revenue. The meal allowance is paid for each day of work. */
 export const SALARY_KINDS = ['salary', 'mealAllowance', 'holidayBonus', 'christmasBonus'];
-export const USUAL_MONTHS = { holidayBonus: 7, christmasBonus: 12 };
+/** The payslips where the bonuses usually come, and the day it is usually paid. The one of Christmas has to be paid until the 15th of December. */
+export const USUAL_MONTHS = { holidayBonus: 7, christmasBonus: 11 };
+export const USUAL_PAY_DAY = 26;
 
 const DAY = 86_400_000;
 const textOf = (time) => new Date(time).toISOString().slice(0, 10);
@@ -70,24 +72,44 @@ export function salaryPeriods(salaries, memberId) {
 }
 export const salaryIn = (periods, month) => periods.findLast(({ from, to }) => from <= month && (!to || to >= month))?.item ?? null;
 
-/** What the companies pay in a year, as lines of revenue: { id, memberId, kind, name, values }. */
+const [LAST_EARLY_DAY, FIRST_LATE_DAY] = [8, 24];
+/**
+ * The budget month where a payslip counts. What is paid at the end of a month is to spend in the next one. Until the 8th, it
+ * is already paid in the next month. Only what is paid between them counts in the month of the payslip.
+ */
+export function countedMonth(payslip, { payDay }) {
+  if (payDay > LAST_EARLY_DAY && payDay < FIRST_LATE_DAY) return payslip;
+  const [year, month] = payslip.split('-').map(Number);
+  return month === 12 ? `${year + 1}-01` : `${year}-${String(month + 1).padStart(2, '0')}`;
+}
+
+/**
+ * What the companies pay in a year, as lines of revenue: { id, memberId, kind, name, values }. The months of a salary are those
+ * of its payslips, each with the meal allowance of its own days of work, so the first one can be of December of the year before.
+ */
 export const salaryLines = (year, { salaries = [], absences = [] }, members) => members.flatMap((member) => {
   const periods = salaryPeriods(salaries, member.id);
   if (!periods.length) return [];
-  const months = MONTHS.map((_, index) => {
-    const month = `${year}-${String(index + 1).padStart(2, '0')}`;
-    return member.endedOn && month > member.endedOn.slice(0, 7) ? null : salaryIn(periods, month);
-  });
-  const valueOf = {
-    salary: (item) => item.base,
-    mealAllowance: (item, index) => item.mealRate && Math.round(item.mealRate * workDays(year, index, item, daysAway(year, absences, member.id, item)) * 100) / 100,
-    holidayBonus: (item, index) => (item.holidayMonth === index + 1 ? item.holidayBonus : null),
-    christmasBonus: (item, index) => (item.christmasMonth === index + 1 ? item.christmasBonus : null),
-  };
-  return SALARY_KINDS.map((kind) => ({ id: `${kind}-${member.id}`, memberId: member.id, kind, name: '', values: months.map((item, index) => (item && valueOf[kind](item, index)) ?? null) }))
-    .filter(({ values }) => values.some((value) => value !== null));
+  const values = Object.fromEntries(SALARY_KINDS.map((kind) => [kind, MONTHS.map(() => null)]));
+  const payslips = [[year - 1, 11], ...MONTHS.map((_, month) => [year, month])];
+  for (const [payslipYear, month] of payslips) {
+    const payslip = `${payslipYear}-${String(month + 1).padStart(2, '0')}`;
+    const item = member.endedOn && payslip > member.endedOn.slice(0, 7) ? null : salaryIn(periods, payslip);
+    const [counted, index] = item ? countedMonth(payslip, item).split('-').map(Number) : [];
+    if (counted !== year) continue;
+    const paid = {
+      salary: item.base,
+      mealAllowance: item.mealRate && item.mealRate * workDays(payslipYear, month, item, daysAway(payslipYear, absences, member.id, item)),
+      holidayBonus: item.holidayMonth === month + 1 ? item.holidayBonus : null,
+      christmasBonus: item.christmasMonth === month + 1 ? item.christmasBonus : null,
+    };
+    // Two payslips are in the same month when the day it is paid changes.
+    for (const kind of SALARY_KINDS) if (paid[kind] !== null) values[kind][index - 1] = sum([values[kind][index - 1] ?? 0, paid[kind]]);
+  }
+  return SALARY_KINDS.map((kind) => ({ id: `${kind}-${member.id}`, memberId: member.id, kind, name: '', values: values[kind] }))
+    .filter((line) => line.values.some((value) => value !== null));
 });
 
 /** Who is in the family without saying what they live on, or has a job without what it pays. Someone without revenues says so. */
 export const membersWithoutRevenues = (members, salaries, month) => members.filter((member) => !member.endedOn
-  && (!member.occupations?.length || (member.occupations.includes('employee') && !salaryPeriods(salaries, member.id).some(({ to }) => !to || to >= month))));
+  && (!member.occupations?.length || (member.occupations.includes('employee') && !salaryPeriods(salaries, member.id).some(({ item, to }) => !to || countedMonth(to, item) >= month))));

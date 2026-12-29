@@ -73,7 +73,7 @@ await store.addHouseholdItem('contracts', { memberId: ana.id, kind: 'phoneinsura
 for (const [member, kind, amount, from, once] of [
   [ana, 'bonus', 313, `${year}-09`, true],
 ]) await store.addHouseholdItem('incomes', { memberId: member.id, kind, name: '', amount, once, from, to: null });
-const salary = { memberId: ana.id, employer: 'Empresa Exemplo', base: 1313, holidayBonus: 1213, holidayMonth: 7, christmasBonus: 1213, christmasMonth: 12, mealRate: 7, carnival: true, municipalHoliday: '06-24', to: null };
+const salary = { memberId: ana.id, employer: 'Empresa Exemplo', base: 1313, holidayBonus: 1213, holidayMonth: 7, christmasBonus: 1213, christmasMonth: 11, payDay: 26, mealRate: 7, carnival: true, municipalHoliday: '06-24', to: null };
 await store.addHouseholdItem('salaries', { ...salary, from: `${year - 1}-01` });
 await store.addHouseholdItem('salaries', { ...salary, base: 1363, from: `${year}-03` });
 await store.addHouseholdItem('absences', { memberId: ana.id, year, periods: [{ from: `${year}-04-20`, to: null }, { from: `${year}-08-03`, to: `${year}-08-14` }] });

@@ -59,9 +59,10 @@ export function trendChart(values, currentMonth) {
 
   const band = (WIDTH - PAD.left - PAD.right) / 11;
   const chart = svg('svg', { viewBox: `0 0 ${WIDTH} ${HEIGHT}`, role: 'img', 'aria-label': t('trend'), onpointerleave: hide },
+    currentMonth !== null && svg('rect', { class: 'month-now', x: x(currentMonth) - 16, y: 2, width: 32, height: HEIGHT - 4, rx: 8 }),
     ticks.map((tick) => [
       svg('line', { class: tick === 0 ? 'zero' : 'grid', x1: PAD.left, x2: WIDTH - PAD.right, y1: y(tick), y2: y(tick) }),
-      svg('text', { class: 'tick', x: PAD.left - 12, y: y(tick) + 4, 'text-anchor': 'end' }, formatMoney(tick, 0)),
+      svg('text', { class: 'tick', x: PAD.left - 20, y: y(tick) + 4, 'text-anchor': 'end' }, formatMoney(tick, 0)),
     ]),
     values.map((_, month) => svg('text', {
       class: month === currentMonth ? 'tick now' : 'tick', x: x(month), y: HEIGHT - 8, 'text-anchor': 'middle',
@@ -122,6 +123,7 @@ export function barChart(title, series, currentMonth) {
   };
 
   const chart = svg('svg', { viewBox: `0 0 ${width} ${height}`, role: 'img', 'aria-label': [title, ...averages.map((item) => `${t('average')} ${item.name}: ${formatMoney(item.average)}`)].join('. '), onpointerleave: () => { tooltip.hidden = true; } },
+    currentMonth !== null && svg('rect', { class: 'month-now', x: left + band * currentMonth, y: 2, width: band, height: height - 4, rx: 8 }),
     ticks.map((tick) => [
       svg('line', { class: tick === 0 ? 'zero' : 'grid', x1: left, x2: width - right, y1: y(tick), y2: y(tick) }),
       svg('text', { class: 'tick', x: left - 10, y: y(tick) + 4, 'text-anchor': 'end' }, formatMoney(tick, Number.isInteger(tick) ? 0 : 2)),

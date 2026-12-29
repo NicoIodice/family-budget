@@ -68,6 +68,5 @@ export const api = {
   addMember: (member) => request('POST', '/api/members', member),
   updateMember: (id, member) => request('PUT', `/api/members/${id}`, member),
   removeMember: (id) => request('DELETE', `/api/members/${id}`),
-  setOwner: (line, memberId) => request('PUT', '/api/owners', { line, memberId }),
   savePreferences: (preferences) => request('PUT', '/api/preferences', preferences),
 };

@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import {
   average, billMonth, compareAverages, expenseTotals, itemTotals, missingData, monthlyTotals, yearsToChoose,
-  budgetMonth, managedMonth, monthsSoFar, monthsToCheck, parseAmount, searchItems,
+  budgetMonth, managedMonth, managedYear, monthsSoFar, monthsToCheck, parseAmount, searchItems,
   sum, summarise, withConsumption, yearEnd,
 } from '../public/js/budget.js';
 import { axisTicks, trendTicks } from '../public/js/chart.js';
@@ -37,6 +37,7 @@ test('the years to choose have data, are the current one, or are being shown', (
   const now = new Date('2030-05-01T12:00:00');
   assert.deepEqual(yearsToChoose({ years: [2028, 2029], expenseYears: [2029, 2031], year: 2027 }, now), [2031, 2030, 2029, 2028, 2027]);
   assert.deepEqual(yearsToChoose({ years: [], expenseYears: [], year: 2030 }, now), [2030]);
+  assert.deepEqual(yearsToChoose({ years: [], expenseYears: [], year: 2030 }, new Date(2030, 11, 25)), [2031, 2030]);
 });
 
 test('the axis of the trend is the same above and below zero', () => {
@@ -159,5 +160,6 @@ test('from the 25th on, the month being managed is the next one', () => {
   const on = (month, day) => new Date(2030, month - 1, day, 12);
   assert.deepEqual([on(8, 24), on(8, 25), on(9, 24), on(12, 24)].map((now) => managedMonth(2030, now)), [7, 8, 8, 11]);
   assert.deepEqual([2029, 2030, 2031, 2032].map((year) => managedMonth(year, on(12, 25))), [null, null, 0, null]);
+  assert.deepEqual([on(12, 24), on(12, 25)].map(managedYear), [2030, 2031]);
   assert.deepEqual([2029, 2030, 2031].map((year) => monthsSoFar(year, on(8, 25))), [12, 9, 0]);
 });

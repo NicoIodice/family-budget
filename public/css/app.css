@@ -173,6 +173,7 @@ tbody tr > th:first-child { min-width: 190px; max-width: 250px; white-space: nor
 .no-lines th { max-width: none; color: var(--muted); font-weight: 400; }
 .total, .result > * { font-weight: 650; }
 .now { background: var(--soft); }
+thead th.now { border-radius: 8px 8px 0 0; background: var(--accent); color: var(--surface); font-weight: 700; }
 .negative { color: var(--danger); }
 
 /* End of the year */
@@ -314,6 +315,7 @@ select:disabled::picker-icon { display: none; }
 .sources p { margin: 0; }
 .tick { fill: var(--muted); font-size: 12px; }
 .tick.now { fill: var(--text); font-weight: 700; }
+.month-now { fill: var(--soft); }
 .area { fill: var(--accent); opacity: 0.1; }
 .line { fill: none; stroke: var(--accent); stroke-width: 2; stroke-linejoin: round; }
 .dot { fill: var(--accent); stroke: var(--surface); stroke-width: 2; }

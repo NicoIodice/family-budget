@@ -1,6 +1,6 @@
 // What a member receives: the salary, the bonuses and the others, each one with its history.
 import { api } from '../api.js';
-import { parseAmount, sum } from '../budget.js';
+import { budgetMonth, parseAmount, sum } from '../budget.js';
 import { h } from '../dom.js';
 import { formatMoney, formatMonth, formatNumber, t } from '../i18n.js';
 import { actionIcon } from '../icons.js';
@@ -47,7 +47,7 @@ function incomeForm(member, context, { line, ...settings } = {}) {
           field(t('amount'), h('input', { name: 'amount', required: true, inputmode: 'decimal', autocomplete: 'off', value: item && formatNumber(item.amount) })),
           field(t('incomeFrequency'), once),
         ], { icon: actionIcon('money', 20) }),
-        periodSection(field(startName, dateInput({ type: 'month', name: 'from', required: true, value: item?.from ?? dateText(now).slice(0, 7) })), endField),
+        periodSection(field(startName, dateInput({ type: 'month', name: 'from', required: true, value: item?.from ?? budgetMonth(dateText(now)) })), endField),
         h('p', { class: 'muted form-hint' }, t('incomeHint')),
       ];
     },
@@ -88,7 +88,7 @@ function openIncome(member, line, context) {
 /** What a member receives, with the total of this year. A click opens the history of each one. */
 export function incomePart(member, context) {
   const { state, now } = context;
-  const [year, month] = [now.getFullYear(), dateText(now).slice(0, 7)];
+  const [year, month] = [now.getFullYear(), budgetMonth(dateText(now))];
   const lines = incomeLines(state.household.incomes.filter(({ memberId }) => memberId === member.id));
   const { place } = incomeForm(member, context);
   const values = lines.flatMap((line) => incomeValues(year, line, member.endedOn));

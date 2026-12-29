@@ -33,10 +33,9 @@ export function summarise({ revenues, expenses }) {
   };
 }
 
-/** The current year if it has data, otherwise the closest earlier one, otherwise the first. */
-/** The years that can be chosen, from the newest: those with data, the current one, and the one being shown. */
+/** The years that can be chosen, from the newest: those with data, the current one, the one of the month being managed, and the one being shown. */
 export const yearsToChoose = ({ years, expenseYears, year }, now) =>
-  [...new Set([...years, ...expenseYears, now.getFullYear(), year])].sort((a, b) => b - a);
+  [...new Set([...years, ...expenseYears, now.getFullYear(), managedYear(now), year])].sort((a, b) => b - a);
 
 const FIRST_DAY = 25; // from this day on, the family is already managing the next month
 
@@ -47,12 +46,16 @@ export function budgetMonth(date) {
   return `${Math.floor(index / 12)}-${String((index % 12) + 1).padStart(2, '0')}`;
 }
 
+const textOf = (date) => [date.getFullYear(), date.getMonth() + 1, date.getDate()].map((part) => String(part).padStart(2, '0')).join('-');
+
+/** The year of the month being managed: from the 25th of December it is the next one. */
+export const managedYear = (now) => Number(budgetMonth(textOf(now)).slice(0, 4));
+
 /** How many months of a year have started, counting the one being managed now. */
 export function monthsSoFar(year, now) {
-  const text = [now.getFullYear(), now.getMonth() + 1, now.getDate()].map((part) => String(part).padStart(2, '0')).join('-');
-  const [managedYear, month] = budgetMonth(text).split('-').map(Number);
-  if (year === managedYear) return month;
-  return year < managedYear ? 12 : 0;
+  const [current, month] = budgetMonth(textOf(now)).split('-').map(Number);
+  if (year === current) return month;
+  return year < current ? 12 : 0;
 }
 
 /** The month (0 to 11) of a year that is being managed now, or null when it belongs to another year. */

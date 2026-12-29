@@ -1,5 +1,5 @@
 import { api, takeUndo } from './api.js';
-import { yearEnd, yearsToChoose } from './budget.js';
+import { managedYear, yearEnd, yearsToChoose } from './budget.js';
 import { movableCards } from './cards.js';
 import { h, svg } from './dom.js';
 import { errorText, setLanguage, t } from './i18n.js';
@@ -252,7 +252,7 @@ export async function start() {
     Object.assign(state, await api.state());
     // Until it is closed, last year is still the one in use.
     const end = yearEnd(state, currentDate());
-    state.year = end?.canClose ? end.year : currentDate().getFullYear();
+    state.year = end?.canClose ? end.year : managedYear(currentDate());
     window.addEventListener('hashchange', () => render().then((shown) => shown && scrollToSection()).catch(showError));
     await render();
   } catch (error) {

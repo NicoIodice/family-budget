@@ -165,43 +165,50 @@ test('the interface works from the landing page to the settings', async (t) => {
     assert.equal($('.toast'), null);
   });
 
-  await t.test('a line can be given to a member, in the settings', async () => {
-    assert.equal($('#owners'), null);
+  await t.test('the settings only have how the application looks', async () => {
     assert.equal($('#design'), null);
     await go('settings');
-    assert.deepEqual(texts('#view .card h2'), ['Atribuição de linhas', 'Aspeto']);
-    const select = $('[data-line="expenses:casa"]');
-    select.value = ana.id;
-    fire(select, 'change');
-    await until(() => /Alteração guardada/.test($('.toast')?.textContent));
-    assert.equal((await store.getConfig()).owners['expenses:casa'], ana.id);
+    assert.deepEqual(texts('#view .card h2'), ['Aspeto']);
   });
 
+  const rename = async (name) => {
+    $(`[data-member="${ana.id}"] [aria-label="Editar"]`).click();
+    $('#member-form input[name="name"]').value = name;
+    fire($('#member-form'), 'submit');
+    await until(() => $('.toast') && !$('dialog'));
+  };
+
   await t.test('a change can be undone', async () => {
+    await go('profile');
+    await rename('Outra');
+    assert.match($('.toast').textContent, /Outra/);
     $('.toast .undo').click();
     await until(() => !$('.toast'));
-    assert.equal((await store.getConfig()).owners['expenses:casa'], undefined);
-    assert.equal($('[data-line="expenses:casa"]').value, '');
+    assert.equal((await store.getMembers())[0].name, 'Ana');
+    assert.equal($(`[data-member="${ana.id}"] .member-name`).textContent, 'Ana');
   });
 
   await t.test('a message leaves when its time ends, which is chosen in the settings', async () => {
     const save = async () => {
-      fire(Object.assign($('[data-line="expenses:casa"]'), { value: $('[data-line="expenses:casa"]').value ? '' : ana.id }), 'change');
-      await until(() => $('.toast'));
+      await go('profile');
+      await rename('Ana');
+    };
+    const choose = async (time) => {
+      await go('settings');
+      $(`[name="messageTime"][value="${time}"]`).click();
+      await until(() => $(`[name="messageTime"][value="${time}"]`).hasAttribute('checked'));
     };
     await save();
     assert.equal($('.toast-time').style.animationDuration, '5s');
     fire($('.toast-time'), 'animationend');
     assert.equal($('.toast'), null);
     for (const time of [20, 0]) {
-      $(`[name="messageTime"][value="${time}"]`).click();
-      await until(() => $(`[name="messageTime"][value="${time}"]`).hasAttribute('checked'));
+      await choose(time);
       await save();
       assert.equal($('.toast-time')?.style.animationDuration, time ? `${time}s` : undefined);
       $('.toast [aria-label="Fechar"]').click();
     }
-    $('[name="messageTime"][value="5"]').click();
-    await until(() => $('[name="messageTime"][value="5"]').hasAttribute('checked'));
+    await choose(5);
   });
 
   await t.test('the year is only in the header of the pages that use it, and every page follows it', async () => {
@@ -231,19 +238,12 @@ test('the interface works from the landing page to the settings', async (t) => {
   });
 });
 
-test('the rent received is in the overview, and can belong to a member', async (t) => {
+test('the rent received is in the overview', async (t) => {
   const { url, store } = await startApp(t, { years: [dummyYear(YEAR)], members: ['Ana'] });
   baseUrl = url;
-  const [ana] = await store.getMembers();
   const garage = await store.addHouseholdItem('houses', { name: 'Garagem', type: 'garage', ownership: 'letOut', paysCondominium: false, to: `${YEAR}-11-30` });
   await store.addHouseholdItem('amounts', { houseId: garage.id, kind: 'rentIncome', amount: 80, from: `${YEAR}-10-01` });
   await main.start();
-  await go('settings');
-  const select = () => $(`[data-line="revenues:rent-${garage.id}"]`);
-  const before = select();
-  before.value = ana.id;
-  fire(before, 'change');
-  await until(() => select() !== before); // drawn again after saving
   await go('overview');
   const line = [...document.querySelectorAll('#family tbody tr')].find((row) => row.firstChild.textContent === 'Renda · Garagem');
   assert.deepEqual([...line.children].slice(9, 14).map((cell) => cell.textContent), ['–', '80,00', '80,00', '–', '160,00']);
@@ -289,8 +289,24 @@ test('the overview is ready without data, and shows what is added in the other p
   await go('overview');
   assert.equal($('#trend .needs'), null);
   assert.equal($('#family .result').children[3].textContent, '-10,00');
-  await go('settings');
-  assert.ok($('[data-line="expenses:food"]')); // it can be given to a member
+});
+
+test('the month changes on the 25th, and is marked in the tables and in the charts', async (t) => {
+  const { url, store } = await startApp(t, { today: `${YEAR}-12-25` });
+  baseUrl = url;
+  await dummyHouse(store);
+  await main.start();
+  await go('overview');
+  assert.equal($('#year').value, String(YEAR + 1)); // December is over for the family
+  assert.deepEqual([...$('#year').options].map(({ value }) => value), [String(YEAR + 1), String(YEAR)]);
+  assert.deepEqual(texts('#family thead .now'), ['jan']);
+  assert.equal($('#trend .tick.now').textContent, 'jan');
+  assert.ok($('#trend .month-now'));
+  await go('monthly');
+  assert.ok([...document.querySelectorAll('table.expenses thead')].every((head) => head.querySelector('.now')?.textContent === 'jan'));
+  $('#year').value = String(YEAR);
+  fire($('#year'), 'change');
+  await until(() => $('table.expenses') && !$('table.expenses .now')); // it is of another year
 });
 
 test('what a member receives is added in the profile, and is in the overview', async (t) => {

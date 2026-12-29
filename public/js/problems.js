@@ -6,8 +6,8 @@ import { errorText, t } from './i18n.js';
 const FIELDS = {
   duplicateName: ['name'], invalidHouse: ['name'], duplicateHouse: ['name'], duplicateNif: ['nif'], duplicateTaxRole: ['taxRole'], propertyTypeMissing: ['type'], residentMissing: ['residents'],
   invalidPropertyValue: ['initialValue', 'taxValue', 'purchasePrice'], invalidDebt: ['debt', 'repaid'], repaidTooMuch: ['repaid'], duplicateRepayment: ['date'], repaymentDate: ['date'], invalidAmount: ['amount', 'insuranceAmount', 'condominiumAmount'], amountMissing: ['amount'],
-  invalidDate: ['from', 'to', 'date', 'nextFrom', 'condominiumFrom', 'condominiumTo', 'chargesFrom', 'endedOn'], invalidMonth: ['month', 'billMonth'],
-  duplicateAmount: ['from'], duplicateCondominium: ['condominiumFrom'], invalidPeriod: ['to', 'condominiumTo'], invalidContract: ['provider', 'insurer'], duplicateContract: ['from', 'nextFrom'], separateBills: ['from', 'nextFrom'], holderMissing: ['holderId'], duplicatePhone: ['phone'], invalidLink: ['linkedTo'],
+  invalidDate: ['from', 'to', 'date', 'nextFrom', 'condominiumFrom', 'condominiumTo', 'chargesFrom', 'endedOn'], invalidMonth: ['month', 'billMonth', 'from', 'to'],
+  duplicateAmount: ['from'], duplicateIncome: ['from'], duplicateCondominium: ['condominiumFrom'], invalidPeriod: ['to', 'condominiumTo'], invalidContract: ['provider', 'insurer'], duplicateContract: ['from', 'nextFrom'], separateBills: ['from', 'nextFrom'], holderMissing: ['holderId'], duplicatePhone: ['phone'], invalidLink: ['linkedTo'],
   invalidShares: ['payer', 'share-'], payerMissing: ['payer'], noCondominiumHouse: ['kind'], chargeBeforeLast: ['from'], duplicateCharge: ['from'], endDateMissing: ['to'], invalidEnd: ['to'], unpaidBills: ['to'],
   memberEndIncomplete: ['reason', 'date', 'endReason', 'endedOn'], endIncomplete: ['reason', 'date', 'endReason', 'endedOn'],
   memberStillInCharge: ['date', 'endedOn'], paidAfterEnd: ['date', 'endedOn'], invalidEndDate: ['date', 'endedOn'], entriesAfterEnd: ['date', 'endedOn'], carEnded: ['date'],

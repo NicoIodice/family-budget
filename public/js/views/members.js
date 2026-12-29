@@ -8,6 +8,7 @@ import { GENDERS, GENDER_SYMBOLS, MEMBER_END_REASONS, TAX_ROLES, currentMembers,
 import { dateInput } from '../popups.js';
 import { dateText, targetName } from './charges.js';
 import { field, fold, iconButton, itemForm, markSent, options, section } from './forms.js';
+import { incomePart } from './incomes.js';
 import { chargeTiles, openNewCharge, openTarget, unassignedNote, yearPart } from './member-charges.js';
 import { related, removedMessage, savedMessage } from './messages.js';
 import { pictureButton, pictureField } from './pictures.js';
@@ -42,7 +43,7 @@ const memberPart = (key, tiles, extra) => h('section', { class: `member-part ${k
   h('h4', {}, t(key), extra), tiles.length ? h('div', { class: 'minis' }, tiles) : h('p', { class: 'muted' }, t(`nothingYet.${key}`)));
 
 /** Who the member is, what they have and what they are in charge of, kept apart. */
-function memberRow(member, { picture, edit, leave, addCharge, belongings, charges, part }) {
+function memberRow(member, { picture, edit, leave, addCharge, belongings, charges, part, incomes }) {
   const about = [member.taxRole && t(`taxRoles.${member.taxRole}`), member.nif && `${t('nif')}: ${formatNif(member.nif)}`].filter(Boolean).join(' · ');
   return h('li', { class: 'item member', 'data-member': member.id },
     h('div', { class: 'member-head' },
@@ -50,7 +51,7 @@ function memberRow(member, { picture, edit, leave, addCharge, belongings, charge
       h('div', { class: 'grow' }, h('h3', {}, h('span', { class: 'member-name' }, member.name), genderSymbol(member)), about && h('p', { class: 'muted' }, about)),
       h('span', { class: 'actions' },
         iconButton('add', 'addCharge', addCharge), iconButton('edit', 'edit', () => edit(member)), iconButton('remove', 'removeMember', () => leave(member), 'danger'))),
-    h('div', { class: 'member-parts' }, memberPart('belongings', belongings), memberPart('charges', charges, part)));
+    h('div', { class: 'member-parts' }, memberPart('belongings', belongings), memberPart('charges', charges, part), incomes));
 }
 
 /** Who left the family: why, when, and how much they paid in each year. */
@@ -136,7 +137,7 @@ export function membersCard(context, catalog) {
     current.length
       ? h('ul', { class: 'members' }, current.map((member) => memberRow(member, {
         edit: show, leave, picture: pictureFor(member), addCharge: () => openNewCharge(member, context, catalog),
-        belongings: belongingsOf(member), charges: chargeTiles(member, context, catalog), part: yearPart(member, context),
+        belongings: belongingsOf(member), charges: chargeTiles(member, context, catalog), part: yearPart(member, context), incomes: incomePart(member, context),
       })))
       : h('p', {}, t('noMembers')),
     place,

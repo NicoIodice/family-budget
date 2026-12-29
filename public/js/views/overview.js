@@ -5,15 +5,25 @@ import { trendChart } from '../chart.js';
 import { h } from '../dom.js';
 import { rentIncomeLines } from '../household.js';
 import { formatDate, formatNumber, monthName, t } from '../i18n.js';
+import { incomesOfYear } from '../incomes.js';
 import { isMemberIn } from '../members.js';
 import { expensesOfYear } from './expenses.js';
+import { incomeName } from './incomes.js';
+
+/** What the members receive in a year, each one with the name of who receives it. */
+function receivedIn(year, { state, closing }) {
+  const { members } = closing ?? state.config;
+  return incomesOfYear(year, (closing ?? state.household).incomes, members)
+    .map((line) => ({ ...line, name: [incomeName(line), members.find(({ id }) => id === line.memberId)?.name].filter(Boolean).join(' · ') }));
+}
 
 /**
  * The overview of a year, with the rents received, which are defined in the profile. A year that came from a workbook
- * already has its expenses. The others have what is typed in the other pages, so nothing is counted twice.
+ * already has its expenses and what each member receives. The others have what is typed in the other pages, so nothing
+ * is counted twice.
  */
 export async function readOverview(year, { state, now, closing }) {
-  const data = state.years.includes(year) ? await api.year(year) : { year, revenues: [], expenses: await expensesOfYear(year, { state, now, closing }) };
+  const data = state.years.includes(year) ? await api.year(year) : { year, revenues: receivedIn(year, { state, closing }), expenses: await expensesOfYear(year, { state, now, closing }) };
   const rents = rentIncomeLines(year, closing ?? state.household).map(({ id, house, values }) => ({ id, name: t('rentFrom', { name: house.name }), values }));
   return { ...data, revenues: [...data.revenues, ...rents] };
 }

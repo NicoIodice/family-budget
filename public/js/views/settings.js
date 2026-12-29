@@ -9,7 +9,7 @@ function ownersCard({ state, change }, years) {
   const { members, owners } = state.config;
   const group = (kind) => {
     // Later years replace earlier ones, so each line shows its most recent name.
-    const lines = new Map(years.flatMap((data) => data[kind].map((line) => [line.id, line.name])));
+    const lines = new Map(years.flatMap((data) => data[kind].filter(({ memberId }) => !memberId).map((line) => [line.id, line.name])));
     return [h('h3', {}, t(kind)), h('ul', { class: 'rows' }, [...lines].map(([id, name]) => {
       const key = `${kind}:${id}`;
       return h('li', {}, h('label', {}, h('span', { class: 'grow' }, name),

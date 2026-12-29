@@ -104,7 +104,7 @@ test('the interface works from the landing page to the settings', async (t) => {
     await until(() => texts('#members .member-name').includes('<b>Eva</b>') && !$('dialog'));
     assert.match($('.toast').textContent, /^Novo membro criado: <b>Eva<\/b>/);
     assert.equal(document.activeElement.id, 'member-add');
-    assert.deepEqual(texts('#members .member:last-child .member-part p'), ['Ainda sem bens.', 'Ainda sem encargos.']);
+    assert.deepEqual(texts('#members .member:last-child .member-part p'), ['Ainda sem bens.', 'Ainda sem encargos.', 'Ainda sem receitas.']);
     assert.equal($('#members b'), null);
 
     const row = () => [...document.querySelectorAll('#members .member')].at(-1);
@@ -284,6 +284,57 @@ test('the overview is ready without data, and shows what is added in the other p
   assert.equal($('#family .result').children[3].textContent, '30,00');
   await go('settings');
   assert.ok($('[data-line="expenses:food"]')); // it can be given to a member
+});
+
+test('what a member receives is added in the profile, and is in the overview', async (t) => {
+  const { url, store } = await startApp(t, { members: ['Ana', 'Rui'], today: `${YEAR}-06-10` });
+  baseUrl = url;
+  const [ana, rui] = await store.getMembers();
+  await main.start();
+  await go('profile');
+  const own = (selector) => $(`[data-member="${ana.id}"] ${selector}`);
+  const input = (form, name) => $(`#${form}-form [name="${name}"]`);
+  const type = (form, values) => { for (const [name, value] of Object.entries(values)) { input(form, name).value = value; fire(input(form, name), 'change'); } };
+  assert.match(own('.incomes').textContent, /Ainda sem receitas/);
+  const add = `income-${ana.id}`;
+  openForm(add);
+  assert.equal($('dialog h2').textContent, 'Adicionar receita');
+  assert.equal(input(add, 'from').value, `${YEAR}-06`);
+  type(add, { from: `${YEAR}-01`, amount: 'x' });
+  fire($(`#${add}-form`), 'submit');
+  await until(() => $('dialog .problem').textContent);
+  type(add, { amount: '1000' });
+  fire($(`#${add}-form`), 'submit');
+  await until(() => own('.income-chip') && !$('dialog'));
+  assert.match(own('.income-chip').textContent, /^Vencimento1\s?000,00.*por mês/);
+  assert.match(own('.incomes .year-part').textContent, /12\s000,00.*em/);
+
+  // A bonus is only received once, so it has no end.
+  openForm(add);
+  type(add, { kind: 'christmasBonus' });
+  assert.deepEqual([input(add, 'once').value, input(add, 'to').closest('.field').hidden], ['yes', true]);
+  type(add, { from: `${YEAR}-11`, amount: '900' });
+  fire($(`#${add}-form`), 'submit');
+  await until(() => document.querySelectorAll('.income-chip').length === 2 && !$('dialog'));
+
+  // The next amount of the salary is added in its history, and the one before ends.
+  own('.income-chip').click();
+  const history = `income-history-${ana.id}`;
+  openForm(history);
+  type(history, { from: `${YEAR}-07`, amount: '1100' });
+  fire($(`#${history}-form`), 'submit');
+  await until(() => !$('dialog'));
+  own('.income-chip').click();
+  assert.deepEqual(texts('dialog [data-income]').map((text) => /até/.test(text)), [false, true]);
+  leaveDialog();
+
+  await go('overview');
+  for (const card of ['#family', `[data-member="${ana.id}"]`]) {
+    const line = (name) => [...document.querySelectorAll(`${card} tbody tr`)].find((row) => row.firstChild.textContent === name);
+    assert.deepEqual([...line('Vencimento · Ana').children].slice(6, 8).map((cell) => cell.textContent), ['1\u00a0000,00', '1\u00a0100,00']);
+    assert.equal(line('Subsídio de Natal · Ana').children[11].textContent, '900,00');
+  }
+  assert.match($(`[data-member="${rui.id}"]`).textContent, /Ainda não há linhas/);
 });
 
 test('the expenses page', async (t) => {

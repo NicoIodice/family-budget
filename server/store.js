@@ -24,7 +24,7 @@ function upgradeFood(saved) {
 /**
  * Everything the application can read and save. It works with any storage adapter (see storage/json-files.js).
  * Each document is kept apart, and what belongs to a year is in the folder of that year:
- *   household/<list>                     what the family has: members, properties, contracts, amounts, vehicles and charges
+ *   household/<list>                     what the family has: members, properties, contracts, amounts, vehicles, charges and incomes
  *   images/<list>/<id>_<version>         the picture of a member, a property or a vehicle
  *   settings/budget                      line ownership, closed years and answers to the notices
  *   settings/application                 language, look and order of the cards

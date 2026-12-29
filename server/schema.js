@@ -8,6 +8,7 @@ import { CHARGE_KINDS } from '../public/js/charges.js';
 import {
   ADDRESS_TEXTS, AMOUNT_KINDS, BUILDING_TYPES, HOUSE_CONTRACTS, MEMBER_CONTRACTS, OLDEST_MATRIX_YEAR, OWNERSHIPS, PROPERTY_TYPES, TAX_TEXTS, TAX_VALUES, emptyTaxRecord, isHome, isPostalCode, isSameCompany, kindsClash, placeOf, savedPostalCode,
 } from '../public/js/household.js';
+import { INCOME_KINDS, isSameIncome } from '../public/js/incomes.js';
 import { GENDERS, MEMBER_END_REASONS, TAX_ROLES, UNIQUE_TAX_ROLES, isNif, savedNif } from '../public/js/members.js';
 import { PERCENT_FIELDS, SUPPLIES } from '../public/js/tariffs.js';
 
@@ -241,6 +242,22 @@ export function validateLoan(input, houses, others) {
   const before = own.filter((other) => (other.date ?? '') < (date ?? '')).sort((a, b) => (a.date ?? '').localeCompare(b.date ?? '')).at(-1);
   if (before && repaid > before.debt) throw new ValidationError('repaidTooMuch');
   return { houseId: house.id, date, debt, repaid };
+}
+
+/** What a member receives every month from a month on, or only once. Only one monthly amount of the same income can start in a month. */
+export function validateIncome(input, members, others) {
+  if (!isObject(input)) throw new ValidationError('invalidRequest');
+  if (!members.length) throw new ValidationError('needMember', 409);
+  if (!members.some(({ id }) => id === input.memberId)) throw new ValidationError('memberNotFound', 404);
+  if (!INCOME_KINDS.includes(input.kind) || typeof input.once !== 'boolean') throw new ValidationError('invalidRequest');
+  const amount = validateAmount(input.amount);
+  if (amount <= 0) throw new ValidationError('invalidAmount');
+  const from = validateMonth(input.from);
+  const to = input.once || !input.to ? null : validateMonth(input.to);
+  if (to && to < from) throw new ValidationError('invalidPeriod');
+  const income = { memberId: input.memberId, kind: input.kind, name: validateText(input.name, 60, 'invalidText'), amount, once: input.once, from, to };
+  if (!income.once && others.some((other) => !other.once && other.from === from && isSameIncome(other, income))) throw new ValidationError('duplicateIncome', 409);
+  return income;
 }
 
 /** A rent or a condominium from a date on. The next one of the same house ends it, so only one can start on a date. */

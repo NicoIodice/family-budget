@@ -69,6 +69,9 @@ for (const [member, payer, provider] of [[ana, ana, line.provider], [rui, rui, '
 await store.addHouseholdItem('contracts', { memberId: rui.id, kind: 'mobile', phone: 'Trabalho', provider: line.provider, amount: 15, holderId: rui.id, linkedTo: line.id, from: `${year}-02-01`, shares: only(rui),
   insurance: { provider: 'Seguros Exemplo', amount: 4.5 } });
 await store.addHouseholdItem('contracts', { memberId: ana.id, kind: 'phoneinsurance', provider: line.provider, holderId: ana.id, linkedTo: line.id, from: `${year}-03-01`, to: `${year}-08-31`, shares: only(ana) });
+for (const [member, kind, amount, from, once] of [
+  [ana, 'salary', 1313, `${year - 1}-01`, false], [ana, 'salary', 1363, `${year}-03`, false], [ana, 'christmasBonus', 1213, `${year}-11`, true], [rui, 'salary', 1117, `${year - 1}-01`, false],
+]) await store.addHouseholdItem('incomes', { memberId: member.id, kind, name: '', amount, once, from, to: null });
 // Two receipts with lines, one of them different from the amount paid.
 await store.addReceipt({ source: 'demo:1', date: `${year}-12-05`, amount: 18.4, description: 'Mercado', items: [
   { name: 'Arroz agulha', quantity: 2, unit: 'un', price: 1.5, amount: 3 }, { name: 'Maçã', quantity: 1.25, unit: 'kg', price: 2, amount: 2.5 },

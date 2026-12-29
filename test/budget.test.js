@@ -5,7 +5,7 @@ import {
   budgetMonth, managedMonth, monthsSoFar, monthsToCheck, parseAmount, searchItems,
   sum, summarise, withConsumption, yearEnd,
 } from '../public/js/budget.js';
-import { axisTicks } from '../public/js/chart.js';
+import { axisTicks, trendTicks } from '../public/js/chart.js';
 import { dummyYear } from './helpers/dummy.js';
 
 const line = (...start) => ({ values: [...start, ...Array(12 - start.length).fill(null)] });
@@ -43,6 +43,11 @@ test('the years to choose have data, are the current one, or are being shown', (
   const now = new Date('2030-05-01T12:00:00');
   assert.deepEqual(yearsToChoose({ years: [2028, 2029], expenseYears: [2029, 2031], year: 2027 }, now), [2031, 2030, 2029, 2028, 2027]);
   assert.deepEqual(yearsToChoose({ years: [], expenseYears: [], year: 2030 }, now), [2030]);
+});
+
+test('the axis of the trend is the same above and below zero', () => {
+  for (const values of [[], [120, -700], [5000, -5000]]) assert.deepEqual(trendTicks(values), [-5000, -2500, 0, 2500, 5000]);
+  assert.deepEqual(trendTicks([100, -5200]), [-10000, -5000, 0, 5000, 10000]);
 });
 
 test('chart axis covers the data and includes zero', () => {

@@ -102,5 +102,5 @@ export async function tariffsView(context) {
     (house || waiting) && h('label', { class: 'switch' },
       h('input', { type: 'checkbox', id: 'tariff-changes', role: 'switch', checked: state.tariffChanges, onchange: ({ target }) => show({ tariffChanges: target.checked }) }),
       t('tariffChanges')),
-    (house || waiting) && Object.keys(SUPPLIES).map((supply) => supplyCard(supply, tariffs[supply], house?.id ?? null, context)));
+    (house || waiting) && h('div', { class: 'tariff-cards' }, Object.keys(SUPPLIES).map((supply) => supplyCard(supply, tariffs[supply], house?.id ?? null, context))));
 }

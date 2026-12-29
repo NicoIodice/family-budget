@@ -104,7 +104,7 @@ const SEPARATE = [
   [/^household\/contracts$/, (storage, key, saved) =>
     storage.write(key, { ...saved, schemaVersion: CONTRACTS_VERSION, contracts: saved.contracts.map(completeContract) }), CONTRACTS_VERSION],
   [/^years\/\d{4}\/closing$/, (storage, key, saved) => storage.write(key, {
-    ...saved, schemaVersion: CLOSING_VERSION, amounts: saved.amounts ?? [], charges: splitCharges(saved.charges ?? []), contracts: saved.contracts.map(completeContract),
+    ...saved, schemaVersion: CLOSING_VERSION, amounts: saved.amounts ?? [], charges: splitCharges(saved.charges ?? []), incomes: saved.incomes ?? [], contracts: saved.contracts.map(completeContract),
     members: saved.members.map(convertMember), houses: saved.houses.map(convertProperty), cars: saved.cars.map(convertVehicle),
   }), CLOSING_VERSION],
 ];

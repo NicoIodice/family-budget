@@ -33,9 +33,9 @@ export function summarise({ revenues, expenses }) {
   };
 }
 
-/** The part of a year that belongs to one member. */
+/** The part of a year that belongs to one member: the lines given to them in the settings, and what they receive. */
 export function forMember(data, owners, memberId) {
-  const owned = (kind) => data[kind].filter((line) => owners[`${kind}:${line.id}`] === memberId);
+  const owned = (kind) => data[kind].filter((line) => (line.memberId ?? owners[`${kind}:${line.id}`]) === memberId);
   return { revenues: owned('revenues'), expenses: owned('expenses') };
 }
 

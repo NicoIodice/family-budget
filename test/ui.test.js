@@ -63,7 +63,7 @@ test('the interface works from the landing page to the settings', async (t) => {
   await t.test('landing page in Portuguese, with every tab', () => {
     assert.equal(document.documentElement.lang, 'pt-PT');
     assert.deepEqual(texts('nav a'), ['Início', 'Visão Geral', 'Despesas Mensais', 'Tarifas', 'Veículos']);
-    assert.equal(document.querySelectorAll('.stats dd').length, 3);
+    assert.equal(document.querySelectorAll('.hero .stats dd').length, 3);
   });
 
   await t.test('overview opens on the current year with the trend and only the table of the family', async () => {
@@ -674,6 +674,57 @@ test('tariffs and the estimated bills', async (t) => {
     await until(() => /Ainda não há tarifas/.test($('#tariffs-water').textContent));
     openForm('tariff-water');
     assert.equal(input('waste').value, '0.5'); // starts with the prices of the other house
+  });
+});
+
+test('the landing page shows this month, the bills to pay and the vehicles to check', async (t) => {
+  const { url, store } = await startApp(t, { members: ['Ana'], today: `${YEAR + 1}-01-10` });
+  baseUrl = url;
+  const house = await dummyHouse(store);
+  window.location.hash = '#/home';
+  await main.start();
+  assert.match($('#to-pay').textContent, /Ainda não há contas/); // nothing was paid either
+  await store.addHouseholdItem('amounts', { houseId: house.id, kind: 'condominium', amount: 50, from: `${YEAR}-12-01`, dueDay: 8 });
+  await store.updateBill(YEAR, 'water', house.id, 11, { amount: 30 });
+  await store.addFood(YEAR + 1, { month: 0, amount: 80, description: 'Loja' });
+  const car = await dummyCar(store);
+  const entry = (date, km) => ({ carId: car.id, date, month: date.slice(0, 7), km, amount: 10 });
+  await store.addCarEntry('maintenance', { ...entry(`${YEAR}-01-10`, 1000), type: 'repair', description: '', parts: ['oil'] });
+  await store.addCarEntry('refuels', { ...entry(`${YEAR}-12-10`, 90_000), fuel: 'petrol', price: 1 });
+  await main.start();
+  const rows = () => texts('#to-pay .to-do > li');
+
+  await t.test('the month is the one of today, even when another year is shown', () => {
+    assert.equal($('#year').value, String(YEAR)); // last year is not closed
+    assert.deepEqual(texts('.hero dt'), [`Receitas · ${YEAR}`, `Despesas · ${YEAR}`, `Saldo do ano · ${YEAR}`]);
+    assert.match($('#month h2').textContent, new RegExp(`Este mês · janeiro de ${YEAR + 1}`));
+    assert.deepEqual(texts('#month .spending li > :first-child'), ['Comida', 'Condomínio']);
+    assert.equal($('#month .spending .planned').textContent.slice(0, 5), '50,00');
+  });
+
+  await t.test('a bill is paid here, with the amount that was only defined, and it can be undone', async () => {
+    assert.equal(rows().length, 2);
+    assert.match(rows()[0], /Condomínio.*Em atraso.*50,00/);
+    assert.match(rows()[1], new RegExp(`Água.*dezembro de ${YEAR}.*30,00`));
+    $('#to-pay [aria-label^="Marcar como pago: Condomínio"]').click();
+    await until(() => rows().length === 1);
+    assert.match($('.toast').textContent, /Pago: Condomínio/);
+    const paid = async () => (await store.getExpenses(YEAR + 1)).bills[`condominium-${house.id}`].months[0];
+    assert.deepEqual(await paid(), { amount: 50, paid: true });
+    $('.toast .undo').click();
+    await until(() => rows().length === 2);
+    for (const count of [1, 0]) {
+      $('#to-pay .icon-button').click();
+      await until(() => rows().length === count);
+    }
+    assert.match($('#to-pay').textContent, /Está tudo pago/);
+  });
+
+  await t.test('a part to change opens the alerts of its vehicle', async () => {
+    assert.match($('#vehicle-alerts li').textContent, /Óleo.*89.000 km.*Trocar/);
+    $('#vehicle-alerts .link').click();
+    await until(() => $('#alerts'));
+    assert.equal($('#year').value, String(YEAR + 1));
   });
 });
 

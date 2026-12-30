@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
 import { monthsInUse } from '../public/js/car.js';
-import { amountKindsOf, ADDRESS_TEXTS, amountNow, amountPeriods, billSlots, carsOf, emptyAddress, emptyTaxRecord, expectedAmounts, houseOf, houseStatus, loanOf, placeOptions, kindsClash, missingSetup, monthsBetween, oldTariffs, rentIncomeLines, servicesWithout } from '../public/js/household.js';
+import { amountKindsOf, ADDRESS_TEXTS, amountNow, amountPeriods, billSlots, billsToPay, emptyBills, carsOf, emptyAddress, emptyTaxRecord, expectedAmounts, houseOf, houseStatus, loanOf, placeOptions, kindsClash, missingSetup, monthsBetween, oldTariffs, rentIncomeLines, servicesWithout } from '../public/js/household.js';
 import { DISTRICTS, prepareCatalog, withPlaceCodes } from '../server/catalog.js';
 import { closingOf } from '../server/closing.js';
 import { migrate } from '../server/migrate.js';
@@ -468,6 +468,25 @@ test('the condominium has a last day to pay in each month', () => {
   const [slot] = billSlots(2030, { houses: [{ id: 'a', ownership: 'owned', paysCondominium: true, residents: [], from: null, to: '2030-06-30' }], contracts: [], amounts });
   assert.deepEqual(slot.due.slice(0, 7), [null, '2030-02-28', '2030-03-31', '2030-04-08', '2030-05-08', '2030-06-08', null]);
   assert.equal(slot.due[11], null); // saved before there was a last day
+});
+
+test('the bills to pay have the late ones first, and the amounts that are only defined', () => {
+  const house = { id: 'a', type: 'house', ownership: 'rented', paysCondominium: true, from: null, to: null, residents: [] };
+  const amounts = [{ houseId: 'a', kind: 'rent', amount: 500, from: '2030-01-01', to: null }, { houseId: 'a', kind: 'condominium', amount: 20, from: '2030-01-01', to: null, dueDay: 8 }];
+  const yearOf = (year, monthCount, defined, changes = {}) => {
+    const bills = Object.fromEntries(Object.entries(changes).map(([key, months]) => [key, { months: emptyBills().months.map((bill, month) => months[month] ?? bill) }]));
+    const data = { year, bills };
+    return { data, slots: billSlots(year, { houses: [house], contracts: [], amounts }, data), monthCount, defined };
+  };
+  const list = (years, today) => billsToPay(years, today).map(({ year, month, slot, amount, late, isDefined }) => [year, month, slot.kind, amount, late, isDefined]);
+  const before = yearOf(2030, 12, false, { 'rent-a': { 9: { amount: 500, paid: true }, 11: { amount: 510, paid: false } }, 'condominium-a': { 11: { amount: 20, paid: false } } });
+  const current = yearOf(2031, 1, true, { 'rent-a': { 1: { amount: 500, paid: false } } });
+  assert.deepEqual(list([before, current], '2031-01-08'), [
+    [2030, 11, 'condominium', 20, true, false], [2030, 11, 'rent', 510, false, false],
+    [2031, 0, 'condominium', 20, false, true], [2031, 0, 'rent', 500, false, true], // the last day to pay is not late, and February is still to come
+  ]);
+  assert.equal(list([current], '2031-01-09')[0][4], true);
+  assert.deepEqual(list([yearOf(2031, 1, true, { 'rent-a': { 0: { amount: 500, paid: true } }, 'condominium-a': { 0: { amount: 0, paid: false } } })], '2031-01-09'), []);
 });
 
 test('the rent is a bill while the house is rented, with the amount of each month', () => {

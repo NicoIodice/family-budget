@@ -7,7 +7,19 @@ export function takeUndo() {
   return id;
 }
 
+const reading = new Map(); // what is being read now, by address
+
+/** Reads something that several parts of a page need at the same time only once. A change makes the next ones read it again. */
+function read(url) {
+  if (!reading.has(url)) {
+    const result = request('GET', url).finally(() => { if (reading.get(url) === result) reading.delete(url); });
+    reading.set(url, result);
+  }
+  return reading.get(url);
+}
+
 async function request(method, url, body) {
+  if (method !== 'GET') reading.clear();
   let response;
   try {
     response = await fetch(url, {
@@ -20,7 +32,10 @@ async function request(method, url, body) {
   }
   const result = await response.json();
   if (!response.ok) throw new Error(result.error);
-  if (method !== 'GET') undoId = response.headers.get('X-Undo');
+  if (method !== 'GET') {
+    reading.clear(); // what started before the change ended can be old
+    undoId = response.headers.get('X-Undo');
+  }
   return result;
 }
 
@@ -34,7 +49,7 @@ export const api = {
   closeYear: (year) => request('POST', `/api/years/${year}/close`, {}),
   reopenYear: (year) => request('POST', `/api/years/${year}/reopen`, {}),
   undo: (id) => request('POST', `/api/undo/${id}`, {}),
-  expenses: (year) => request('GET', `/api/expenses/${year}`),
+  expenses: (year) => read(`/api/expenses/${year}`),
   addFood: (year, entry) => request('POST', `/api/expenses/${year}/food`, entry),
   updateFood: (year, id, entry) => request('PUT', `/api/expenses/${year}/food/${id}`, entry),
   removeFood: (year, id) => request('DELETE', `/api/expenses/${year}/food/${id}`),
@@ -57,7 +72,7 @@ export const api = {
   pendingBills: (id) => request('GET', `/api/household/contracts/${id}/pending`),
   endContract: (id, input) => request('POST', `/api/household/contracts/${id}/end`, input),
   contributions: () => request('GET', '/api/contributions'),
-  car: () => request('GET', '/api/car'),
+  car: () => read('/api/car'),
   addCar: (kind, item) => request('POST', `/api/car/${kind}`, item),
   updateCar: (kind, id, item) => request('PUT', `/api/car/${kind}/${id}`, item),
   removeCar: (kind, id) => request('DELETE', `/api/car/${kind}/${id}`),

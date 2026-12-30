@@ -151,7 +151,27 @@ body:has(.arranging) .tip { display: none; }
 .stats { display: flex; flex-wrap: wrap; gap: 20px 56px; margin-top: 28px; }
 .stats dt { color: var(--muted); }
 .stats dd { font-size: 1.6rem; font-weight: 600; }
-.tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(270px, 1fr)); gap: 16px; }
+.tiles { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 16px; }
+.panel { grid-column: span 2; }
+.panel > .muted { margin-top: 6px; }
+.panel .stats { gap: 12px 36px; margin-top: 14px; }
+.panel .stats dd { font-size: 1.25rem; }
+.spending, .to-do { display: grid; margin-top: 16px; list-style: none; }
+.spending { gap: 10px; }
+.spending li { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 2px 12px; font-variant-numeric: tabular-nums; }
+.share-bar { grid-column: 1 / -1; height: 6px; border-radius: 99px; background: var(--raised); }
+.share-bar i { display: block; min-width: 3px; height: 100%; border-radius: 99px; background: var(--accent); }
+.to-do li { display: flex; align-items: center; gap: 12px; padding-block: 8px; border-top: 1px solid var(--line); font-variant-numeric: tabular-nums; }
+.to-do .grow { flex: 1; min-width: 0; }
+.to-do .link { text-align: left; }
+.to-do .muted { font-size: 0.86rem; }
+.to-do .icon-button { flex: none; color: var(--good); }
+.to-do .icon-button:disabled { opacity: 0.5; cursor: default; }
+@media (max-width: 1100px) { .tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (max-width: 560px) {
+  .tiles { grid-template-columns: minmax(0, 1fr); }
+  .panel { grid-column: auto; }
+}
 .tile { position: relative; display: grid; gap: 8px; align-content: start; }
 .tile:hover { border-color: var(--accent); }
 .tile h2 a { color: var(--text); text-decoration: none; }
@@ -176,6 +196,8 @@ tbody tr > th:first-child { min-width: 190px; max-width: 250px; white-space: nor
 .group span, .no-lines span { position: sticky; left: 9px; }
 .no-lines th { max-width: none; color: var(--muted); font-weight: 400; }
 .total, .result > * { font-weight: 650; }
+#family th, #family td { padding-inline: 6px; }
+#family thead .total { white-space: normal; }
 .now { background: var(--soft); }
 thead th.now { border-radius: 8px 8px 0 0; background: var(--accent); color: var(--surface); font-weight: 700; }
 .negative { color: var(--danger); }

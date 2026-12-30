@@ -243,6 +243,8 @@ function scrollToSection() {
   else window.scrollTo(0, 0);
 }
 
+const onPageChange = () => render().then((shown) => shown && scrollToSection()).catch(showError);
+
 export async function start() {
   installPopups();
   state.lastPurchase = null;
@@ -251,7 +253,7 @@ export async function start() {
     // Until it is closed, last year is still the one in use.
     const end = yearEnd(state, currentDate());
     state.year = end?.canClose ? end.year : managedYear(currentDate());
-    window.addEventListener('hashchange', () => render().then((shown) => shown && scrollToSection()).catch(showError));
+    window.addEventListener('hashchange', onPageChange); // the same one is only added once, when it starts again
     await render();
   } catch (error) {
     showError(error);

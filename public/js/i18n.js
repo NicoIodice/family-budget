@@ -518,6 +518,8 @@ export const translations = {
     contractsMissing: 'Faltam os contratos deste imóvel',
     carMissing: 'Falta o veículo',
     tariffMissing: 'Faltam as tarifas deste imóvel',
+    tariffMissingOf: 'Faltam as tarifas de {name}',
+    tariffCompanyMissing: 'Falta a empresa',
     noCarHint: 'Não temos veículo (não avisar)',
     checkTariffs: 'Confirme as tarifas de {year}.',
     oldTariffs: 'Sem preços novos em {year}: {supplies}. Se mudaram, atualize-os.',
@@ -808,6 +810,7 @@ export const translations = {
       duplicateReading: 'Já existe uma leitura que conta para esse mês.',
       invalidTariff: 'Preencha todos os preços com números. As percentagens vão de 0 a 100.',
       duplicateTariff: 'Já existe uma tarifa que começa nesse dia.',
+      invalidProvider: 'Escolha a empresa.',
     },
   },
   en: {
@@ -1329,6 +1332,8 @@ export const translations = {
     contractsMissing: 'The contracts of this property are missing',
     carMissing: 'The vehicle is missing',
     tariffMissing: 'The tariffs of this property are missing',
+    tariffMissingOf: 'The tariffs of {name} are missing',
+    tariffCompanyMissing: 'The company is missing',
     noCarHint: 'We have no vehicle (do not warn)',
     checkTariffs: 'Confirm the {year} tariffs.',
     oldTariffs: 'No new prices in {year}: {supplies}. If they changed, update them.',
@@ -1619,6 +1624,7 @@ export const translations = {
       duplicateReading: 'There is already a reading that counts for that month.',
       invalidTariff: 'Fill in every price with numbers. Percentages go from 0 to 100.',
       duplicateTariff: 'There is already a tariff that starts on that day.',
+      invalidProvider: 'Choose the company.',
     },
   },
 };

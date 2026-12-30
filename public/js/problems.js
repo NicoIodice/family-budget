@@ -14,7 +14,7 @@ const FIELDS = {
   invalidCar: ['make', 'model'], vehicleKindMissing: ['vehicleKind', 'electrification'], carOwnerMissing: ['ownerId'], invalidCarYear: ['year'],
   petrolAndDiesel: ['fuels'], hybridNeedsFuel: ['fuels'], gasNeedsFuel: ['fuels'], carFuelMissing: ['fuels'], fuelInUse: ['fuels', 'lpgSince'], electricTooOld: ['electrification', 'year'], invalidLpgYear: ['lpgSince'],
   plateTooOld: ['plate'], duplicatePlate: ['plate'], invalidRegistrationDate: ['registeredOn'], partsNeedKm: ['km'], invalidCostType: ['type'],
-  invalidItems: ['itemName', 'itemQuantity', 'itemPrice', 'itemAmount'], itemAmountMissing: ['itemAmount'], duplicateReading: ['billMonth'], duplicateTariff: ['from'],
+  invalidItems: ['itemName', 'itemQuantity', 'itemPrice', 'itemAmount'], itemAmountMissing: ['itemAmount'], duplicateReading: ['billMonth'], duplicateTariff: ['from'], invalidProvider: ['provider'],
 };
 /** Any number of the form can be the wrong one. */
 const NUMBERS = ['invalidReading', 'invalidTariff'];

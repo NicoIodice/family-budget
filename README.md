@@ -46,7 +46,7 @@ Data folder, with each kind of data in its own file:
 | `years/<year>/readings-<kind>.json` | The meter readings whose bill counts for the year |
 | `years/<year>/vehicle-refuels.json`, `vehicle-maintenance.json` | The costs of the vehicles that count for the year |
 | `years/<year>/closing.json` | What was calculated when the year was closed, which no longer changes |
-| `tariffs/<supply>.json` | The prices of water, electricity and gas of each property, with the date each started |
+| `tariffs/<supply>.json` | The prices of water, electricity and gas of each property, with their company and the date each started |
 | `backup/<date>/` | A copy of everything, made before a folder of an earlier version is converted |
 
 `server/store.js` holds what the application can do with the data. `server/storage/json-files.js` is the adapter that keeps it in files; a database needs another adapter with the same five functions. `server/history.js` remembers the last changes so that they can be undone, until the application stops. `server/migrate.js` converts folders of earlier versions when the application starts.

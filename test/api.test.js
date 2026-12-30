@@ -191,13 +191,17 @@ test('tariffs are saved in one file per supply, and invalid ones are refused', a
   assert.equal(added.status, 201);
   const { id } = await added.json();
   assert.deepEqual(await readdir(path.join(dataDir, 'tariffs')), ['gas.json']);
-  const changed = { houseId, from: '2030-02-01', values: { ...tariff.values, energy: 0.123456 } };
+  const changed = { houseId, from: '2030-02-01', provider: 'Gás de Teste', values: { ...tariff.values, energy: 0.123456 } };
   assert.equal((await send(`${url}/api/tariffs/gas/${id}`, 'PUT', changed)).status, 200);
   const tariffs = await (await fetch(`${url}/api/tariffs`)).json();
   assert.deepEqual(tariffs, { water: [], electricity: [], gas: [{ id, ...changed }] });
 
+  const { providers } = await store.getCatalog();
+  assert.deepEqual(providers.find(({ name }) => name === 'Gás de Teste')?.kinds, ['gas']); // offered the next time
+
   const cases = [
     ['gas', changed, 409, 'duplicateTariff'],
+    ['gas', { ...tariff, provider: ' ' }, 400, 'invalidProvider'],
     ['gas', { ...tariff, from: '' }, 400, 'invalidDate'],
     ['gas', { ...tariff, values: { ...tariff.values, energy: null } }, 400, 'invalidTariff'],
     ['gas', { ...tariff, values: { ...tariff.values, discount: 101 } }, 400, 'invalidTariff'],

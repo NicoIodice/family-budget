@@ -291,6 +291,7 @@ export function createHousehold(storage, exclusive, usage) {
 
   return {
     getCatalog: catalog.getCatalog,
+    learnProvider: (name, kind) => exclusive(() => catalog.learnProvider(name, kind)),
     getMembers: () => lists.members.all(),
 
     getHousehold,

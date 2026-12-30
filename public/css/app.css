@@ -235,6 +235,9 @@ input.cell { min-height: 28px; padding: 0 4px; border-color: var(--line); border
 .details h3 { flex: 1; margin: 0; }
 .details tr > th:first-child { background: var(--raised); }
 .tariffs { width: auto; }
+.of-company { color: var(--muted); font-weight: 400; }
+h2 .of-company { margin-left: 10px; font-size: 0.95rem; }
+th .of-company { display: block; font-size: 0.82rem; }
 /* An option that is on or off. */
 .switch { display: flex; align-items: center; gap: 10px; width: fit-content; min-height: 44px; margin: 8px 0 14px; cursor: pointer; }
 .switch input[type='checkbox'] { position: relative; flex: none; width: 44px; height: 24px; min-height: 0; margin: 0; padding: 0; border: 1px solid var(--muted); border-radius: 12px; background: var(--raised); appearance: none; cursor: pointer; }
@@ -350,8 +353,6 @@ select:disabled::picker-icon { display: none; }
 .key .compared { background: var(--compared); }
 
 /* Household */
-.people { display: grid; gap: 8px; margin-top: 10px; list-style: none; }
-.people li { display: flex; flex-wrap: wrap; gap: 2px 24px; }
 .item { margin-top: 16px; padding: 16px; border: 1px solid var(--line); border-radius: 12px; }
 .item-head { display: flex; align-items: center; gap: 8px; }
 .item h3 { margin: 0; font-size: 1.05rem; }

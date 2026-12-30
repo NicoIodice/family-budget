@@ -170,12 +170,13 @@ export function validateBill(input, current) {
   return next;
 }
 
-/** The prices of one supply from a date on. Only one tariff can start on a date. */
+/** The prices of a company for one supply, from a date on. Only one tariff can start on a date. */
 export function validateTariff(supply, input, others) {
   if (!isObject(input) || !isObject(input.values)) throw new ValidationError('invalidTariff');
   const from = validateDate(input.from);
   if (!from) throw new ValidationError('invalidDate');
   if (others.some((other) => other.from === from)) throw new ValidationError('duplicateTariff', 409);
+  const provider = validateText(input.provider, 100, 'invalidProvider', { required: true });
   const { fields, optional } = SUPPLIES[supply];
   const values = Object.fromEntries(fields.map((field) => {
     const value = input.values[field] ?? null;
@@ -185,7 +186,7 @@ export function validateTariff(supply, input, others) {
     }
     return [field, value];
   }));
-  return { from, values };
+  return { from, provider, values };
 }
 
 function validateText(value, maximum, code, { required = false } = {}) {

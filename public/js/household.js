@@ -201,9 +201,9 @@ export function billSlots(year, { houses, contracts, amounts: saved = [], loans 
     const own = contracts.filter((contract) => contract.houseId === house.id && contract.kind === kind).toSorted((a, b) => a.from.localeCompare(b.from));
     const defined = amountPeriods(amounts, house.id, kind);
     const periods = {
-      condominium: [house].filter((item) => item.paysCondominium),
+      condominium: house.paysCondominium ? defined : [], // only while there is an amount
       // After the house is bought, only the rents that ended count.
-      mortgage: defined, // only while there is an amount
+      mortgage: defined,
       rent: defined.filter(({ to }) => house.ownership === 'rented' || to),
     }[kind] ?? own;
     // Nothing is paid after a house is left or sold. The rent also needs the house to be there already.
@@ -266,13 +266,20 @@ const suppliesOf = (house, contracts, today) => [...new Set(contracts
 
 const tariffsFor = (tariffs, supply, house) => tariffs[supply].filter((tariff) => tariff.houseId === house.id);
 
+/** The company that sells water, electricity or gas to a house on a day, by its contracts. Null without one. */
+export const supplierOf = (contracts, houseId, supply, day) =>
+  contracts.find((contract) => contract.houseId === houseId && covers(contract.kind).includes(supply) && isCurrent(day)(contract))?.provider ?? null;
+/** Prices are of a company: those of the one before do not count for the next. Before, the company was not kept. */
+const hasPricesOf = (own, provider) => own.some((tariff) => !tariff.provider || isSameCompany(tariff, { provider }));
+
 const notSold = (houses, today) => houses.filter(({ to }) => !to || to >= today);
 /** The homes without any contract today. */
 export const homesWithoutContracts = ({ houses, contracts }, today) =>
   notSold(houses, today).filter((house) => isHome(house) && !contracts.some((contract) => contract.houseId === house.id && isCurrent(today)(contract)));
-/** The tariffs that the contracts of today need and do not exist: [{ houseId, supply }]. */
+/** The tariffs that the contracts of today need and do not exist: [{ houseId, supply, provider }]. */
 export const missingTariffs = ({ houses, contracts, tariffs }, today) => notSold(houses, today).flatMap((house) =>
-  suppliesOf(house, contracts, today).filter((supply) => !tariffsFor(tariffs, supply, house).length).map((supply) => ({ houseId: house.id, supply })));
+  suppliesOf(house, contracts, today).map((supply) => ({ houseId: house.id, supply, provider: supplierOf(contracts, house.id, supply, today) }))
+    .filter(({ supply, provider }) => !hasPricesOf(tariffsFor(tariffs, supply, house), provider)));
 
 /**
  * What must exist before the bills can be checked, in the order it is added: members, houses, cars, contracts and

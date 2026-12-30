@@ -517,7 +517,7 @@ test('the expenses page', async (t) => {
 
   await t.test('shows every table of the current year, empty', () => {
     assert.equal($('#year').value, String(YEAR));
-    assert.deepEqual(texts('#view .card h2'), ['Imóvel', 'Resumo', 'Comida', 'Luz e gás · Energia Exemplo', 'Água · Águas Exemplo', 'Tv/Net/Voz · Rede Exemplo', 'Condomínio']);
+    assert.deepEqual(texts('#view .card h2'), ['Resumo', 'Comida', 'Luz e gás · Energia Exemplo', 'Água · Águas Exemplo', 'Tv/Net/Voz · Rede Exemplo', 'Condomínio']);
     assert.equal(document.querySelectorAll('#food tbody tr').length, 1);
     assert.deepEqual(texts('#food thead th').slice(-2), ['Total do ano', 'Média mensal']); // the years are only compared in the charts
     assert.equal($('#compare-year'), null);
@@ -612,12 +612,14 @@ test('tariffs and the estimated bills', async (t) => {
   await t.test('a tariff is added, and the next one starts with its prices', async () => {
     assert.match($('#tariffs-water .todo').textContent, /Faltam as tarifas/);
     openForm('tariff-water');
+    assert.equal(input('provider').value, 'Águas Exemplo'); // the company of the contract
     const { from, values } = dummyTariff('water', `${YEAR}-01-01`);
     input('from').value = from;
     for (const [name, value] of Object.entries(values)) input(name).value = String(value);
     fire($('#tariff-water-form'), 'submit');
     await until(() => document.querySelectorAll('#tariffs-water thead .link').length === 1);
 
+    assert.match($('#tariffs-water h2').textContent, /Água.*Águas Exemplo/);
     openForm('tariff-water');
     assert.equal(input('waste').value, '0.5');
     input('from').value = `${YEAR}-05-10`;
@@ -664,7 +666,7 @@ test('tariffs and the estimated bills', async (t) => {
     const estimate = row('Valor estimado').children[4].firstChild;
     const { tariffsOf, withEstimates } = await import('../public/js/tariffs.js');
     const { total } = withEstimates('water', (await store.getExpenses(YEAR)).readings[water], tariffsOf(await store.getTariffs(), houseId))[1].estimate;
-    assert.match($(`#${water} .used-tariffs`).textContent, new RegExp(`Água: desde 01/01/${YEAR % 100}`));
+    assert.match($(`#${water} .used-tariffs`).textContent, new RegExp(`Água: Águas Exemplo desde 01/01/${YEAR % 100}`));
     assert.equal(estimate.textContent, total.toFixed(2).replace('.', ','));
     assert.equal(row('Cobrado menos estimado').children[4].firstChild.className, 'status bad');
     assert.equal($(`#${water}-details`).children.length, 0);
@@ -1204,6 +1206,7 @@ test('cards can be moved', async (t) => {
   const { url, store } = await startApp(t, { years: [dummyYear(YEAR)] });
   baseUrl = url;
   const { id: houseId } = await dummyHouse(store);
+  await store.addHouseholdItem('amounts', { houseId, kind: 'condominium', amount: 40, dueDay: 8, from: `${YEAR}-01-01` });
   const [energy, water, telecom, condominium] = ['energy', 'water', 'telecom', 'condominium'].map((kind) => `${kind}-${houseId}`);
   const cards = () => [...document.querySelectorAll('#view .card')].map((card) => card.id);
   const saved = async () => (await store.getConfig()).preferences.cards;
@@ -1227,12 +1230,12 @@ test('cards can be moved', async (t) => {
 
   await t.test('with the arrow keys, keeping what is typed in a form', async () => {
     await go('monthly');
-    assert.deepEqual(cards(), ['people', 'summary', 'food', energy, water, telecom, condominium]);
+    assert.deepEqual(cards(), ['summary', 'food', energy, water, telecom, condominium]);
     $(`#${energy}-0`).value = '12';
     press(water, 'ArrowUp');
     press(water, 'ArrowUp');
-    assert.deepEqual(cards(), ['people', 'summary', water, 'food', energy, telecom, condominium]);
-    assert.match($(`#${water} .move`).getAttribute('aria-label'), /Água · Águas Exemplo, posição 3 de 7/);
+    assert.deepEqual(cards(), ['summary', water, 'food', energy, telecom, condominium]);
+    assert.match($(`#${water} .move`).getAttribute('aria-label'), /Água · Águas Exemplo, posição 2 de 6/);
     assert.equal($(`#${energy}-0`).value, '12');
     await untilSaved('monthly', cards());
   });
@@ -1256,7 +1259,7 @@ test('cards can be moved', async (t) => {
 
   await t.test('and the original order can be restored', async () => {
     choose(water, 'Repor a ordem original');
-    assert.deepEqual(cards(), ['people', 'summary', 'food', energy, water, telecom, condominium]);
+    assert.deepEqual(cards(), ['summary', 'food', energy, water, telecom, condominium]);
     await untilSaved('monthly', undefined);
   });
 
@@ -2145,20 +2148,20 @@ test('the profile: members, houses, contracts and cars', async (t) => {
     assert.deepEqual([january('Água'), january('Comida')], ['15,00', '9,00']);
     assert.ok($('#car'));
     const choose = async (id) => {
+      const before = $('#summary');
       $('#house').value = id;
       fire($('#house'), 'change');
-      const names = { [flat.id]: 'Casa B', [house.id]: 'Casa <b>', '': 'Casa <b>,Casa B' };
-      await until(() => texts('.people strong').join() === names[id]);
+      await until(() => $('#summary') && $('#summary') !== before);
+      assert.equal($('#house').value, id);
     };
     await choose(flat.id);
     assert.deepEqual([january('Água'), january('Comida')], ['5,00', '2,00']);
-    assert.match($('.people').textContent, /Casa B.*Rui.*–/);
     assert.equal($('#car'), null);
     open('food');
     assert.equal(input('food', 'houseId').value, flat.id);
     leaveDialog();
     await choose(house.id);
-    assert.match($('.people').textContent, /Ana.*Renault Clio/);
+    assert.ok($('#car'));
     assert.deepEqual([january('Água'), january('Comida')], ['10,00', '7,00']);
     await choose('');
   });

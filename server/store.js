@@ -14,6 +14,7 @@ import {
   validatePreferences, validateReading, validateRefuel, validateTariff, validateYear,
 } from './schema.js';
 
+export const TARIFFS_VERSION = 2; // version 2 added the company
 const FOOD_VERSION = 4;
 /** Converts purchases saved by earlier versions. Version 2 added the lines of each receipt, version 3 who paid, and version 4 the VAT of each line. */
 function upgradeFood(saved) {
@@ -171,7 +172,12 @@ export function createStore(adapter) {
 
   const updateTariffs = async (supply, change) => {
     if (!Object.hasOwn(SUPPLIES, supply)) throw new ValidationError('notFound', 404);
-    return edit(`tariffs/${supply}`, (saved) => saved ?? { schemaVersion: 1, supply, tariffs: [] }, change);
+    return edit(`tariffs/${supply}`, (saved) => saved ?? { schemaVersion: TARIFFS_VERSION, supply, tariffs: [] }, change);
+  };
+  /** A company typed by hand is offered the next time. */
+  const learnSupplier = async (supply, tariff) => {
+    await household.learnProvider(tariff.provider, supply);
+    return tariff;
   };
 
   const meterList = (kind) => {
@@ -402,22 +408,22 @@ export function createStore(adapter) {
       return Object.fromEntries(await Promise.all(supplies.map(async (supply) => [supply, await tariffsIn(supply)])));
     },
 
-    /** A tariff belongs to a house. */
+    /** A tariff belongs to a house, and has the prices of a company. */
     async addTariff(supply, input) {
       const houseId = await checkHouse(input?.houseId);
-      return updateTariffs(supply, (data) => {
+      return learnSupplier(supply, await updateTariffs(supply, (data) => {
         const others = data.tariffs.filter(ofHouse(houseId));
         const tariff = { id: randomUUID(), houseId, ...validateTariff(supply, input, others) };
         data.tariffs.push(tariff);
         return tariff;
-      });
+      }));
     },
 
-    updateTariff: (supply, id, input) => updateTariffs(supply, (data) => {
+    updateTariff: async (supply, id, input) => learnSupplier(supply, await updateTariffs(supply, (data) => {
       const tariff = find(data.tariffs, id);
       const others = data.tariffs.filter((item) => item !== tariff && ofHouse(tariff.houseId ?? null)(item));
       return Object.assign(tariff, validateTariff(supply, input, others));
-    }),
+    })),
 
     removeTariff: (supply, id) => updateTariffs(supply, (data) => {
       data.tariffs.splice(data.tariffs.indexOf(find(data.tariffs, id)), 1);

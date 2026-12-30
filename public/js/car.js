@@ -217,11 +217,6 @@ export function partAlerts(car, data) {
   });
 }
 
-/** The parts to change, and then those to look at, of every vehicle in use: the alerts of partAlerts() with their car. */
-export const partsToCheck = ({ cars, ...data }) => cars.filter(({ endedOn }) => !endedOn)
-  .flatMap((car) => partAlerts(car, data).filter(({ status }) => status === 'bad' || status === 'warning').map((alert) => ({ ...alert, car })))
-  .toSorted((a, b) => (a.status === b.status ? b.used / b.limit - a.used / a.limit : a.status.localeCompare(b.status)));
-
 /** Refuels, litres, cost and average price of each fuel. The average only uses refuels with a known price. */
 export function fuelSummary(refuels) {
   return FUELS.map((fuel) => {

@@ -2,7 +2,6 @@ export const translations = {
   'pt-PT': {
     appName: 'Orçamento Familiar',
     tabs: {
-      home: 'Início',
       overview: 'Visão Geral',
       monthly: 'Despesas Mensais',
       tariffs: 'Tarifas',
@@ -10,14 +9,6 @@ export const translations = {
       closing: 'Fecho do ano',
       profile: 'Perfil',
       settings: 'Definições',
-    },
-    about: {
-      overview: 'Receitas, despesas e saldo, mês a mês.',
-      monthly: 'Supermercado, água, luz, gás e outras contas do mês.',
-      tariffs: 'Preços da água, luz e gás, e como mudaram.',
-      car: 'Combustível, manutenção, impostos e alertas.',
-      profile: 'Quem são e o que têm: família, imóveis, contratos e veículos.',
-      settings: 'Idioma, modo, cor e tempo dos avisos.',
     },
     navigation: 'Navegação principal',
     language: 'Idioma',
@@ -27,7 +18,6 @@ export const translations = {
     moveDown: 'Mover para baixo',
     moveFirst: 'Mover para o início',
     normalOrder: 'Repor a ordem original',
-    welcome: 'O dinheiro da família, num só lugar.',
     today: 'Data atual',
     year: 'Ano',
     closedOption: '{year} (fechado)',
@@ -36,19 +26,6 @@ export const translations = {
     revenues: 'Receitas',
     expenses: 'Despesas',
     available: 'Saldo do mês',
-    yearBalance: 'Saldo do ano',
-    monthNow: 'Este mês · {month}',
-    monthEmpty: 'Ainda não há receitas nem despesas neste mês.',
-    otherExpenses: 'Outras despesas',
-    toPay: 'Por pagar',
-    toPayHint: 'Contas até este mês, incluindo os valores definidos no perfil. Ao marcar uma como paga, o valor fica escrito nas Despesas Mensais.',
-    noBillsYet: 'Ainda não há contas até este mês.',
-    allPaid: 'Está tudo pago até este mês.',
-    markPaid: 'Marcar como pago',
-    billPaid: 'Pago: {name}',
-    moreBills: 'Mais contas ({count})',
-    vehicleAlerts: 'Veículos a verificar',
-    kmSinceChange: '{used} km desde a última troca, com limite de {limit} km',
     availableHint: 'Receitas menos despesas. As poupanças contam como despesa.',
     total: 'Total do ano',
     average: 'Média mensal',
@@ -821,7 +798,6 @@ export const translations = {
   en: {
     appName: 'Family Budget',
     tabs: {
-      home: 'Home',
       overview: 'Overview',
       monthly: 'Monthly Expenses',
       tariffs: 'Tariffs',
@@ -829,14 +805,6 @@ export const translations = {
       closing: 'Year closing',
       profile: 'Profile',
       settings: 'Settings',
-    },
-    about: {
-      overview: 'Revenues, expenses and balance, month by month.',
-      monthly: 'Groceries, water, electricity, gas and other monthly bills.',
-      tariffs: 'Water, electricity and gas prices, and how they changed.',
-      car: 'Fuel, maintenance, taxes and alerts.',
-      profile: 'Who you are and what you have: family, properties, contracts and vehicles.',
-      settings: 'Language, mode, colour and time of the messages.',
     },
     navigation: 'Main navigation',
     language: 'Language',
@@ -846,7 +814,6 @@ export const translations = {
     moveDown: 'Move down',
     moveFirst: 'Move to the start',
     normalOrder: 'Restore the original order',
-    welcome: 'The family money, in one place.',
     today: 'Current date',
     year: 'Year',
     closedOption: '{year} (closed)',
@@ -855,19 +822,6 @@ export const translations = {
     revenues: 'Revenues',
     expenses: 'Expenses',
     available: 'Monthly balance',
-    yearBalance: 'Balance of the year',
-    monthNow: 'This month · {month}',
-    monthEmpty: 'There are no revenues or expenses in this month yet.',
-    otherExpenses: 'Other expenses',
-    toPay: 'To pay',
-    toPayHint: 'Bills until this month, including the amounts defined in the profile. Marking one as paid writes its amount in Monthly Expenses.',
-    noBillsYet: 'There are no bills until this month yet.',
-    allPaid: 'Everything is paid until this month.',
-    markPaid: 'Mark as paid',
-    billPaid: 'Paid: {name}',
-    moreBills: 'More bills ({count})',
-    vehicleAlerts: 'Vehicles to check',
-    kmSinceChange: '{used} km since the last change, with a limit of {limit} km',
     availableHint: 'Revenues minus expenses. Savings count as an expense.',
     total: 'Year total',
     average: 'Monthly average',
@@ -1647,7 +1601,7 @@ export function setLanguage(value) {
 
 const lookup = (key) => key.split('.').reduce((node, part) => node?.[part], translations[language]);
 
-/** Translates a key such as "tabs.home" and fills in placeholders such as {name}. */
+/** Translates a key such as "tabs.overview" and fills in placeholders such as {name}. */
 export function t(key, values = {}) {
   const text = lookup(key);
   if (typeof text !== 'string') return key;

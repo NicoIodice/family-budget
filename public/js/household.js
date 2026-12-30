@@ -250,24 +250,6 @@ export function withDefined(data, slots) {
   return { data: { ...data, bills }, planned };
 }
 
-/**
- * What is still to be paid, with the late bills first and then the oldest: [{ year, month, slot, amount, due, late, isDefined }].
- * Each year is { data, slots, monthCount, defined }: its first months count, and "defined" adds the amounts of the profile
- * that were not written yet (isDefined). A bill is late after the last day to pay, when it has one.
- */
-export function billsToPay(years, today) {
-  const bills = years.flatMap(({ data, slots, monthCount, defined }) => {
-    const { data: filled, planned } = withDefined(data, slots);
-    return slots.flatMap((slot) => filled.bills[slot.key].months.slice(0, monthCount).flatMap(({ amount, paid }, month) => {
-      const isDefined = planned[slot.key][month];
-      if (!(amount > 0) || paid || (isDefined && !defined)) return [];
-      const due = slot.due?.[month] ?? null;
-      return [{ year: data.year, month, slot, amount, due, late: due !== null && due < today, isDefined }];
-    }));
-  });
-  return bills.toSorted((a, b) => b.late - a.late || a.year - b.year || a.month - b.month || (a.due ?? '9').localeCompare(b.due ?? '9'));
-}
-
 /** The rent received from each house in a year, as lines of revenue: { id, house, values }. It stops when the house is sold. */
 export const rentIncomeLines = (year, { houses, amounts = [] }) => houses.flatMap((house) => {
   const owned = monthsBetween(year, { to: house.to });

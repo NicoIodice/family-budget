@@ -8,15 +8,13 @@ import { showProblem } from './problems.js';
 import { carView } from './views/car.js';
 import { closedNotice, closingView, notices } from './views/closing.js';
 import { expensesView } from './views/expenses.js';
-import { homeView } from './views/home.js';
 import { overviewView } from './views/overview.js';
 import { profileView } from './views/profile.js';
 import { settingsView } from './views/settings.js';
 import { tariffsView } from './views/tariffs.js';
 
-// To add a page: create its view and register it here.
+// To add a page: create its view and register it here. The overview is the one that opens first.
 export const PAGES = {
-  home: homeView,
   overview: overviewView,
   monthly: expensesView,
   tariffs: tariffsView,
@@ -26,7 +24,7 @@ export const PAGES = {
   closing: closingView,
 };
 const NOT_IN_MENU = ['profile', 'settings', 'closing'];
-const YEAR_PAGES = ['home', 'overview', 'monthly', 'car', 'closing']; // the year in the header only matters in these
+const YEAR_PAGES = ['overview', 'monthly', 'car', 'closing']; // the year in the header only matters in these
 
 // The year is the one in the header. Without a houseId, the expenses show every house together.
 const state = { config: null, household: null, pictures: null, years: [], expenseYears: [], year: null, compareYear: null, expensesAs: 'tables', houseId: null, tariffHouse: null, tariffChanges: false, carId: null, today: null, noticeHidden: false, lastPurchase: null };
@@ -39,7 +37,7 @@ const currentDate = () => (state.today ? new Date(`${state.today}T12:00:00`) : n
 
 const currentPage = () => {
   const page = location.hash.replace(/^#\/?/, '');
-  return Object.hasOwn(PAGES, page) ? page : 'home';
+  return Object.hasOwn(PAGES, page) ? page : 'overview';
 };
 
 function applyPreferences() {
@@ -114,7 +112,7 @@ const ICONS = {
 function header(page) {
   const link = (name) => h('a', { href: `#/${name}`, 'aria-current': name === page ? 'page' : null }, t(`tabs.${name}`));
   return [
-    h('a', { class: 'brand', href: '#/home' }, h('img', { src: '/icon.svg', alt: '', width: 30, height: 30 }), h('span', {}, t('appName'))),
+    h('a', { class: 'brand', href: '#/overview' }, h('img', { src: '/icon.svg', alt: '', width: 30, height: 30 }), h('span', {}, t('appName'))),
     h('nav', { 'aria-label': t('navigation') }, Object.keys(PAGES).filter((name) => !NOT_IN_MENU.includes(name)).map(link)),
     YEAR_PAGES.includes(page) && h('label', { class: 'year' }, h('span', {}, t('year')),
       h('select', { id: 'year', onchange: ({ target }) => selectYear(Number(target.value)) }, yearsToChoose(state, currentDate()).map((year) =>
@@ -226,7 +224,7 @@ export async function render() {
   if (choosingYear) document.getElementById('year')?.focus();
   document.getElementById('notice').replaceChildren(...[...shownNotices, closing && page !== 'closing' && closedNotice(context)].filter(Boolean));
   const current = document.querySelector('nav [aria-current]');
-  if (current) current.parentElement.scrollLeft = current.offsetLeft - (current.parentElement.clientWidth - current.offsetWidth) / 2;
+  if (current) current.parentElement.scrollLeft = current.offsetLeft - current.parentElement.offsetLeft - (current.parentElement.clientWidth - current.offsetWidth) / 2;
   if (page !== 'closing') {
     const layout = page === 'monthly' && state.expensesAs === 'charts' ? 'charts' : page;
     movableCards(content, state.config.preferences.cards[layout], (ids) => saveOrder(layout, ids));

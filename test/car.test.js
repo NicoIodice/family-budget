@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { carProblem, costTotals, currentKm, electrificationsOf, fuelSummary, fuelsInYear, fuelsOf, parsePlate, parsePrice, parseRegistrationNumber, partAlerts, partsOf, partsToCheck, powertrain, savedPlate, searchMaintenance, totalsByMonth, withDistances } from '../public/js/car.js';
+import { carProblem, costTotals, currentKm, electrificationsOf, fuelSummary, fuelsInYear, fuelsOf, parsePlate, parsePrice, parseRegistrationNumber, partAlerts, partsOf, powertrain, savedPlate, searchMaintenance, totalsByMonth, withDistances } from '../public/js/car.js';
 
 const refuel = (fuel, date, km, more) => ({ carId: 'a', fuel, date, month: date.slice(0, 7), km, price: 1, amount: 10, ...more });
 
@@ -87,14 +87,4 @@ test('alerts count from the last change of each part', () => {
   data.refuels[0].km = 115_000;
   assert.equal(partAlerts(car, data).find(({ part }) => part === 'oil').status, 'bad');
   assert.ok(!partsOf(car).includes('lpgFilter'));
-});
-
-test('the parts to change come before those to look at, only of the vehicles in use', () => {
-  const car = (id, more) => ({ id, fuels: ['petrol'], limits: { brakes: 9000 }, ...more });
-  const change = (carId, km, ...parts) => ({ carId, date: '2030-01-01', km, parts });
-  const data = { cars: [car('a'), car('b'), car('c', { endedOn: '2030-06-01' })],
-    refuels: ['a', 'b', 'c'].map((carId) => ({ ...refuel('petrol', '2030-05-01', 114_000), carId })),
-    maintenance: [change('a', 100_000, 'oil'), change('b', 104_000, 'brakes'), change('b', 113_000, 'oil'), change('c', 1000, 'brakes')] };
-  assert.deepEqual(partsToCheck(data).map(({ car: { id }, part, status }) => [id, part, status]), [['b', 'brakes', 'bad'], ['a', 'oil', 'warning']]);
-  assert.deepEqual(partsToCheck({ cars: [], refuels: [], maintenance: [] }), []);
 });

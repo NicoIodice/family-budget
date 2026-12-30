@@ -24,7 +24,7 @@ function receivedIn(year, { state, closing }) {
  * already has its expenses and what each member receives. The others have what is defined in the profile and what is typed
  * in the other pages, so nothing is counted twice.
  */
-export async function readOverview(year, { state, now, closing }) {
+async function readOverview(year, { state, now, closing }) {
   const data = state.years.includes(year) ? await api.year(year) : { year, revenues: receivedIn(year, { state, closing }), expenses: await expensesOfYear(year, { state, now, closing }) };
   const rents = rentIncomeLines(year, closing ?? state.household).map(({ id, house, values }) => ({ id, name: t('rentFrom', { name: house.name }), group: t('rentsReceived'), values }));
   return { ...data, revenues: [...data.revenues, ...rents] };
@@ -67,7 +67,7 @@ function budgetTable(title, data, currentMonth) {
 
 const pageLinks = (...pages) => pages.flatMap((page, index) => [index > 0 && ' · ', h('a', { href: `#/${page}` }, t(`tabs.${page}`))]);
 
-export const hasLines = ({ revenues, expenses }) => revenues.length + expenses.length > 0;
+const hasLines = ({ revenues, expenses }) => revenues.length + expenses.length > 0;
 
 /** What is left each month. Without months that have both sides there is no line, so it says what is missing. */
 function trendCard(data, currentMonth) {

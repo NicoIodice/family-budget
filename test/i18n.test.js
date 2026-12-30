@@ -15,7 +15,7 @@ test('both languages have the same texts and placeholders', () => {
 
 test('texts, numbers and months follow the language', () => {
   setLanguage('pt-PT');
-  assert.equal(t('tabs.home'), 'Início');
+  assert.equal(t('tabs.overview'), 'Visão Geral');
   assert.match(formatNumber(1940), /^1\s940,00$/);
   assert.equal(monthName(1), 'fev');
   setLanguage('en');
@@ -23,7 +23,7 @@ test('texts, numbers and months follow the language', () => {
   assert.equal(formatNumber(null), '–');
   assert.equal(errorText(new Error('unknown')), translations.en.errors.serverError);
   setLanguage('unknown');
-  assert.equal(t('tabs.home'), 'Início');
+  assert.equal(t('tabs.overview'), 'Visão Geral');
 });
 
 test('no text has the name of another one, which would take its place', async () => {

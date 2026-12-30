@@ -1,11 +1,11 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import {
-  average, billMonth, compareAverages, expenseTotals, forMember, itemTotals, missingData, monthlyTotals, yearsToChoose,
-  budgetMonth, managedMonth, monthsSoFar, monthsToCheck, parseAmount, searchItems,
-  sum, summarise, withConsumption, yearEnd,
+  average, billMonth, compareAverages, expenseTotals, itemTotals, missingData, monthlyTotals, yearsToChoose,
+  budgetMonth, managedMonth, managedYear, monthsSoFar, monthsToCheck, parseAmount, searchItems,
+  sum, summarise, vatOfItems, withConsumption, yearEnd,
 } from '../public/js/budget.js';
-import { axisTicks } from '../public/js/chart.js';
+import { axisTicks, trendTicks } from '../public/js/chart.js';
 import { dummyYear } from './helpers/dummy.js';
 
 const line = (...start) => ({ values: [...start, ...Array(12 - start.length).fill(null)] });
@@ -33,16 +33,16 @@ test('available money is empty when revenues or expenses are missing', () => {
   assert.deepEqual(available.slice(0, 3), [6, null, null]);
 });
 
-test('a member only gets the lines assigned to them', () => {
-  const own = forMember(dummyYear(2030), { 'revenues:vencimento-ana': 'a', 'expenses:casa': 'b' }, 'a');
-  assert.deepEqual(own.revenues.map((item) => item.id), ['vencimento-ana']);
-  assert.deepEqual(own.expenses, []);
-});
-
 test('the years to choose have data, are the current one, or are being shown', () => {
   const now = new Date('2030-05-01T12:00:00');
   assert.deepEqual(yearsToChoose({ years: [2028, 2029], expenseYears: [2029, 2031], year: 2027 }, now), [2031, 2030, 2029, 2028, 2027]);
   assert.deepEqual(yearsToChoose({ years: [], expenseYears: [], year: 2030 }, now), [2030]);
+  assert.deepEqual(yearsToChoose({ years: [], expenseYears: [], year: 2030 }, new Date(2030, 11, 25)), [2031, 2030]);
+});
+
+test('the axis of the trend is the same above and below zero', () => {
+  for (const values of [[], [120, -700], [5000, -5000]]) assert.deepEqual(trendTicks(values), [-5000, -2500, 0, 2500, 5000]);
+  assert.deepEqual(trendTicks([100, -5200]), [-10000, -5000, 0, 5000, 10000]);
 });
 
 test('chart axis covers the data and includes zero', () => {
@@ -101,7 +101,7 @@ test('consumption is the difference to the previous reading', () => {
   assert.deepEqual(energy[1].consumption, { electricity: 16, gas: null });
 });
 
-test('ingredients are found by word and by date of purchase', () => {
+test('products are found by word, by month of the budget and by day', () => {
   const item = (name, amount, quantity = null, unit = 'un') => ({ name, amount, quantity, unit, price: null });
   const receipts = [
     { id: 'a', year: 2030, month: 0, date: '2029-12-30', items: [item('Maçã Golden', 2, 1.5, 'kg'), item('Pão', 1, 4)] },
@@ -111,11 +111,18 @@ test('ingredients are found by word and by date of purchase', () => {
   const names = (search) => searchItems(receipts, search).map((found) => found.item.name);
   assert.deepEqual(names({ text: 'maca' }), ['Maçã', 'MACA vermelha', 'Sumo de maçã', 'Doce de maçã', 'Maçã Golden']);
   assert.deepEqual(names({ text: ' golden  MAÇÃ ' }), ['Maçã Golden']);
-  assert.deepEqual(names({ text: 'maçã', year: 2029 }), ['Maçã Golden']);
+  assert.deepEqual(names({ text: 'maçã', year: 2029 }), []); // its date is of 2029, but it counts for January 2030
+  assert.deepEqual(names({ year: 2030, month: 1, oldestFirst: true }), ['Maçã Golden', 'Pão']);
+  assert.equal(names({ oldestFirst: true })[0], 'Maçã Golden');
   assert.deepEqual(names({ text: 'maçã', year: 2030, month: 5 }), ['Maçã']);
   assert.deepEqual(names({ month: 3, day: 5 }).length, 3);
   assert.deepEqual(names({ text: 'maçã', day: 6 }), []);
   assert.deepEqual(itemTotals(searchItems(receipts, { text: 'maçã' })), { amount: 12.5, quantities: { kg: 4.5, un: 1 }, purchases: 3 });
+});
+
+test('the VAT of a shopping list is taken out of the amounts, by rate', () => {
+  assert.deepEqual(vatOfItems([{ amount: 12.3, vat: 23 }, { amount: 5, vat: 6 }, { amount: 5.6, vat: 6 }, { amount: 4, vat: 0 }, { amount: 9, vat: null }]), [{ rate: 6, amount: 0.6 }, { rate: 23, amount: 2.3 }]);
+  assert.deepEqual(vatOfItems([]), []);
 });
 
 test('a year can be closed once it is over, and is checked in its last 15 days', () => {
@@ -160,5 +167,6 @@ test('from the 25th on, the month being managed is the next one', () => {
   const on = (month, day) => new Date(2030, month - 1, day, 12);
   assert.deepEqual([on(8, 24), on(8, 25), on(9, 24), on(12, 24)].map((now) => managedMonth(2030, now)), [7, 8, 8, 11]);
   assert.deepEqual([2029, 2030, 2031, 2032].map((year) => managedMonth(year, on(12, 25))), [null, null, 0, null]);
+  assert.deepEqual([on(12, 24), on(12, 25)].map(managedYear), [2030, 2031]);
   assert.deepEqual([2029, 2030, 2031].map((year) => monthsSoFar(year, on(8, 25))), [12, 9, 0]);
 });

@@ -28,7 +28,7 @@ function convertVehicle({ plugIn, ...car }) {
   return { ...car, kind: 'car', electrification, fuels: electrification === 'hev' ? burned : car.fuels };
 }
 
-const completeMember = (member) => ({ nif: null, endedOn: null, endReason: null, ...convertMember(member) });
+const completeMember = (member) => ({ nif: null, endedOn: null, endReason: null, occupations: [], socialSecurity: null, civilStatus: null, relatives: [], ...convertMember(member) });
 const completeProperty = (house) => ({
   owners: [], mainHome: false, purchasePrice: null, taxRecord: emptyTaxRecord(), ...convertProperty(house), address: withPlaceCodes(house.address ?? emptyAddress()),
 });
@@ -104,7 +104,7 @@ const SEPARATE = [
   [/^household\/contracts$/, (storage, key, saved) =>
     storage.write(key, { ...saved, schemaVersion: CONTRACTS_VERSION, contracts: saved.contracts.map(completeContract) }), CONTRACTS_VERSION],
   [/^years\/\d{4}\/closing$/, (storage, key, saved) => storage.write(key, {
-    ...saved, schemaVersion: CLOSING_VERSION, amounts: saved.amounts ?? [], charges: splitCharges(saved.charges ?? []), contracts: saved.contracts.map(completeContract),
+    ...saved, schemaVersion: CLOSING_VERSION, amounts: saved.amounts ?? [], charges: splitCharges(saved.charges ?? []), incomes: saved.incomes ?? [], salaries: saved.salaries ?? [], absences: saved.absences ?? [], contracts: saved.contracts.map(completeContract),
     members: saved.members.map(convertMember), houses: saved.houses.map(convertProperty), cars: saved.cars.map(convertVehicle),
   }), CLOSING_VERSION],
 ];

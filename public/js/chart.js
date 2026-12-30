@@ -2,9 +2,9 @@ import { MONTHS } from './budget.js';
 import { h, svg } from './dom.js';
 import { formatMoney, monthName, t } from './i18n.js';
 
-const WIDTH = 960;
-const HEIGHT = 250;
-const PAD = { top: 20, right: 28, bottom: 32, left: 76 };
+const WIDTH = 1140; // long and low, as in the workbook
+const HEIGHT = 170;
+const PAD = { top: 14, right: 28, bottom: 28, left: 76 };
 
 /** Round axis values that cover the data and always include zero. */
 export function axisTicks(values) {
@@ -18,10 +18,17 @@ export function axisTicks(values) {
   return ticks;
 }
 
+const TREND_LIMIT = 5000;
+/** The axis of the trend: the same above and below zero, so that a bad month is seen at once. It only grows for larger values. */
+export function trendTicks(values) {
+  const limit = Math.max(1, Math.ceil(Math.max(0, ...values.map(Math.abs)) / TREND_LIMIT)) * TREND_LIMIT;
+  return [-limit, -limit / 2, 0, limit / 2, limit];
+}
+
 /** Line chart with one value per month; months without a value leave a gap. */
 export function trendChart(values, currentMonth) {
-  const ticks = axisTicks(values.filter((value) => value !== null));
-  const [low, high] = [ticks[0], ticks.at(-1) === ticks[0] ? ticks[0] + 1 : ticks.at(-1)];
+  const ticks = trendTicks(values.filter((value) => value !== null));
+  const [low, high] = [ticks[0], ticks.at(-1)];
   const x = (month) => PAD.left + (month * (WIDTH - PAD.left - PAD.right)) / 11;
   const y = (value) => PAD.top + ((high - value) * (HEIGHT - PAD.top - PAD.bottom)) / (high - low);
 
@@ -52,9 +59,10 @@ export function trendChart(values, currentMonth) {
 
   const band = (WIDTH - PAD.left - PAD.right) / 11;
   const chart = svg('svg', { viewBox: `0 0 ${WIDTH} ${HEIGHT}`, role: 'img', 'aria-label': t('trend'), onpointerleave: hide },
+    currentMonth !== null && svg('rect', { class: 'month-now', x: x(currentMonth) - 16, y: 2, width: 32, height: HEIGHT - 4, rx: 8 }),
     ticks.map((tick) => [
       svg('line', { class: tick === 0 ? 'zero' : 'grid', x1: PAD.left, x2: WIDTH - PAD.right, y1: y(tick), y2: y(tick) }),
-      svg('text', { class: 'tick', x: PAD.left - 12, y: y(tick) + 4, 'text-anchor': 'end' }, formatMoney(tick, 0)),
+      svg('text', { class: 'tick', x: PAD.left - 20, y: y(tick) + 4, 'text-anchor': 'end' }, formatMoney(tick, 0)),
     ]),
     values.map((_, month) => svg('text', {
       class: month === currentMonth ? 'tick now' : 'tick', x: x(month), y: HEIGHT - 8, 'text-anchor': 'middle',
@@ -63,7 +71,7 @@ export function trendChart(values, currentMonth) {
     cursor,
     runs.map((run) => svg('path', { class: 'line', d: path(run) })),
     values.map((value, month) => value !== null &&
-      svg('circle', { class: month === currentMonth ? 'dot now' : 'dot', cx: x(month), cy: y(value), r: month === currentMonth ? 6 : 4 })),
+      svg('circle', { class: ['dot', month === currentMonth && 'now', value < 0 && 'negative'].filter(Boolean).join(' '), cx: x(month), cy: y(value), r: month === currentMonth ? 6 : 4 })),
     values.map((_, month) => svg('rect', {
       class: 'hit', x: x(month) - band / 2, y: 0, width: band, height: HEIGHT, onpointerenter: () => show(month),
     })));
@@ -115,6 +123,7 @@ export function barChart(title, series, currentMonth) {
   };
 
   const chart = svg('svg', { viewBox: `0 0 ${width} ${height}`, role: 'img', 'aria-label': [title, ...averages.map((item) => `${t('average')} ${item.name}: ${formatMoney(item.average)}`)].join('. '), onpointerleave: () => { tooltip.hidden = true; } },
+    currentMonth !== null && svg('rect', { class: 'month-now', x: left + band * currentMonth, y: 2, width: band, height: height - 4, rx: 8 }),
     ticks.map((tick) => [
       svg('line', { class: tick === 0 ? 'zero' : 'grid', x1: left, x2: width - right, y1: y(tick), y2: y(tick) }),
       svg('text', { class: 'tick', x: left - 10, y: y(tick) + 4, 'text-anchor': 'end' }, formatMoney(tick, Number.isInteger(tick) ? 0 : 2)),

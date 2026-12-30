@@ -3,8 +3,8 @@ import { api } from '../api.js';
 import { h } from '../dom.js';
 import { errorText, t } from '../i18n.js';
 import { actionIcon } from '../icons.js';
-import { createDialog } from '../popups.js';
 import { button } from './forms.js';
+import { openFrame } from './popup.js';
 
 const LARGEST = 800; // pixels of the longest side, enough for the popup
 const QUALITY = 0.85;
@@ -31,29 +31,25 @@ export const pictureOf = (list, id, { pictures }) => pictures[list][id] && `/api
 
 /** The popup of a picture. save(image) and remove() give a promise that is true when it was done, or explain the problem. */
 function openPicture({ title, address, save, remove }) {
-  const { dialog, close, open } = createDialog('picture-popup', 'picture-title');
-  const problem = h('p', { class: 'problem negative', role: 'alert' });
   const input = h('input', { type: 'file', id: 'picture-file', accept: 'image/*', hidden: true, onchange: async () => {
     const [file] = input.files;
     if (!file) return;
-    problem.textContent = '';
+    showText('');
     try {
       if (await save(await shrink(file))) close();
     } catch (error) {
-      problem.textContent = errorText(error);
+      showText(errorText(error));
     }
     input.value = ''; // the same file can be chosen again
   } });
-  dialog.append(h('div', {},
-    h('div', { class: 'page-head' }, h('h2', { id: 'picture-title' }, title), button('close', close)),
-    problem,
+  const { dialog, close } = openFrame({ id: 'picture', title, icon: actionIcon('picture', 22), size: 'small' },
     address && h('img', { src: address, alt: title }),
     h('p', { class: 'muted' }, t('pictureHint')),
     input,
-    h('div', { class: 'actions' },
-      button(address ? 'changePicture' : 'choosePicture', () => input.click(), 'primary'),
-      address && button('removePicture', async () => { if (await remove()) close(); }, 'danger'))));
-  open();
+    h('div', { class: 'actions popup-foot' },
+      address && button('removePicture', async () => { if (await remove()) close(); }, 'danger'),
+      button(address ? 'changePicture' : 'choosePicture', () => input.click(), 'primary')));
+  const showText = (text) => { dialog.querySelector('.problem').textContent = text; };
 }
 
 /** The picture or, without one, a drawing. It opens the popup. */

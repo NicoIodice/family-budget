@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
 import { monthsInUse } from '../public/js/car.js';
-import { amountKindsOf, ADDRESS_TEXTS, amountPeriods, billSlots, carsOf, emptyAddress, emptyTaxRecord, expectedAmounts, houseOf, houseStatus, loanOf, placeOptions, kindsClash, missingSetup, monthsBetween, oldTariffs, rentIncomeLines, servicesWithout } from '../public/js/household.js';
+import { amountKindsOf, ADDRESS_TEXTS, amountNow, amountPeriods, billSlots, carsOf, emptyAddress, emptyTaxRecord, expectedAmounts, houseOf, houseStatus, loanOf, placeOptions, kindsClash, missingSetup, monthsBetween, oldTariffs, rentIncomeLines, servicesWithout } from '../public/js/household.js';
 import { DISTRICTS, prepareCatalog, withPlaceCodes } from '../server/catalog.js';
 import { closingOf } from '../server/closing.js';
 import { migrate } from '../server/migrate.js';
@@ -238,7 +238,7 @@ test('a folder of the earlier version is converted once, with a copy of everythi
   assert.deepEqual(await store.listYears(), [2029, 2030]);
   assert.deepEqual(await store.getYear(2030), dummyYear(2030));
   const config = await store.getConfig();
-  assert.deepEqual([config.members, config.owners, config.closedYears, config.preferences.language], [[{ id: 'm', name: 'Ana', nif: null, gender: null, taxRole: null, endedOn: null, endReason: null }], { 'revenues:x': 'm' }, [2029], 'en']);
+  assert.deepEqual([config.members, config.owners, config.closedYears, config.preferences.language], [[{ id: 'm', name: 'Ana', nif: null, gender: null, taxRole: null, endedOn: null, endReason: null, occupations: [], socialSecurity: null, civilStatus: null, relatives: [] }], { 'revenues:x': 'm' }, [2029], 'en']);
   assert.equal((await store.getCar()).refuels.length, 2);
   assert.equal((await store.getExpenses(2030)).food.entries[0].amount, 5);
   assert.equal((await migrate(storage)).backup, null);
@@ -273,8 +273,8 @@ test('a folder where the settings were together is converted, with its closed ye
       [['car', 'none', 'petrol,lpg'], ['car', 'hev', 'petrol'], ['car', 'phev', 'diesel,electric'], ['car', 'bev', 'electric']]);
     assert.ok(list.every((item) => !('plugIn' in item)));
   }
-  assert.deepEqual([closing.schemaVersion, closing.amounts, closing.houses[0].type, closing.members[0].taxRole], [4, [], null, null]);
-  assert.deepEqual(closing.charges, []);
+  assert.deepEqual([closing.schemaVersion, closing.amounts, closing.houses[0].type, closing.members[0].taxRole], [6, [], null, null]);
+  assert.deepEqual([closing.charges, closing.incomes], [[], []]);
   assert.deepEqual((await store.getHousehold()).houses, [{ owners: [], mainHome: false, purchasePrice: null, address: emptyAddress(), taxRecord: emptyTaxRecord(), type: null, ...house }]);
   assert.equal((await store.getMembers())[0].nif, null);
   assert.equal(await migrate(storage), null);
@@ -285,7 +285,7 @@ test('properties and members saved before the data of the tax office get it empt
   await storage.write('household/members', { schemaVersion: 2, members: [{ id: 'm', name: 'Ana', gender: 'female', taxRole: null }] });
   await storage.write('household/properties', { schemaVersion: 1, properties: [{ id: 'h', name: 'Casa', type: 'house' }] });
   assert.ok((await migrate(storage)).backup);
-  assert.deepEqual((await storage.read('household/members')).members, [{ id: 'm', name: 'Ana', nif: null, gender: 'female', taxRole: null, endedOn: null, endReason: null }]);
+  assert.deepEqual((await storage.read('household/members')).members, [{ id: 'm', name: 'Ana', nif: null, gender: 'female', taxRole: null, endedOn: null, endReason: null, occupations: [], socialSecurity: null, civilStatus: null, relatives: [] }]);
   const [{ owners, mainHome, address, taxRecord }] = (await storage.read('household/properties')).properties;
   assert.deepEqual([owners, mainHome, address, taxRecord], [[], false, emptyAddress(), emptyTaxRecord()]);
   assert.equal(await migrate(storage), null);
@@ -429,6 +429,39 @@ test('a new rent or condominium ends the one before it, and opens it again when 
   assert.equal((await add('2031-01-01', 300, { kind: 'rent' })).dueDay, null);
 });
 
+test('the condominium saved with its property is corrected, or gets a new amount when it starts later', async () => {
+  const store = newStore();
+  const [ana, rui] = [await store.addMember({ name: 'Ana' }), await store.addMember({ name: 'Rui' })];
+  const only = ({ id }) => [{ memberId: id, percent: 100 }];
+  const house = await store.addHouseholdItem('houses', { name: 'Casa', type: 'house', ownership: 'owned', paysCondominium: true, residents: [ana.id],
+    condominium: { amount: 40, dueDay: 8, from: '2030-01-01', to: '2030-12-31', shares: only(ana) } });
+  const now = async () => {
+    const { amounts, charges } = await store.getHousehold();
+    return { amounts: amountPeriods(amounts, house.id, 'condominium').map(({ amount, from, to }) => [amount, from, to]), payers: charges.map(({ from, shares }) => [from, shares[0].memberId === ana.id ? 'ana' : 'rui']) };
+  };
+  const idOf = async (from) => (await store.getHousehold()).amounts.find((item) => item.from === from).id;
+  const save = (condominium) => store.updateHouseholdItem('houses', house.id, { ...house, condominium });
+  const id = await idOf('2030-01-01');
+
+  await save({ id, amount: 41, dueDay: 9, from: '2030-01-01', to: '2030-12-31' }); // a correction, that does not say who pays
+  assert.deepEqual(await now(), { amounts: [[41, '2030-01-01', '2030-12-31']], payers: [['2030-01-01', 'ana']] });
+  await save({ id, amount: 45, dueDay: 8, from: '2031-01-01', to: '2031-12-31', shares: only(rui) });
+  const both = { amounts: [[41, '2030-01-01', '2030-12-31'], [45, '2031-01-01', '2031-12-31']], payers: [['2030-01-01', 'ana'], ['2031-01-01', 'rui']] };
+  assert.deepEqual(await now(), both);
+  await save(undefined); // nothing about it was changed
+  const next = { amount: 1, dueDay: 8, to: null };
+  await refuses([
+    [() => save({ ...next, id, from: '2031-01-01' }), 'duplicateCondominium'], [() => save({ ...next, from: '2030-01-01' }), 'duplicateCondominium'],
+    [() => save({ ...next, id: 'x', from: '2032-01-01' }), 'entryNotFound'], [() => save({ ...next, id, from: '2032-01-01', dueDay: 0 }), 'invalidDueDay'],
+  ]);
+  assert.deepEqual(await now(), both);
+
+  const { amounts } = await store.getHousehold();
+  const on = (day) => amountNow(amounts, house.id, 'condominium', day)?.amount;
+  assert.deepEqual([on('2029-01-01'), on('2030-06-01'), on('2031-06-01'), on('2035-01-01')], [41, 41, 45, 45]);
+  assert.equal(amountNow(amounts, 'x', 'condominium', '2030-01-01'), null);
+});
+
 test('the condominium has a last day to pay in each month', () => {
   const amount = (from, dueDay) => ({ houseId: 'a', kind: 'condominium', amount: 5, from, to: null, dueDay });
   const amounts = [amount('2030-02-01', 31), amount('2030-04-01', 8), amount('2030-12-01', null)];
@@ -449,6 +482,21 @@ test('the rent is a bill while the house is rented, with the amount of each mont
   assert.deepEqual(slots({ ownership: 'letOut' }, [{ ...amounts[0], kind: 'rentIncome' }]), []); // what is received is not a bill
   // A change in the middle of a month counts from the next one.
   assert.deepEqual(expectedAmounts(2030, [{ amount: 1, from: '2030-01-01', to: '2030-01-14' }, { amount: 2, from: '2030-01-15', to: null }]).slice(0, 2), [1, 2]);
+});
+
+test('the contract of TV and internet has an amount per month, and the ones that depend on what is used have none', async () => {
+  const store = newStore();
+  const { id: houseId } = await dummyHouse(store);
+  const { contracts } = await store.getHousehold();
+  const [line, water] = ['telecom', 'water'].map((kind) => contracts.find((contract) => contract.kind === kind));
+  await store.updateHouseholdItem('contracts', line.id, { ...line, amount: 30 });
+  assert.equal((await store.updateHouseholdItem('contracts', water.id, { ...water, amount: 30 })).amount, null);
+  await refuses([[() => store.updateHouseholdItem('contracts', line.id, { ...line, amount: 0 }), 'invalidAmount']]);
+  // The next contract has its own.
+  await store.endContract(line.id, { to: '2030-03-31', next: { provider: 'B', amount: 25, holderId: line.holderId, from: '2030-04-01', to: null } });
+  const expected = async (kind) => billSlots(2030, await store.getHousehold()).find((slot) => slot.key === `${kind}-${houseId}`).expected;
+  assert.deepEqual(await expected('telecom'), [30, 30, 30, ...Array(9).fill(25)]);
+  assert.deepEqual(await expected('water'), Array(12).fill(null));
 });
 
 test('a garage or a house rented to others needs no contracts, and is not the main one', () => {
@@ -492,9 +540,9 @@ test('what the bills depend on is checked in order, for rented and owned houses'
   const none = { water: [], electricity: [], gas: [] };
   const base = { members: [], houses: [], contracts: [], cars: [], tariffs: none, noCar: false };
   const check = (change) => missingSetup({ ...base, ...change }, today);
-  assert.deepEqual(check({}), ['members', 'cars', 'houses', 'tariffs']);
+  assert.deepEqual(check({}), ['members', 'houses', 'cars', 'tariffs']);
   assert.deepEqual(check({ members: [{}], tariffs: { ...none, water: [{ houseId: null }] }, noCar: true }), ['houses']);
-  assert.deepEqual(check({ noCar: true }), ['members', 'cars', 'houses', 'tariffs']); // the answer needs a member
+  assert.deepEqual(check({ noCar: true }), ['members', 'houses', 'cars', 'tariffs']); // the answer needs a member
 
   const house = { id: 'a', from: null, to: null };
   const contract = { houseId: 'a', kind: 'water', from: '2029-01-01', to: null };
@@ -632,4 +680,30 @@ test('a loan that was paid before does not need a day, and the price of a house 
   await refuses([[() => store.addHouseholdItem('loans', { houseId: house.id, date: null, debt: 5 }), 'repaymentDate']]);
   await store.addHouseholdItem('loans', { houseId: house.id, date: null, debt: 0 });
   assert.equal(loanOf((await store.getHousehold()).loans, house.id).paidOff, true);
+});
+
+test('a relation between members is kept on both sides', async () => {
+  const store = createStore(createMemoryStorage());
+  const add = (name, others = {}) => store.addMember({ name, ...others });
+  const [ana, rui] = [await add('Ana'), await add('Rui')];
+  const seen = async (id) => { const { civilStatus, relatives } = (await store.getMembers()).find((member) => member.id === id); return [civilStatus, relatives]; };
+  const eva = await add('Eva', { civilStatus: 'single', relatives: [{ memberId: ana.id, relation: 'parent' }, { memberId: rui.id, relation: 'uncle' }] });
+  assert.deepEqual([await seen(ana.id), await seen(rui.id)], [[null, [{ memberId: eva.id, relation: 'child' }]], [null, [{ memberId: eva.id, relation: 'nephew' }]]]);
+
+  await store.updateMember(ana.id, { name: 'Ana', relatives: [{ memberId: eva.id, relation: 'child' }, { memberId: rui.id, relation: 'partner' }] });
+  assert.deepEqual([(await seen(ana.id))[0], await seen(rui.id)], ['civilUnion', ['civilUnion', [{ memberId: eva.id, relation: 'nephew' }, { memberId: ana.id, relation: 'partner' }]]]);
+  await store.updateMember(rui.id, { name: 'Rui' }); // what is not sent stays
+  assert.equal((await seen(rui.id))[1].length, 2);
+
+  const refused = async (input, code) => assert.rejects(store.updateMember(eva.id, { name: 'Eva', ...input }), { code });
+  await refused({ relatives: [{ memberId: rui.id, relation: 'spouse' }] }, 'alreadyCouple');
+  await refused({ relatives: [{ memberId: rui.id, relation: 'spouse' }, { memberId: ana.id, relation: 'spouse' }] }, 'oneCouple');
+  for (const relatives of [[{ memberId: eva.id, relation: 'sibling' }], [{ memberId: 'x', relation: 'sibling' }], [{ memberId: ana.id, relation: 'x' }], 'x']) await refused({ relatives }, 'invalidRequest');
+  await refused({ civilStatus: 'x' }, 'invalidRequest');
+  assert.equal((await seen(eva.id))[0], 'single');
+
+  await store.updateMember(ana.id, { name: 'Ana', civilStatus: 'divorced', relatives: [{ memberId: eva.id, relation: 'child' }] });
+  assert.deepEqual(await seen(rui.id), ['divorced', [{ memberId: eva.id, relation: 'nephew' }]]);
+  await store.removeMember(eva.id);
+  assert.deepEqual([(await seen(ana.id))[1], (await seen(rui.id))[1]], [[], []]);
 });

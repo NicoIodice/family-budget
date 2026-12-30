@@ -14,17 +14,17 @@ import {
   validatePreferences, validateReading, validateRefuel, validateTariff, validateYear,
 } from './schema.js';
 
-const FOOD_VERSION = 3;
-/** Converts purchases saved by earlier versions. Version 2 added the lines of each receipt, and version 3 who paid. */
+const FOOD_VERSION = 4;
+/** Converts purchases saved by earlier versions. Version 2 added the lines of each receipt, version 3 who paid, and version 4 the VAT of each line. */
 function upgradeFood(saved) {
   if (!saved || saved.schemaVersion >= FOOD_VERSION) return saved;
-  return { ...saved, schemaVersion: FOOD_VERSION, entries: saved.entries.map((entry) => ({ items: [], payerId: null, ...entry })) };
+  return { ...saved, schemaVersion: FOOD_VERSION, entries: saved.entries.map((entry) => ({ payerId: null, ...entry, items: (entry.items ?? []).map((item) => ({ vat: null, ...item })) })) };
 }
 
 /**
  * Everything the application can read and save. It works with any storage adapter (see storage/json-files.js).
  * Each document is kept apart, and what belongs to a year is in the folder of that year:
- *   household/<list>                     what the family has: members, properties, contracts, amounts, vehicles and charges
+ *   household/<list>                     what the family has: members, properties, contracts, amounts, vehicles, charges, incomes, salaries and vacations
  *   images/<list>/<id>_<version>         the picture of a member, a property or a vehicle
  *   settings/budget                      line ownership, closed years and answers to the notices
  *   settings/application                 language, look and order of the cards
@@ -305,11 +305,11 @@ export function createStore(adapter) {
       }));
     },
 
-    /** A purchase can say which house it is for. Without one it counts for the first house. */
+    /** A purchase can say which house it is for. Without one it counts for the first house. It can come with the lines of its receipt. */
     addFood: async (year, input) => {
-      const values = { ...validateEntry(input), houseId: await checkHouse(input.houseId, { required: false }), payerId: await checkPayer(input.payerId, monthOf(year, input.month)) };
+      const values = { ...validateEntry(input), houseId: await checkHouse(input.houseId, { required: false }), payerId: await checkPayer(input.payerId, monthOf(year, input.month)), items: validateItems(input.items ?? []) };
       return updateFood(year, (data) => {
-        const entry = { id: randomUUID(), ...values, items: [] };
+        const entry = { id: randomUUID(), ...values };
         data.entries.push(entry);
         return entry;
       });

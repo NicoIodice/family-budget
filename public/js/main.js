@@ -1,5 +1,5 @@
 import { api, takeUndo } from './api.js';
-import { yearEnd, yearsToChoose } from './budget.js';
+import { managedYear, yearEnd, yearsToChoose } from './budget.js';
 import { movableCards } from './cards.js';
 import { h, svg } from './dom.js';
 import { errorText, setLanguage, t } from './i18n.js';
@@ -10,7 +10,6 @@ import { closedNotice, closingView, notices } from './views/closing.js';
 import { expensesView } from './views/expenses.js';
 import { homeView } from './views/home.js';
 import { overviewView } from './views/overview.js';
-import { placeholderView } from './views/placeholder.js';
 import { profileView } from './views/profile.js';
 import { settingsView } from './views/settings.js';
 import { tariffsView } from './views/tariffs.js';
@@ -22,7 +21,6 @@ export const PAGES = {
   monthly: expensesView,
   tariffs: tariffsView,
   car: carView,
-  previous: placeholderView,
   profile: profileView,
   settings: settingsView,
   closing: closingView,
@@ -31,7 +29,7 @@ const NOT_IN_MENU = ['profile', 'settings', 'closing'];
 const YEAR_PAGES = ['home', 'overview', 'monthly', 'car', 'closing']; // the year in the header only matters in these
 
 // The year is the one in the header. Without a houseId, the expenses show every house together.
-const state = { config: null, household: null, pictures: null, years: [], expenseYears: [], year: null, compareYear: null, expensesAs: 'tables', houseId: null, tariffHouse: null, carId: null, today: null, noticeHidden: false, lastPurchase: null };
+const state = { config: null, household: null, pictures: null, years: [], expenseYears: [], year: null, compareYear: null, expensesAs: 'tables', houseId: null, tariffHouse: null, tariffChanges: false, carId: null, today: null, noticeHidden: false, lastPurchase: null };
 let section = null; // the part of the next page to scroll to
 let renderCount = 0;
 let shownPage = null;
@@ -107,11 +105,6 @@ async function change(action, message) {
   }
 }
 
-function isDark() {
-  const { theme } = state.config.preferences;
-  return theme === 'dark' || (theme === 'system' && Boolean(window.matchMedia?.('(prefers-color-scheme: dark)').matches));
-}
-
 /** The pages opened by an icon in the header. */
 const ICONS = {
   profile: () => [svg('circle', { cx: 10, cy: 6.5, r: 3.5 }), svg('path', { d: 'M3.5 17a6.5 6.5 0 0 1 13 0' })],
@@ -119,7 +112,6 @@ const ICONS = {
 };
 
 function header(page) {
-  const { language } = state.config.preferences;
   const link = (name) => h('a', { href: `#/${name}`, 'aria-current': name === page ? 'page' : null }, t(`tabs.${name}`));
   return [
     h('a', { class: 'brand', href: '#/home' }, h('img', { src: '/icon.svg', alt: '', width: 30, height: 30 }), h('span', {}, t('appName'))),
@@ -128,20 +120,6 @@ function header(page) {
       h('select', { id: 'year', onchange: ({ target }) => selectYear(Number(target.value)) }, yearsToChoose(state, currentDate()).map((year) =>
         h('option', { value: year, selected: year === state.year }, state.config.closedYears.includes(year) ? t('closedOption', { year }) : year)))),
     h('div', { class: 'tools' },
-      h('div', { class: 'segmented', role: 'group', 'aria-label': t('language') },
-        [['pt-PT', 'PT'], ['en', 'EN']].map(([value, text]) => h('button', {
-          type: 'button',
-          lang: value,
-          'aria-pressed': String(value === language),
-          onclick: () => change(() => api.savePreferences({ language: value })),
-        }, text))),
-      h('button', {
-        type: 'button',
-        class: 'icon-button',
-        'aria-label': t('toggleTheme'),
-        'data-tip': t('toggleTheme'),
-        onclick: () => change(() => api.savePreferences({ theme: isDark() ? 'light' : 'dark' })),
-      }, '◐'),
       Object.entries(ICONS).map(([name, draw]) => h('a', { class: 'icon-button', href: `#/${name}`, 'aria-label': t(`tabs.${name}`), 'data-tip': t(`tabs.${name}`), 'aria-current': page === name ? 'page' : null },
         svg('svg', { viewBox: '0 0 20 20', width: 20, height: 20, 'aria-hidden': 'true', fill: 'none', stroke: 'currentColor', 'stroke-width': 1.6, 'stroke-linecap': 'round' }, draw())))),
   ].filter(Boolean);
@@ -272,7 +250,7 @@ export async function start() {
     Object.assign(state, await api.state());
     // Until it is closed, last year is still the one in use.
     const end = yearEnd(state, currentDate());
-    state.year = end?.canClose ? end.year : currentDate().getFullYear();
+    state.year = end?.canClose ? end.year : managedYear(currentDate());
     window.addEventListener('hashchange', () => render().then((shown) => shown && scrollToSection()).catch(showError));
     await render();
   } catch (error) {

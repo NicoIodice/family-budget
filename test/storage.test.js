@@ -63,7 +63,11 @@ test('food saved before receipts had lines is converted', async () => {
   assert.deepEqual((await store.getExpenses(2030)).food.entries, [{ ...old, items: [], payerId: null }]);
   await store.addFood(2030, { month: 1, amount: 1 });
   const saved = await storage.read('years/2030/food');
-  assert.deepEqual([saved.schemaVersion, saved.entries[0]], [3, { ...old, items: [], payerId: null }]);
+  assert.deepEqual([saved.schemaVersion, saved.entries[0]], [4, { ...old, items: [], payerId: null }]);
+  // Version 4 added the VAT of each line.
+  const item = { name: 'Arroz', quantity: null, unit: 'un', price: null, amount: 5 };
+  await storage.write('years/2031/food', { schemaVersion: 3, year: 2031, entries: [{ ...old, payerId: null, items: [item] }] });
+  assert.deepEqual((await store.getExpenses(2031)).food.entries[0].items, [{ ...item, vat: null }]);
 });
 
 test('receipts read from email are added once, and complete purchases typed before', async () => {

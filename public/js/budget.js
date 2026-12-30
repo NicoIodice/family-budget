@@ -33,16 +33,9 @@ export function summarise({ revenues, expenses }) {
   };
 }
 
-/** The part of a year that belongs to one member. */
-export function forMember(data, owners, memberId) {
-  const owned = (kind) => data[kind].filter((line) => owners[`${kind}:${line.id}`] === memberId);
-  return { revenues: owned('revenues'), expenses: owned('expenses') };
-}
-
-/** The current year if it has data, otherwise the closest earlier one, otherwise the first. */
-/** The years that can be chosen, from the newest: those with data, the current one, and the one being shown. */
+/** The years that can be chosen, from the newest: those with data, the current one, the one of the month being managed, and the one being shown. */
 export const yearsToChoose = ({ years, expenseYears, year }, now) =>
-  [...new Set([...years, ...expenseYears, now.getFullYear(), year])].sort((a, b) => b - a);
+  [...new Set([...years, ...expenseYears, now.getFullYear(), managedYear(now), year])].sort((a, b) => b - a);
 
 const FIRST_DAY = 25; // from this day on, the family is already managing the next month
 
@@ -53,12 +46,16 @@ export function budgetMonth(date) {
   return `${Math.floor(index / 12)}-${String((index % 12) + 1).padStart(2, '0')}`;
 }
 
+const textOf = (date) => [date.getFullYear(), date.getMonth() + 1, date.getDate()].map((part) => String(part).padStart(2, '0')).join('-');
+
+/** The year of the month being managed: from the 25th of December it is the next one. */
+export const managedYear = (now) => Number(budgetMonth(textOf(now)).slice(0, 4));
+
 /** How many months of a year have started, counting the one being managed now. */
 export function monthsSoFar(year, now) {
-  const text = [now.getFullYear(), now.getMonth() + 1, now.getDate()].map((part) => String(part).padStart(2, '0')).join('-');
-  const [managedYear, month] = budgetMonth(text).split('-').map(Number);
-  if (year === managedYear) return month;
-  return year < managedYear ? 12 : 0;
+  const [current, month] = budgetMonth(textOf(now)).split('-').map(Number);
+  if (year === current) return month;
+  return year < current ? 12 : 0;
 }
 
 /** The month (0 to 11) of a year that is being managed now, or null when it belongs to another year. */
@@ -78,23 +75,30 @@ export function expenseTotals({ entries, months }) {
 
 /** Units of the lines of a receipt. */
 export const UNITS = ['un', 'kg', 'l'];
+/** The rates of VAT in mainland Portugal. A line can have another one. */
+export const VAT_RATES = [6, 13, 23, 0];
+
+/** The VAT that is already in the amounts of the lines of a receipt, by rate: [{ rate, amount }]. Lines without a rate are left out. */
+export function vatOfItems(items) {
+  const rates = Object.groupBy(items.filter(({ vat }) => vat), ({ vat }) => vat);
+  return Object.entries(rates).map(([rate, own]) => ({ rate: Number(rate), amount: sum([sum(own.map(({ amount }) => amount)) * rate / (100 + Number(rate))]) }))
+    .toSorted((a, b) => a.rate - b.rate);
+}
 
 /** A text without accents and capitals, to compare it with what was typed. */
 export const plain = (text) => text.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
 
 /**
- * Finds the receipt lines that contain every word, ignoring accents and capitals. year, month (1 to 12) and day
- * are optional and look at the date of the purchase, or at its budget month when it has no date.
+ * Finds the receipt lines that contain every word, ignoring accents and capitals. year and month (1 to 12) are
+ * optional and are those of the budget, as in the table of the purchases, and day is that of the date of the purchase.
  */
-export function searchItems(receipts, { text = '', year = null, month = null, day = null }) {
+export function searchItems(receipts, { text = '', year = null, month = null, day = null, oldestFirst = false }) {
   const words = plain(text).split(/\s+/).filter(Boolean);
   const dateOf = (receipt) => receipt.date ?? `${receipt.year}-${String(receipt.month + 1).padStart(2, '0')}`;
   return receipts
-    .filter((receipt) => {
-      const parts = dateOf(receipt).split('-').map(Number);
-      return [year, month, day].every((wanted, index) => wanted === null || wanted === parts[index]);
-    })
-    .toSorted((a, b) => dateOf(b).localeCompare(dateOf(a)))
+    .filter((receipt) => (year === null || receipt.year === year) && (month === null || receipt.month + 1 === month)
+      && (day === null || Number(receipt.date?.slice(8)) === day))
+    .toSorted((a, b) => dateOf(b).localeCompare(dateOf(a)) * (oldestFirst ? -1 : 1))
     .flatMap((receipt) => receipt.items
       .filter((item) => words.every((word) => plain(item.name).includes(word)))
       .map((item) => ({ receipt, item })));

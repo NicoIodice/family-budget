@@ -1,10 +1,11 @@
 // The notices at the top of every page (what must be added first, the end of a year, and the tariffs of a new one), and
 // the page that lists what is missing and closes the year.
 import { api } from '../api.js';
-import { missingData, monthsToCheck, yearEnd } from '../budget.js';
+import { budgetMonth, missingData, monthsToCheck, yearEnd } from '../budget.js';
 import { h } from '../dom.js';
-import { billSlots, missingSetup, oldTariffs, servicesWithout } from '../household.js';
+import { billSlots, homesWithoutContracts, missingSetup, missingTariffs, oldTariffs, servicesWithout } from '../household.js';
 import { monthName, t } from '../i18n.js';
+import { membersWithoutRevenues } from '../work.js';
 import { slotName } from './expenses.js';
 import { button } from './forms.js';
 
@@ -33,15 +34,30 @@ const closeButton = (year, key, { closeYear }) =>
 
 const dateText = (date) => [date.getFullYear(), date.getMonth() + 1, date.getDate()].map((part) => String(part).padStart(2, '0')).join('-');
 
-/** Where each thing that must exist is added. */
-const SETUP_CARDS = { members: ['profile', 'members'], houses: ['profile', 'houses'], contracts: ['profile', 'houses'], tariffs: ['tariffs', null], cars: ['profile', 'cars'] };
+/** Everything of the family that is missing, in order. The bills do not depend on the revenues of the members. */
+function missingOfFamily(all, setup, today) {
+  const hasRevenues = !membersWithoutRevenues(all.members, all, budgetMonth(today)).length;
+  return ['members', 'revenues', 'houses', 'cars', 'contracts', 'tariffs'].filter((name) => (name === 'revenues' ? !hasRevenues : setup.includes(name)));
+}
 
-/** What the bills depend on comes first: without a house, for example, no bill can be missing. */
-function setupNotice(setup, { openCard }) {
+/** Opens the card where something is missing, which says what it is. */
+async function openMissing(name, all, { openCard, show, now }) {
+  const today = dateText(now);
+  if (name === 'tariffs') {
+    const [first] = missingTariffs(all, today);
+    if (first) await show({ tariffHouse: first.houseId });
+    return openCard('tariffs', first ? `tariffs-${first.supply}` : null);
+  }
+  if (name === 'contracts') return openCard('profile', `house-${homesWithoutContracts(all, today)[0].id}`);
+  return openCard('profile', name === 'revenues' ? 'members' : name);
+}
+
+/** What is missing of the family comes first: without a house, for example, no bill can be missing. */
+function setupNotice(missing, all, context) {
   return h('section', { class: 'notice setup', 'aria-label': t('setupTitle') },
     h('div', {},
       h('p', {}, h('strong', {}, t('setupTitle')), ' ', t('setupHint')),
-      h('ul', {}, setup.map((name) => h('li', {}, button(`setup.${name}`, () => openCard(...SETUP_CARDS[name]), 'link'))))));
+      h('ul', {}, missing.map((name) => h('li', {}, button(`setup.${name}`, () => openMissing(name, all, context), 'link'))))));
 }
 
 /** After a year is closed, the prices of the new one are confirmed or updated, until the summer. */
@@ -68,8 +84,9 @@ async function readSetup({ state, now }) {
 export async function notices(context) {
   // A notice must never stop the page from opening.
   const { all, setup } = await readSetup(context).catch(() => ({ all: null, setup: [] }));
+  const missing = all ? missingOfFamily(all, setup, dateText(context.now)) : [];
   return [
-    setup.length > 0 && setupNotice(setup, context),
+    missing.length > 0 && setupNotice(missing, all, context),
     await yearEndNotice(context, setup),
     all && tariffsNotice(all, context),
   ].filter(Boolean);

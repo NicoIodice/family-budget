@@ -5,6 +5,8 @@ import { METERS, MONTHS } from './budget.js';
 export const HOUSE_CONTRACTS = ['energy', 'electricity', 'gas', 'water', 'telecom'];
 /** Services of a person, that stay the same in another house. They can be related to the contract of a house with the same company. */
 export const MEMBER_CONTRACTS = ['mobile', 'phoneinsurance'];
+/** Contracts that cost the same every month, so the amount can be in them. The others depend on what is used. */
+export const FIXED_CONTRACTS = ['telecom', ...MEMBER_CONTRACTS];
 export const CONTRACT_KINDS = [...HOUSE_CONTRACTS, ...MEMBER_CONTRACTS];
 /** Every kind of bill. The rent, the home loan (mortgage) and the condominium have no contract: they follow from the house and its amounts. */
 export const BILL_KINDS = [...CONTRACT_KINDS, 'rent', 'mortgage', 'condominium'];
@@ -26,6 +28,8 @@ export const emptyTaxRecord = () => ({ initialValue: null, taxValue: null, build
 /** Where a property is, with the longest length of each part. All of it is optional. */
 export const ADDRESS_TEXTS = { street: 120, postalCode: 12, locality: 60, parish: 160, municipality: 60, district: 60, country: 60 };
 export const emptyAddress = () => Object.fromEntries(Object.keys(ADDRESS_TEXTS).map((name) => [name, '']));
+/** The parts of it that the tax document says, shown and filled in with it. */
+export const PLACES = ['district', 'municipality', 'parish'];
 export const isInPortugal = ({ country }) => /^(portugal)?$/i.test(country.trim());
 /** The name of a place without the code of the tax office: "Lisboa" of "11 - Lisboa". */
 export const placeName = (place) => place.replace(/^[\dA-Z]{2} - /, '');
@@ -132,6 +136,12 @@ export function amountPeriods(amounts, houseId, kind) {
   });
 }
 
+/** The period of an amount that is valid on a day or, when there is none, the last that started before it, or the first to come. */
+export function amountNow(amounts, houseId, kind, day) {
+  const periods = amountPeriods(amounts, houseId, kind);
+  return periods.findLast(({ from }) => from <= day) ?? periods[0] ?? null;
+}
+
 /**
  * What is known of the home loan of a house: { entries, debt, paidOff, paidOn }. Each entry says what was owed after a
  * day, and what was repaid then. Without a day, it was paid before what is kept here.
@@ -182,7 +192,7 @@ const hasData = (data, key) => Boolean(data.bills[key]?.months.some((month) => m
 /**
  * The bills to show for a year: those with a contract in it, or with amounts in the data of the years given.
  * { key, kind, placeId, house, member, providers, active, expected }, with the house or the member (and the name of the phone) it belongs to, where "active" says which months have a contract, and "expected"
- * the amount defined for each month, of a rent, a condominium or the contract of a member. A condominium also has "due", the last day to pay each month.
+ * the amount defined for each month, of a rent, a condominium or a contract that always costs the same. A condominium also has "due", the last day to pay each month.
  */
 export function billSlots(year, { houses, contracts, amounts: saved = [], loans = [], members = [] }, ...years) {
   const amounts = endPaidLoans(saved, loans);
@@ -203,7 +213,7 @@ export function billSlots(year, { houses, contracts, amounts: saved = [], loans 
     const active = MONTHS.map((_, month) => inUse[month] && valid.some((period) => monthsBetween(year, period)[month]));
     return [{
       key, kind, placeId: house.id, house, member: null, active,
-      expected: expectedAmounts(year, defined).map((amount, month) => (active[month] ? amount : null)),
+      expected: expectedAmounts(year, FIXED_CONTRACTS.includes(kind) ? own : defined).map((amount, month) => (active[month] ? amount : null)),
       ...(kind === 'condominium' && { due: dueDates(year, defined).map((date, month) => (active[month] ? date : null)) }),
       providers: !CONTRACT_KINDS.includes(kind) ? [] : [...new Set((valid.length ? valid : own.slice(-1)).map((contract) => contract.provider))],
     }];
@@ -224,6 +234,22 @@ export function billSlots(year, { houses, contracts, amounts: saved = [], loans 
   return [...ofHouses, ...ofMembers];
 }
 
+/**
+ * The bills of a year, where a month without an amount has the one defined in the profile (rents, home loans, condominiums,
+ * TV and internet, and phones): it is due even before it is written. What was written always counts. planned[key][month] is true for those
+ * that are only defined.
+ */
+export function withDefined(data, slots) {
+  const planned = {};
+  const bills = { ...data.bills };
+  for (const { key, expected } of slots) {
+    const { months, ...bill } = bills[key] ?? emptyBills();
+    planned[key] = months.map(({ amount }, month) => amount === null && expected[month] !== null);
+    bills[key] = { ...bill, months: months.map((item, month) => (planned[key][month] ? { ...item, amount: expected[month] } : item)) };
+  }
+  return { data: { ...data, bills }, planned };
+}
+
 /** The rent received from each house in a year, as lines of revenue: { id, house, values }. It stops when the house is sold. */
 export const rentIncomeLines = (year, { houses, amounts = [] }) => houses.flatMap((house) => {
   const owned = monthsBetween(year, { to: house.to });
@@ -240,20 +266,28 @@ const suppliesOf = (house, contracts, today) => [...new Set(contracts
 
 const tariffsFor = (tariffs, supply, house) => tariffs[supply].filter((tariff) => tariff.houseId === house.id);
 
+const notSold = (houses, today) => houses.filter(({ to }) => !to || to >= today);
+/** The homes without any contract today. */
+export const homesWithoutContracts = ({ houses, contracts }, today) =>
+  notSold(houses, today).filter((house) => isHome(house) && !contracts.some((contract) => contract.houseId === house.id && isCurrent(today)(contract)));
+/** The tariffs that the contracts of today need and do not exist: [{ houseId, supply }]. */
+export const missingTariffs = ({ houses, contracts, tariffs }, today) => notSold(houses, today).flatMap((house) =>
+  suppliesOf(house, contracts, today).filter((supply) => !tariffsFor(tariffs, supply, house).length).map((supply) => ({ houseId: house.id, supply })));
+
 /**
- * What must exist before the bills can be checked, in the order it is added: members, cars, houses, contracts and
+ * What must exist before the bills can be checked, in the order it is added: members, houses, cars, contracts and
  * tariffs. A family without a car says so ("noCar"), which needs members. Tariffs saved before there was a house wait for
  * the first one.
  */
 export function missingSetup({ members, houses, contracts, cars, tariffs, noCar }, today) {
-  const current = houses.filter(({ to }) => !to || to >= today);
+  const current = notSold(houses, today);
   const missing = {
     members: !members.length,
-    cars: !cars.length && !(noCar && members.length),
     houses: !current.length,
-    contracts: current.filter(isHome).some((house) => !contracts.some((contract) => contract.houseId === house.id && isCurrent(today)(contract))),
+    cars: !cars.length && !(noCar && members.length),
+    contracts: homesWithoutContracts({ houses, contracts }, today).length > 0,
     tariffs: current.length
-      ? current.some((house) => suppliesOf(house, contracts, today).some((supply) => !tariffsFor(tariffs, supply, house).length))
+      ? missingTariffs({ houses, contracts, tariffs }, today).length > 0
       : Object.values(tariffs).every((list) => !list.length),
   };
   return Object.keys(missing).filter((name) => missing[name]);

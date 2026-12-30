@@ -33,6 +33,9 @@ export const withPeriods = (tariffs) => tariffs
   .toSorted((a, b) => a.from.localeCompare(b.from))
   .map((tariff, index, sorted) => ({ ...tariff, to: sorted[index + 1] ? addDays(sorted[index + 1].from, -1) : null }));
 
+/** The tariff in force on a day, from those of withPeriods(). Before the first one starts, it is the first. */
+export const tariffOn = (tariffs, day) => tariffs.findLast(({ from }) => from <= day) ?? tariffs[0] ?? null;
+
 /** The tariffs of a house. With null, those saved before there was a house. */
 export const tariffsOf = (tariffs, houseId) => Object.fromEntries(Object.entries(tariffs)
   .map(([supply, list]) => [supply, list.filter((tariff) => (tariff.houseId ?? null) === houseId)]));

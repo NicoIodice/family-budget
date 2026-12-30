@@ -16,9 +16,10 @@ const { store, dataDir } = await dummyStore({
   members: ['Ana', 'Rui', 'Eva'],
 });
 const [ana, rui, eva] = (await store.getConfig()).members;
-await store.updateMember(ana.id, { name: 'Ana', gender: 'female', taxRole: 'taxpayerA' });
+await store.updateMember(ana.id, { name: 'Ana', gender: 'female', taxRole: 'taxpayerA', relatives: [{ memberId: rui.id, relation: 'spouse' }] });
 await store.updateMember(rui.id, { name: 'Rui', gender: 'male', taxRole: 'taxpayerB' });
-await store.updateMember(eva.id, { name: 'Eva', gender: 'female', taxRole: 'dependent' });
+await store.updateMember(ana.id, { ...(await store.getMembers()).find(({ id }) => id === ana.id), occupations: ['employee', 'freelancer'] });
+await store.updateMember(eva.id, { name: 'Eva', gender: 'female', taxRole: 'dependent', civilStatus: 'single', relatives: [{ memberId: ana.id, relation: 'parent' }, { memberId: rui.id, relation: 'parent' }] });
 await store.setOwner('revenues:vencimento-ana', ana.id);
 await store.setOwner('revenues:vencimento-rui', rui.id);
 await store.setOwner('expenses:seguro', rui.id);
@@ -42,7 +43,7 @@ const garage = await store.addHouseholdItem('houses', { name: 'Garagem', type: '
   owners: [ana.id, rui.id], address: { street: 'Rua Exemplo, 1, Cave', postalCode: '0000-000', locality: 'Localidade', parish: 'Freguesia Exemplo', municipality: 'Concelho', district: '11 - Lisboa', country: 'Portugal' },
   taxRecord: { initialValue: 9000, taxValue: 9500.5, buildingId: 'U-000-A', buildingType: 'urban', article: '000', fraction: 'A', floor: 'Cave', matrixYear: 1999 } });
 for (const [houseId, kind, amount, from] of [
-  [flat.id, 'rent', 600, `${year - 1}-01-01`], [flat.id, 'rent', 620, `${year}-07-01`], [house.id, 'mortgage', 410, `${year - 1}-01-01`], [house.id, 'condominium', 50, `${year - 1}-01-01`],
+  [flat.id, 'rent', 600, `${year - 1}-01-01`], [flat.id, 'rent', 620, `${year}-07-01`], [house.id, 'mortgage', 410, `${year - 1}-01-01`], [house.id, 'condominium', 45, `${year - 1}-01-01`], [house.id, 'condominium', 50, `${year}-01-01`],
   [garage.id, 'rentIncome', 80, `${year - 1}-03-01`], [garage.id, 'rentIncome', 85, `${year}-03-01`], [garage.id, 'condominium', 12, `${year - 1}-01-01`],
 ]) await store.addHouseholdItem('amounts', { houseId, kind, amount, from, ...(kind === 'condominium' && { dueDay: 8 }) });
 for (let month = 0; month < months; month += 1) {
@@ -61,6 +62,7 @@ for (const [kind, placeId, from, shares] of [
   ['rent', flat.id, `${year - 1}-01-01`, only(rui)], ['electricity', flat.id, `${year - 1}-01-01`, only(rui)],
 ]) await store.addHouseholdItem('charges', { kind, placeId, from, shares });
 const line = (await store.getHousehold()).contracts.find(({ kind }) => kind === 'telecom');
+await store.updateHouseholdItem('contracts', line.id, { ...line, amount: 36 });
 for (const [member, payer, provider] of [[ana, ana, line.provider], [rui, rui, 'Outra Rede'], [eva, ana, line.provider]]) {
   await store.addHouseholdItem('contracts', { memberId: member.id, kind: 'mobile', provider, amount: 10, holderId: payer.id, linkedTo: provider === line.provider ? line.id : null, from: `${year}-01-01`, shares: only(payer) });
   for (let month = 0; month < months; month += 1) await store.updateBill(year, 'mobile', member.id, month, { amount: 10 });
@@ -69,10 +71,20 @@ for (const [member, payer, provider] of [[ana, ana, line.provider], [rui, rui, '
 await store.addHouseholdItem('contracts', { memberId: rui.id, kind: 'mobile', phone: 'Trabalho', provider: line.provider, amount: 15, holderId: rui.id, linkedTo: line.id, from: `${year}-02-01`, shares: only(rui),
   insurance: { provider: 'Seguros Exemplo', amount: 4.5 } });
 await store.addHouseholdItem('contracts', { memberId: ana.id, kind: 'phoneinsurance', provider: line.provider, holderId: ana.id, linkedTo: line.id, from: `${year}-03-01`, to: `${year}-08-31`, shares: only(ana) });
+for (const [member, kind, amount, from, once, name = ''] of [
+  [ana, 'other', 313, `${year}-09`, true, 'Venda de bicicleta'], [ana, 'freelance', 113, `${year}-02`, false, 'Cliente Exemplo'], [ana, 'freelance', 123, `${year}-05`, true, 'Tradução'],
+  [ana, 'freelance', 133, `${year}-10`, true], [ana, 'freelance', 143, `${year - 1}-11`, true, 'Revisão'],
+]) await store.addHouseholdItem('incomes', { memberId: member.id, kind, name, amount, once, from, to: null });
+const salary = { memberId: ana.id, employer: 'Empresa Exemplo', base: 1713, socialSecurity: 11, taxSituation: 'twoEarners', dependants: 1, deductions: 13, holidayBonus: { amount: null, month: 7 }, christmasBonus: { amount: null, month: 11 },
+  prize: { percent: 7, amount: null, social: false, months: [4, 9] }, payDay: 26, mealRate: 7, carnival: true, municipalHoliday: '06-24', to: null };
+await store.addHouseholdItem('salaries', { ...salary, from: `${year - 1}-01` });
+await store.addHouseholdItem('salaries', { ...salary, base: 1813, from: `${year}-03` });
+await store.addHouseholdItem('absences', { memberId: ana.id, year, periods: [{ from: `${year}-04-20`, to: null }, { from: `${year}-08-03`, to: `${year}-08-14` }] });
+await store.updateMember(eva.id, { ...(await store.getMembers()).find(({ id }) => id === eva.id), occupations: ['inactive'], socialSecurity: false });
 // Two receipts with lines, one of them different from the amount paid.
 await store.addReceipt({ source: 'demo:1', date: `${year}-12-05`, amount: 18.4, description: 'Mercado', items: [
-  { name: 'Arroz agulha', quantity: 2, unit: 'un', price: 1.5, amount: 3 }, { name: 'Maçã', quantity: 1.25, unit: 'kg', price: 2, amount: 2.5 },
-  { name: 'Azeite virgem', quantity: 1, unit: 'un', price: 8.9, amount: 8.9 }, { name: 'Queijo', quantity: 0.4, unit: 'kg', price: 12.5, amount: 5 },
+  { name: 'Arroz agulha', quantity: 2, unit: 'un', price: 1.5, vat: 6, amount: 3 }, { name: 'Maçã', quantity: 1.25, unit: 'kg', price: 2, vat: 6, amount: 2.5 },
+  { name: 'Azeite virgem', quantity: 1, unit: 'un', price: 8.9, amount: 8.9 }, { name: 'Queijo', quantity: 0.4, unit: 'kg', price: 12.5, vat: 23, amount: 5 },
   { name: 'Desconto cartão', amount: -1 }] });
 await store.addReceipt({ source: 'demo:2', date: `${year - 1}-11-20`, amount: 6, description: 'Mercearia', items: [
   { name: 'Arroz carolino', quantity: 1, unit: 'un', price: 1.8, amount: 1.8 }, { name: 'Maçã', quantity: 2, unit: 'kg', price: 1.9, amount: 3.8 }] });

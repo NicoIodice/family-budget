@@ -35,7 +35,7 @@ Data folder, with each kind of data in its own file:
 
 | File | Content |
 | --- | --- |
-| `household/<list>.json` | Who the family is and what it has: `members`, `properties`, `contracts`, `amounts` (rents, home loans and condominiums, with the date each started), `loans` (what is owed of the home loans), `vehicles` and `charges` (who pays each bill, and the refuels and the maintenance of each vehicle, with percentages and the date each started) |
+| `household/<list>.json` | Who the family is and what it has: `members` (with their civil status and what each one is to the others), `properties`, `contracts`, `amounts` (rents, home loans and condominiums, with the date each started), `loans` (what is owed of the home loans), `vehicles`, `salaries` (what the company of each member pays, in gross amounts, with the discounts, the bonuses, the prize and the meal allowance), `absences` (their vacations in each year), `incomes` (what else each member receives, with the month each amount started) and `charges` (who pays each bill, and the refuels and the maintenance of each vehicle, with percentages and the date each started) |
 | `images/<list>/<id>_<version>.json` | The picture of a member, a property or a vehicle, made smaller |
 | `settings/budget.json` | How the budget is managed: line ownership, closed years, answers to the notices |
 | `settings/application.json` | Language, look and order of the cards |
@@ -64,14 +64,18 @@ The lists of companies and vehicle models are in `server/catalog/`. After changi
 ```json
 [{
   "source": "gmail:<message id>", "date": "2030-01-05", "description": "Shop", "amount": 3.5,
-  "items": [{ "name": "Rice", "quantity": 2, "unit": "un", "price": 2, "amount": 4 }, { "name": "Discount", "amount": -0.5 }]
+  "items": [{ "name": "Rice", "quantity": 2, "unit": "un", "price": 2, "vat": 6, "amount": 4 }, { "name": "Discount", "amount": -0.5 }]
 }]
 ```
 
 - `source` identifies the receipt, so the same one is never added twice.
-- `unit` is `un`, `kg` or `l`. `quantity`, `unit` and `price` are optional, and discounts are negative lines.
+- `unit` is `un`, `kg` or `l`. `quantity`, `unit`, `price` and `vat` (the rate in percentage, already in the price) are optional, and discounts are negative lines.
 - Add `year` and `month` (1 to 12) when the purchase counts for another month than its date.
 - Add `payerId` (the id of a member) when it was not paid by taxpayer A.
 - A purchase typed before, with the same amount and day and no lines, gets the lines instead of being repeated.
+
+## Tables of the income tax
+
+`public/js/irs.js` has the official tables of what is withheld from salaries in mainland Portugal: [Despacho n.º 233-A/2026](https://info.portaldasfinancas.gov.pt/pt/atualidades/legislativa/Paginas/despacho-233-a-2026.aspx), and [Despacho n.º 12523-A/2026](https://info.portaldasfinancas.gov.pt/pt/informacao_fiscal/legislacao/diplomas_legislativos/Documents/despacho-12523-a-2026.pdf) for November. A year without tables uses the last ones known. When new ones are published, add them to `TABLES` with their year.
 
 See [CONTRIBUTING.md](CONTRIBUTING.md) before changing anything.

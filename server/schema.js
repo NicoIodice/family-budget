@@ -8,7 +8,10 @@ import { CHARGE_KINDS } from '../public/js/charges.js';
 import {
   ADDRESS_TEXTS, AMOUNT_KINDS, BUILDING_TYPES, HOUSE_CONTRACTS, MEMBER_CONTRACTS, OLDEST_MATRIX_YEAR, OWNERSHIPS, PROPERTY_TYPES, TAX_TEXTS, TAX_VALUES, emptyTaxRecord, isHome, isPostalCode, isSameCompany, kindsClash, placeOf, savedPostalCode,
 } from '../public/js/household.js';
-import { GENDERS, MEMBER_END_REASONS, TAX_ROLES, UNIQUE_TAX_ROLES, isNif, savedNif } from '../public/js/members.js';
+import { INCOME_KINDS, isSameIncome } from '../public/js/incomes.js';
+import { TAX_SITUATIONS } from '../public/js/irs.js';
+import { LONE_OCCUPATIONS, OCCUPATIONS } from '../public/js/work.js';
+import { CIVIL_STATUSES, COUPLE_STATUS, GENDERS, INVERSE_RELATIONS, MEMBER_END_REASONS, TAX_ROLES, UNIQUE_TAX_ROLES, coupleOf, isNif, savedNif } from '../public/js/members.js';
 import { PERCENT_FIELDS, SUPPLIES } from '../public/js/tariffs.js';
 
 /** How the budget is managed: who each line belongs to, the closed years, and what was answered to the notices. */
@@ -34,7 +37,22 @@ export class ValidationError extends Error {
 
 const isObject = (value) => value !== null && typeof value === 'object' && !Array.isArray(value);
 
-export function validateMember(input, others = []) {
+/** What the others are to a member, and the civil status, which is that of the couple when there is one. The id is null for a new member. */
+function validateRelatives({ civilStatus = null, relatives = [] }, endedOn, others, id) {
+  const status = civilStatus || null;
+  if (status && !CIVIL_STATUSES.includes(status)) throw new ValidationError('invalidRequest');
+  if (!Array.isArray(relatives) || new Set(relatives.map((item) => item?.memberId)).size !== relatives.length
+    || !relatives.every((item) => Object.hasOwn(INVERSE_RELATIONS, item?.relation ?? '') && others.some((other) => other.id === item.memberId))) throw new ValidationError('invalidRequest');
+  const values = relatives.map(({ memberId, relation }) => ({ memberId, relation }));
+  const couple = coupleOf({ relatives: values, endedOn }, others);
+  if (!couple) return { civilStatus: status, relatives: values };
+  if (coupleOf({ relatives: values.filter((item) => item !== couple) }, others)) throw new ValidationError('oneCouple');
+  const theirs = coupleOf(others.find((other) => other.id === couple.memberId), others.filter((other) => other.id !== id));
+  if (theirs) throw new ValidationError('alreadyCouple', 409);
+  return { civilStatus: COUPLE_STATUS[couple.relation], relatives: values };
+}
+
+export function validateMember(input, others = [], id = null) {
   const name = typeof input?.name === 'string' ? input.name.trim() : '';
   if (!name || name.length > 40) throw new ValidationError('invalidName');
   if (others.some((other) => other.name.toLowerCase() === name.toLowerCase())) {
@@ -50,7 +68,11 @@ export function validateMember(input, others = []) {
   const nif = typeof input.nif === 'string' ? savedNif(input.nif) : null;
   if (nif && !isNif(nif)) throw new ValidationError('invalidNif');
   if (nif && others.some((other) => other.nif === nif)) throw new ValidationError('duplicateNif', 409);
-  return { name, nif, gender, taxRole, endedOn, endReason };
+  const [occupations, socialSecurity] = [input.occupations ?? [], input.socialSecurity ?? null];
+  if (!Array.isArray(occupations) || !occupations.every((item) => OCCUPATIONS.includes(item)) || ![null, true, false].includes(socialSecurity)) throw new ValidationError('invalidRequest');
+  if (occupations.length > 1 && occupations.some((item) => LONE_OCCUPATIONS.includes(item))) throw new ValidationError('loneOccupation');
+  // The main one is always the first.
+  return { name, nif, gender, taxRole, occupations: OCCUPATIONS.filter((item) => occupations.includes(item)), socialSecurity, ...validateRelatives(input, endedOn, others, id), endedOn, endReason };
 }
 
 /** The order of the cards of each page: { page: [card, ...] }. */
@@ -127,7 +149,9 @@ export function validateItems(input) {
     if (quantity !== null && !(Number.isFinite(quantity) && quantity > 0 && quantity <= 100_000)) throw new ValidationError('invalidItems');
     const unit = item.unit ?? 'un';
     if (!UNITS.includes(unit)) throw new ValidationError('invalidItems');
-    return { name, quantity, unit, price: optional(item.price) ? null : validateAmount(item.price), amount: validateAmount(item.amount) };
+    const vat = item.vat ?? null; // in percentage, and already in the price and in the amount
+    if (vat !== null && !(Number.isFinite(vat) && vat >= 0 && vat <= 100)) throw new ValidationError('invalidItems');
+    return { name, quantity, unit, price: optional(item.price) ? null : validateAmount(item.price), vat, amount: validateAmount(item.amount) };
   });
 }
 
@@ -243,6 +267,98 @@ export function validateLoan(input, houses, others) {
   return { houseId: house.id, date, debt, repaid };
 }
 
+/** What a member receives every month from a month on, or only once. Only one monthly amount of the same income can start in a month. */
+export function validateIncome(input, members, others) {
+  if (!isObject(input)) throw new ValidationError('invalidRequest');
+  if (!members.length) throw new ValidationError('needMember', 409);
+  if (!members.some(({ id }) => id === input.memberId)) throw new ValidationError('memberNotFound', 404);
+  if (!INCOME_KINDS.includes(input.kind) || typeof input.once !== 'boolean') throw new ValidationError('invalidRequest');
+  const amount = validateAmount(input.amount);
+  if (amount <= 0) throw new ValidationError('invalidAmount');
+  const from = validateMonth(input.from);
+  const to = input.once || !input.to ? null : validateMonth(input.to);
+  if (to && to < from) throw new ValidationError('invalidPeriod');
+  const income = { memberId: input.memberId, kind: input.kind, name: validateText(input.name, 60, 'invalidText'), amount, once: input.once, from, to };
+  if (!income.once && others.some((other) => !other.once && other.from === from && isSameIncome(other, income))) throw new ValidationError('duplicateIncome', 409);
+  return income;
+}
+
+const isMonthNumber = (month) => Number.isInteger(month) && month >= 1 && month <= 12;
+
+/**
+ * What a company pays a member from a payslip on. "base" is the gross amount of a month, with the discounts: the social security
+ * in percentage, the situation and the dependants that give the tax in the official tables, and others in euros.
+ * What is not received is null: the meal allowance of a day, each bonus with the month of its payslip (1 to 12; without an amount
+ * it is the same as the salary) and the prize, an amount or a percentage of the year, in equal parts, one in each of its months.
+ * Carnival and the holiday of the municipality ("06-24") are only for who has them.
+ */
+export function validateSalary(input, members, others) {
+  if (!isObject(input)) throw new ValidationError('invalidRequest');
+  if (!members.some(({ id }) => id === input.memberId)) throw new ValidationError('memberNotFound', 404);
+  const isMissing = (value) => value === null || value === undefined;
+  const amountOf = (value, code) => {
+    if (isMissing(value)) return null;
+    if (!Number.isFinite(value) || value <= 0 || value > 1_000_000) throw new ValidationError(code);
+    return Math.round(value * 100) / 100;
+  };
+  const percentOf = (value, code) => {
+    if (!Number.isFinite(value) || value < 0 || value > 100) throw new ValidationError(code);
+    return value;
+  };
+  const base = amountOf(input.base, 'invalidBase');
+  if (base === null) throw new ValidationError('invalidBase');
+  const bonusOf = (bonus, code) => {
+    if (isMissing(bonus)) return null;
+    if (!isObject(bonus)) throw new ValidationError('invalidRequest');
+    if (!isMonthNumber(bonus.month)) throw new ValidationError(`${code}Month`);
+    return { amount: amountOf(bonus.amount, code), month: bonus.month };
+  };
+  const prizeOf = (prize) => {
+    if (isMissing(prize)) return null;
+    if (!isObject(prize) || !Array.isArray(prize.months) || typeof prize.social !== 'boolean') throw new ValidationError('invalidRequest');
+    const [percent, amount] = [amountOf(prize.percent, 'invalidPrize'), amountOf(prize.amount, 'invalidPrize')];
+    if ((percent === null) === (amount === null) || percent > 1000) throw new ValidationError('invalidPrize');
+    if (!prize.months.length || !prize.months.every(isMonthNumber) || new Set(prize.months).size < prize.months.length) throw new ValidationError('invalidPrizeMonth');
+    return { percent, amount, social: prize.social, months: prize.months.toSorted((one, other) => one - other) };
+  };
+  const { taxSituation, dependants, carnival, payDay } = input;
+  if (!TAX_SITUATIONS.includes(taxSituation) || !Number.isInteger(dependants) || dependants < 0 || dependants > 20 || typeof carnival !== 'boolean') throw new ValidationError('invalidRequest');
+  if (!Number.isInteger(payDay) || payDay < 1 || payDay > 31) throw new ValidationError('invalidRequest');
+  const municipalHoliday = input.municipalHoliday || null;
+  if (municipalHoliday) {
+    try {
+      validateDate(`2030-${municipalHoliday}`); // the 29th of February does not exist in every year
+    } catch {
+      throw new ValidationError('invalidMunicipalHoliday');
+    }
+  }
+  const [from, to] = [validateMonth(input.from), input.to ? validateMonth(input.to) : null];
+  if (to && to < from) throw new ValidationError('invalidPeriod');
+  if (others.some((other) => other.memberId === input.memberId && other.from === from)) throw new ValidationError('duplicateSalary', 409);
+  return {
+    memberId: input.memberId, employer: validateText(input.employer, 60, 'invalidText'), base,
+    socialSecurity: percentOf(input.socialSecurity, 'invalidSocialSecurityRate'), taxSituation, dependants,
+    deductions: amountOf(input.deductions, 'invalidDeductions'),
+    mealRate: amountOf(input.mealRate, 'invalidMealRate'), holidayBonus: bonusOf(input.holidayBonus, 'invalidHolidayBonus'), christmasBonus: bonusOf(input.christmasBonus, 'invalidChristmasBonus'),
+    prize: prizeOf(input.prize), carnival, municipalHoliday, payDay, from, to,
+  };
+}
+
+/** The vacations of a member in a year, as periods. In those days there is no meal allowance. */
+export function validateAbsence(input, members, others) {
+  if (!isObject(input) || !Number.isInteger(input.year) || !Array.isArray(input.periods) || input.periods.length > 60) throw new ValidationError('invalidRequest');
+  const { memberId, year } = input;
+  if (!members.some(({ id }) => id === memberId)) throw new ValidationError('memberNotFound', 404);
+  if (others.some((other) => other.memberId === memberId && other.year === year)) throw new ValidationError('invalidRequest', 409);
+  const periods = input.periods.map((period) => {
+    const from = validateDate(period?.from);
+    const to = validateDate(period?.to) ?? from;
+    if (!from || to < from || [from, to].some((date) => !date.startsWith(`${year}-`))) throw new ValidationError('invalidVacation');
+    return { from, to };
+  });
+  return { memberId, year, periods: periods.sort((a, b) => a.from.localeCompare(b.from)) };
+}
+
 /** A rent or a condominium from a date on. The next one of the same house ends it, so only one can start on a date. */
 export function validateHouseAmount(input, houses, others) {
   if (!isObject(input)) throw new ValidationError('invalidRequest');
@@ -270,7 +386,7 @@ export function validatePeriod(input) {
  * The company that provides a service to a house or to a member, and in whose name it is. Two contracts of the same service
  * cannot be valid on the same day. "saved" is the contract being changed: a mobile phone of a house, from before phones
  * belonged to members, can stay there.
- * The contract of a member can have what is paid every month, which is offered when its bills are filled in.
+ * One that costs the same every month (TV and internet, or of a member) can have that amount, which is offered when its bills are filled in.
  * A member can have several phones, each with a name: a contract with the same name is of the same phone.
  */
 export function validateContract(input, { members, houses }, others, saved = null) {
@@ -305,7 +421,8 @@ export function validateContract(input, { members, houses }, others, saved = nul
   if (others.some((other) => placeOf(other) === placeOf(place) && kindsClash(other.kind, kind) && overlaps(other))) {
     throw new ValidationError(ofMember ? 'duplicatePhone' : 'duplicateContract', 409);
   }
-  const amount = ofMember && input.amount !== undefined && input.amount !== null ? validateAmount(input.amount) : null;
+  const isFixed = ofMember || kind === 'telecom';
+  const amount = isFixed && input.amount !== undefined && input.amount !== null ? validateAmount(input.amount) : null;
   if (amount !== null && amount <= 0) throw new ValidationError('invalidAmount');
   const linkedTo = (ofMember && input.linkedTo) || null;
   if (linkedTo) {

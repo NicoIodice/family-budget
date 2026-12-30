@@ -21,7 +21,7 @@ const nameField = (name, member, attributes, label = t(name)) => field(label, h(
 const memberFields = (member, picture, relatives, work) => {
   const choice = (name, values, names) => field(t(name), h('select', { name }, h('option', { value: '' }, t('notDefined')), options(values, member?.[name], (value) => t(`${names}.${value}`))));
   return [
-    section(t('formSections.identity'), [picture, nameField('firstName', member, { required: true }), nameField('lastName', member),
+    section(t('formSections.identity'), [picture, nameField('firstName', member, { required: true }), nameField('lastName', member, { required: true }),
       nameField('nickname', member, { placeholder: t('optional') }, [t('nickname'), info(t('nicknameHint'))]), choice('gender', GENDERS, 'genders')], { icon: personIcon(20) }),
     section(t('formSections.tax'), [
       field(t('nif'), h('input', { name: 'nif', value: member?.nif && formatNif(member.nif), maxlength: 13, inputmode: 'numeric', autocomplete: 'off' })),

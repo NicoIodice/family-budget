@@ -52,11 +52,13 @@ function validateRelatives({ civilStatus = null, relatives = [] }, endedOn, othe
   return { civilStatus: COUPLE_STATUS[couple.relation], relatives: values };
 }
 
-export function validateMember(input, others = [], id = null) {
+export function validateMember(input, others = [], id = null, saved = null) {
   // Who sends only one name, such as the import of a workbook, has it divided.
   const given = input?.firstName === undefined ? splitName(input?.name) : input;
   const [firstName, lastName, nickname] = [given.firstName, given.lastName, input?.nickname].map((text) => (typeof text === 'string' ? text.trim() : ''));
   if (!firstName || [firstName, lastName, nickname].some((text) => text.length > 40)) throw new ValidationError('invalidName');
+  // Who was saved before the last name was asked for can still be changed in other parts of the page.
+  if (input.firstName !== undefined && !lastName && (!saved || saved.lastName)) throw new ValidationError('invalidLastName');
   const name = shownName({ firstName, lastName, nickname });
   if (others.some((other) => other.name.toLowerCase() === name.toLowerCase())) {
     throw new ValidationError('duplicateName', 409);

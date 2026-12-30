@@ -293,9 +293,13 @@ test('a member is shown by the nickname or, without one, by the first and the la
   await assert.rejects(store.addMember(other), /duplicateName/); // a nickname tells them apart
   const nina = await store.addMember({ ...other, nickname: 'Nina' });
   assert.deepEqual([nina.name, initialsOf(nina), fullName(nina)], ['Nina', 'AE', 'Ana dos Exemplos (Nina)']);
-  assert.equal((await store.updateMember(nina.id, { ...nina, lastName: '', nickname: '' })).name, 'Ana');
-  assert.equal(initialsOf({ firstName: 'Ana', lastName: '' }), 'A');
-  for (const input of [{ firstName: ' ', lastName: 'Exemplo' }, { firstName: 'Eva', nickname: 'x'.repeat(41) }]) await assert.rejects(store.addMember(input), /invalidName/);
+  assert.equal((await store.updateMember(nina.id, { ...nina, lastName: 'Teste', nickname: '' })).name, 'Ana Teste');
+  assert.deepEqual([{ firstName: 'Ana', lastName: '' }, { firstName: 'É' }, {}].map(initialsOf), ['AN', 'É', '']); // never more than two letters
+  // The last name is needed, except to change something else of who was saved without it.
+  for (const save of [() => store.addMember({ firstName: 'Eva', lastName: ' ' }), () => store.updateMember(nina.id, { ...nina, lastName: '' })]) await assert.rejects(save(), /invalidLastName/);
+  const old = await store.addMember({ name: 'Rui' });
+  assert.deepEqual((await store.updateMember(old.id, { ...old, occupations: ['inactive'] })).lastName, '');
+  for (const input of [{ firstName: ' ', lastName: 'Exemplo' }, { firstName: 'Eva', lastName: 'Exemplo', nickname: 'x'.repeat(41) }]) await assert.rejects(store.addMember(input), /invalidName/);
 });
 
 test('properties and members saved before the data of the tax office get it empty', async () => {

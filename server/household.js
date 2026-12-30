@@ -389,7 +389,7 @@ export function createHousehold(storage, exclusive, usage) {
     updateMember: (id, input) => exclusive(async () => {
       const saved = find(await lists.members.all(), id, 'memberNotFound');
       const { occupations, socialSecurity, civilStatus, relatives } = saved;
-      const values = validateMember({ occupations, socialSecurity, civilStatus, relatives, ...input }, await without('members', id), id);
+      const values = validateMember({ occupations, socialSecurity, civilStatus, relatives, ...input }, await without('members', id), id, saved);
       if (occupations.includes('employee') && !values.occupations.includes('employee')
         && salaryPeriods(await lists.salaries.all(), id).at(-1)?.to === null) throw new ValidationError('salaryStillOpen', 409);
       if (values.endedOn && values.endedOn !== saved.endedOn) {

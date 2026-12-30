@@ -68,6 +68,12 @@ before(async () => {
   main = await import('../public/js/main.js');
 });
 
+/** Fills in the names of a member. */
+function named(...names) {
+  const { elements } = $('#member-form');
+  ['firstName', 'lastName', 'nickname'].forEach((name, index) => { elements[name].value = names[index] ?? ''; });
+}
+
 test('the interface works from the overview to the settings', async (t) => {
   const { url, store } = await startApp(t, { years: [dummyYear(YEAR - 1, 100), dummyYear(YEAR)], members: ['Ana', 'Rui'] });
   baseUrl = url;
@@ -110,7 +116,7 @@ test('the interface works from the overview to the settings', async (t) => {
     openForm('member');
     assert.equal($('dialog h2').textContent, 'Adicionar membro');
     assert.deepEqual(texts('dialog #member-form .actions button'), ['Cancelar', 'Adicionar membro']);
-    $('#member-form input').value = '<b>Eva</b>';
+    named('Eva', 'Exemplo', '<b>Eva</b>');
     fire($('#member-form'), 'submit');
     await until(() => texts('#members .member-name').includes('<b>Eva</b>') && !$('dialog'));
     assert.match($('.toast').textContent, /^Novo membro criado: <b>Eva<\/b>/);
@@ -122,7 +128,7 @@ test('the interface works from the overview to the settings', async (t) => {
     const press = (name) => row().querySelector(`[aria-label="${name}"]`).click();
     press('Editar');
     assert.deepEqual(texts('#member-form .actions button'), ['Cancelar', 'Guardar']);
-    $('#member-form input').value = 'Eva';
+    named('Eva', 'Exemplo', 'Eva');
     fire($('#member-form'), 'submit');
     await until(() => texts('#members .member-name').includes('Eva'));
 
@@ -153,7 +159,11 @@ test('the interface works from the overview to the settings', async (t) => {
 
   await t.test('a refused change shows a message', async () => {
     openForm('member');
-    $('#member-form input').value = 'ana';
+    assert.deepEqual([...document.querySelectorAll('#member-form .section:first-child input[required]')].map(({ name }) => name), ['firstName', 'lastName']);
+    named('Outra');
+    fire($('#member-form'), 'submit');
+    await until(() => /último nome/.test($('dialog .problem').textContent));
+    named('Outra', 'Exemplo', 'ana');
     fire($('#member-form'), 'submit');
     await until(() => /Já existe um membro/.test($('dialog .problem').textContent)); // in the popup, which stays open
     [...document.querySelectorAll('#member-form button')].find((button) => button.textContent === 'Cancelar').click();
@@ -493,7 +503,7 @@ test('a new member can come with the salary, and a notice says when nothing is d
   $('#member-form [value="employee"]').click();
   assert.equal(input('base').closest('fieldset').hidden, false);
   assert.match(notice().textContent, /Falta o vencimento/);
-  input('firstName').value = 'Eva';
+  named('Eva', 'Exemplo');
   input('base').value = '1200';
   fire(input('base'), 'input');
   assert.equal(notice().hidden, true);
@@ -1507,10 +1517,13 @@ test('the profile: members, houses, contracts and cars', async (t) => {
     assert.deepEqual(texts('.needs:not(.pending)'), Array(2).fill('Primeiro adicione um membro da família.'));
     for (const name of ['Ana', 'Rui']) {
       open('member');
-      $('#member-form input').value = name;
+      named(name, 'Exemplo');
       fire($('#member-form'), 'submit');
-      await until(() => texts('#members .member-name').includes(name) && !$('dialog'));
+      await until(() => texts('#members .member-name').includes(`${name} Exemplo`) && !$('dialog'));
     }
+    // From here on they are as those saved before the last name was asked for.
+    for (const { id, firstName } of await store.getMembers()) await store.updateMember(id, { name: firstName });
+    await main.start();
     assert.equal($('.needs:not(.pending)'), null);
   });
 
@@ -1741,7 +1754,7 @@ test('the profile: members, houses, contracts and cars', async (t) => {
     submit(form);
     await until(() => document.querySelectorAll('[data-service="water"] [data-contract]').length === 2);
     assert.match(row().textContent, /^Outra Água/);
-    assert.deepEqual(texts('[data-service="water"] [data-charge] .grow').map((text) => text.split(' desde')[0]), ['A25%R75%', 'A']);
+    assert.deepEqual(texts('[data-service="water"] [data-charge] .grow').map((text) => text.split(' desde')[0]), ['AN25%RU75%', 'AN']);
     assert.match(texts('[data-service="water"] [data-charge]')[1], /Contas até agora: 20,00/);
     // Each member has what they own and what they are in charge of, apart from each other.
     const charges = $(`[data-member="${ana.id}"] .member-part.charges`);
@@ -1927,7 +1940,7 @@ test('the profile: members, houses, contracts and cars', async (t) => {
   await t.test('each member has a badge for every vehicle, which leads to its card', () => {
     const badges = [...document.querySelectorAll('#members .vehicle-badge')];
     assert.deepEqual(badges.map((badge) => badge.dataset.tip), ['Renault Clio']);
-    assert.match(badges[0].closest('.member').textContent, /^AAna/);
+    assert.match(badges[0].closest('.member').textContent, /^ANAna/);
     assert.equal(badges[0].querySelector('svg').dataset.kind, 'car');
     badges[0].click();
     assert.equal(document.activeElement, $('[data-car]'));
@@ -2009,7 +2022,7 @@ test('the profile: members, houses, contracts and cars', async (t) => {
     choose('image/png');
     await until(() => $('#member-form .item-picture img'));
     assert.deepEqual(Object.keys((await store.getPictures()).members), []);
-    type('member', { firstName: 'Eva' });
+    type('member', { firstName: 'Eva', lastName: 'Exemplo', nickname: 'Eva' });
     submit('member');
     await until(() => texts('#members .member-name').includes('Eva') && !$('dialog'));
     const eva = (await store.getMembers()).find(({ name }) => name === 'Eva');
@@ -2046,7 +2059,7 @@ test('the profile: members, houses, contracts and cars', async (t) => {
 
     // The date cannot be before the last change, and going back on the same day leaves nothing.
     tiles(rui.id)[0].click();
-    assert.match(texts('dialog .payers li')[1], /^A .*até/);
+    assert.match(texts('dialog .payers li')[1], /^AN .*até/);
     people().find((person) => person.getAttribute('aria-label') === 'Ana').click();
     type(id, { from: '2001-01-01' });
     submit(id);
@@ -2184,7 +2197,7 @@ test('the profile: members, houses, contracts and cars', async (t) => {
     await until(() => !$('dialog') && row().querySelector('.member-name').textContent === 'Ruca');
     const saved = (await store.getMembers()).find(({ id }) => id === rui.id);
     assert.deepEqual([saved.name, saved.firstName, saved.lastName, saved.nickname], ['Ruca', 'Rui', 'Exemplo', 'Ruca']);
-    await store.updateMember(rui.id, { ...saved, lastName: '', nickname: '' });
+    await store.updateMember(rui.id, { ...saved, firstName: undefined, name: 'Rui', nickname: '' });
     await main.start();
   });
 
@@ -2200,7 +2213,7 @@ test('the profile: members, houses, contracts and cars', async (t) => {
 
     const form = `condominium-${garage.id}`;
     open(form);
-    assert.deepEqual(people(form).map((person) => [person.getAttribute('aria-label'), person.querySelector('.initials').textContent]), [['Ana', 'A'], ['Rui', 'R']]);
+    assert.deepEqual(people(form).map((person) => [person.getAttribute('aria-label'), person.querySelector('.initials').textContent]), [['Ana', 'AN'], ['Rui', 'RU']]);
     type(form, { amount: '12', dueDay: '8', from: `${YEAR}-01-01` });
     assert.equal(input(form, 'to').value, `${YEAR}-12-31`); // 12 months
     // Dividing is a button of its own, with a small popup that starts with half for each one.
@@ -2295,7 +2308,7 @@ test('the profile: members, houses, contracts and cars', async (t) => {
     assert.equal(input('house', 'condominiumTo').value, `${YEAR}-12-31`);
     $(`#house-form [data-person="${ana.id}"]`).click();
     submit('house');
-    await until(() => !$('dialog') && /A22,00/.test(section().querySelector('summary').textContent));
+    await until(() => !$('dialog') && /AN22,00/.test(section().querySelector('summary').textContent));
     assert.deepEqual(await amounts(), [[20, `${YEAR - 1}-01-01`, `${YEAR - 1}-12-31`], [22, `${YEAR}-01-01`, `${YEAR}-12-31`]]);
     assert.doesNotMatch(section().textContent, /20,00/); // only what is paid now
 
@@ -2341,7 +2354,7 @@ test('the profile: members, houses, contracts and cars', async (t) => {
     type('charge', { houseId: flat.id });
     type('charge', { condominiumAmount: '9', dueDay: '3' });
     submit('charge');
-    await until(() => !$('dialog') && /^CondomínioR9,00/.test($(`[data-house="${flat.id}"] [data-amounts="condominium"] summary`)?.textContent));
+    await until(() => !$('dialog') && /^CondomínioRU9,00/.test($(`[data-house="${flat.id}"] [data-amounts="condominium"] summary`)?.textContent));
     assert.equal(missing(), undefined);
     assert.equal(isIncomplete(), false);
 

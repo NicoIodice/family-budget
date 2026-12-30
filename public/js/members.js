@@ -55,8 +55,11 @@ export function fullName({ name, firstName, lastName, nickname }) {
   const full = [firstName, lastName].filter(Boolean).join(' ') || name;
   return nickname && nickname !== full ? `${full} (${nickname})` : full;
 }
-/** The first letters of the first and of the last name. A last name of several words counts by its last one. */
-export const initialsOf = ({ firstName, lastName }) => [firstName, lastName?.split(/\s+/).at(-1)].map((word) => [...(word ?? '')][0] ?? '').join('').toLocaleUpperCase();
+/** Two letters: the first of the first name and of the last one, which counts by its last word. Without a last name, the first two of the first name. */
+export function initialsOf({ firstName, lastName }) {
+  const [first, last] = [[...(firstName ?? '')], [...(lastName?.split(/\s+/).at(-1) ?? '')]];
+  return (last.length ? [first[0], last[0]] : first.slice(0, 2)).join('').toLocaleUpperCase();
+}
 
 /** Who can be chosen now, and those with these ids, who were chosen before. */
 export const currentMembers = (members, ids = []) => members.filter(({ id, endedOn }) => !endedOn || ids.includes(id));

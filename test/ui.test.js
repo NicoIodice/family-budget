@@ -283,7 +283,7 @@ test('the overview is ready without data, and shows what is added in the other p
   assert.equal(line('Comida').children[3].textContent, '30,00');
   assert.equal(line('Água').children[3].textContent, '20,00');
   assert.deepEqual(texts('#family .no-lines'), ['Ainda sem receitas.']);
-  assert.match($('#family .sources').textContent, /Automático:.*Perfil.*Manual:.*Despesas Mensais · Veículos/);
+  assert.match($('#family h2 .info').dataset.tip, /vêm do perfil/);
 
   // The condominium defined in the profile is there without a bill, and the bill counts when there is one.
   await store.addHouseholdItem('amounts', { houseId: house.id, kind: 'condominium', amount: 40, dueDay: 8, from: `${YEAR}-02-01`, to: `${YEAR}-04-30` });
@@ -331,7 +331,8 @@ test('what a member lives on and receives is added in the profile, and is in the
   const [ana, rui] = await store.getMembers();
   await main.start();
   await go('overview');
-  assert.match($('#without-revenues').textContent, /Sem receitas: Ana, Rui/);
+  assert.ok(texts('.notice.setup .badge').includes('Receitas dos membros')); // said once, at the top
+  assert.equal($('#family .todo'), null);
   await go('profile');
   const input = (form, name) => $(`#${form}-form [name="${name}"]`);
   const type = (form, values) => { for (const [name, value] of Object.entries(values)) { input(form, name).value = value; fire(input(form, name), 'change'); } };
@@ -426,7 +427,7 @@ test('what a member lives on and receives is added in the profile, and is in the
   leaveDialog();
 
   await go('overview');
-  assert.equal($('#without-revenues'), null);
+  assert.ok(!texts('.notice.setup .badge').includes('Receitas dos membros'));
   const line = (name) => [...document.querySelectorAll('#family tbody tr')].find((row) => row.firstChild.textContent === name);
   // The payslip of a month is paid on the 26th, so it counts in the next one.
   assert.deepEqual([line('Vencimento').children[1].textContent, line('Vencimento').children[2].textContent], ['–', '865,00']);

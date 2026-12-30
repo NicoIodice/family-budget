@@ -1,15 +1,14 @@
 // The overview: the revenues and the expenses of a year, with what is left. A year without anything shows the same, empty.
 import { api } from '../api.js';
-import { MONTHS, average, budgetMonth, managedMonth, sum, summarise } from '../budget.js';
+import { MONTHS, average, managedMonth, sum, summarise } from '../budget.js';
 import { trendChart } from '../chart.js';
 import { h } from '../dom.js';
 import { rentIncomeLines } from '../household.js';
 import { formatDate, formatNumber, monthName, t } from '../i18n.js';
 import { incomesOfYear } from '../incomes.js';
-import { membersWithoutRevenues, salaryLines } from '../work.js';
-import { dateText } from './charges.js';
+import { salaryLines } from '../work.js';
 import { expensesOfYear } from './expenses.js';
-import { heading, info, todo } from './forms.js';
+import { heading } from './forms.js';
 import { incomeName } from './incomes.js';
 
 /** What the members receive in a year, one member after the other: "group" is who receives it. */
@@ -66,7 +65,6 @@ function budgetTable(title, data, currentMonth) {
       group(t('expenses'), lines(data.expenses), t('noExpenses'))));
 }
 
-const pageLinks = (...pages) => pages.flatMap((page, index) => [index > 0 && ' · ', h('a', { href: `#/${page}` }, t(`tabs.${page}`))]);
 
 const hasLines = ({ revenues, expenses }) => revenues.length + expenses.length > 0;
 
@@ -84,8 +82,6 @@ export async function overviewView(context) {
   const { state, now, closing } = context;
   const data = await readOverview(state.year, context);
   const currentMonth = managedMonth(state.year, now);
-  const isImported = state.years.includes(state.year);
-  const without = closing || isImported ? [] : membersWithoutRevenues(state.config.members, state.household, budgetMonth(dateText(now)));
   return h('div', {},
     h('div', { class: 'page-head' },
       h('h1', {}, t('tabs.overview')),
@@ -93,10 +89,6 @@ export async function overviewView(context) {
       !closing && state.year < now.getFullYear() && h('a', { href: '#/closing' }, t('goToClosing', { year: state.year }))),
     trendCard(data, currentMonth),
     h('section', { class: 'card', id: 'family' },
-      heading('h2', t('family'), { info: !isImported && t('overviewSource') }),
-      without.length > 0 && todo(t('revenuesMissing', { names: without.map(({ name }) => name).join(', ') }), { id: 'without-revenues', action: h('a', { href: '#/profile' }, t('complete')) }),
-      !isImported && h('ul', { class: 'muted sources' },
-        h('li', {}, t('sourceAutomatic'), info(t('sourceProfile')), ' ', pageLinks('profile')),
-        h('li', {}, t('sourceManual'), info(t('sourceTyped')), ' ', pageLinks('monthly', 'car'))),
+      heading('h2', t('family'), { info: !state.years.includes(state.year) && t('overviewSource') }),
       budgetTable(t('family'), data, currentMonth)));
 }

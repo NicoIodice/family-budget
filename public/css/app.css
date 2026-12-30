@@ -369,7 +369,6 @@ select:disabled::picker-icon { display: none; }
 .todo { display: flex; align-items: center; gap: 8px; margin-top: 12px; }
 .work-button { position: relative; }
 .work-button > .mark { position: absolute; margin: 0; top: -7px; right: -7px; width: 18px; height: 18px; border: 2px solid var(--surface); box-sizing: content-box; }
-.sources { display: flex; flex-wrap: wrap; gap: 4px 28px; margin-top: 8px; list-style: none; }
 .archive-until { display: flex; flex-wrap: wrap; align-items: end; gap: 12px; margin-top: 14px; }
 .archive-years { display: grid; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); gap: 10px; margin-top: 16px; list-style: none; }
 .archive-years li { display: flex; align-items: center; gap: 6px; padding: 8px 8px 8px 14px; border: 1px solid var(--line); border-radius: 12px; }

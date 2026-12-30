@@ -1,14 +1,18 @@
 // Charges: who pays each bill and each vehicle, since when, and how much each member has paid. No DOM and no server code.
 import { MONTHS, sum } from './budget.js';
 import { powertrain } from './car.js';
-import { BILL_KINDS, amountPeriods, endPaidLoans, monthsBetween, placeOf, slotKey } from './household.js';
+import { BILL_KINDS, MEMBER_CONTRACTS, amountPeriods, endPaidLoans, monthsBetween, placeOf, slotKey } from './household.js';
 
 /** What a vehicle costs, each with someone in charge. Its place is the vehicle. */
 export const VEHICLE_COSTS = ['refuels', 'maintenance'];
 /** One without a motor has nothing to fill up. */
 export const costsOf = (car) => VEHICLE_COSTS.filter((kind) => kind !== 'refuels' || powertrain(car));
-/** What a member can be in charge of: every kind of bill, and the costs of a vehicle. */
-export const CHARGE_KINDS = [...BILL_KINDS, ...VEHICLE_COSTS];
+const isOfPhone = (kind) => MEMBER_CONTRACTS.includes(kind);
+/** What a member can be in charge of, in the order of what the family has: properties, vehicles and phones. */
+export const CHARGE_KINDS = [...BILL_KINDS.filter((kind) => !isOfPhone(kind)), ...VEHICLE_COSTS, ...MEMBER_CONTRACTS];
+const placeInOrder = ({ kind }) => (isOfPhone(kind) ? 2 : Number(VEHICLE_COSTS.includes(kind)));
+/** Charges with those of properties first, then those of vehicles and those of phones. */
+export const inOrder = (charges) => charges.toSorted((a, b) => placeInOrder(a) - placeInOrder(b));
 
 export const isSameCharge = (a, b) => a.kind === b.kind && a.placeId === b.placeId;
 
@@ -106,11 +110,11 @@ export function contributions(year, { bills, cars, entries, charges, food = [] }
 }
 
 /** Everything that somebody has to pay: the contracts, the rents, the home loans, the condominiums and the vehicles. isActive({ from, to }) says which ones count. */
-export const chargeTargets = ({ contracts, houses, cars, amounts = [], loans = [] }, isActive) => [
+export const chargeTargets = ({ contracts, houses, cars, amounts = [], loans = [] }, isActive) => inOrder([
   ...contracts.filter(isActive).map((contract) => ({ kind: contract.kind, placeId: placeOf(contract) })),
   ...houses.filter(isActive).flatMap((house) => [house.ownership === 'rented' && 'rent', amountPeriods(endPaidLoans(amounts, loans), house.id, 'mortgage').some(isActive) && 'mortgage', house.paysCondominium && 'condominium'].filter(Boolean).map((kind) => ({ kind, placeId: house.id }))),
   ...cars.filter(({ endedOn }) => isActive({ from: null, to: endedOn })).flatMap((car) => costsOf(car).map((kind) => ({ kind, placeId: car.id }))),
-];
+]);
 
 /** Who pays something, from the oldest. */
 export const periodsOf = ({ charges, cars }, target) =>

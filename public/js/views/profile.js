@@ -1,4 +1,4 @@
-// Who the family is and what it has: members, vehicles and properties, each in a card of its own.
+// Who the family is and what it has: members, properties and vehicles, each in a card of its own.
 import { api } from '../api.js';
 import { h } from '../dom.js';
 import { t } from '../i18n.js';
@@ -12,6 +12,6 @@ export async function profileView(shared) {
   return h('div', { class: 'narrow' },
     h('h1', {}, t('tabs.profile')),
     membersCard(context, catalog),
-    carsCard(context, catalog),
-    housesCard(context, catalog, districts));
+    housesCard(context, catalog, districts),
+    carsCard(context, catalog));
 }

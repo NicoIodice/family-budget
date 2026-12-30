@@ -1,7 +1,7 @@
 // Contracts of properties and members, who pays each bill, and how much each one paid.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { chargesAfter, contributions, divide, monthlyCharges, chargePeriods } from '../public/js/charges.js';
+import { CHARGE_KINDS, chargesAfter, contributions, divide, monthlyCharges, chargePeriods } from '../public/js/charges.js';
 import { billSlots, phoneLines } from '../public/js/household.js';
 import { migrate } from '../server/migrate.js';
 import { createStore } from '../server/store.js';
@@ -20,6 +20,10 @@ async function family() {
   const contractOf = async (kind) => (await store.getHousehold()).contracts.find((contract) => contract.kind === kind);
   return { store, ana: ana.id, rui: rui.id, house, contractOf };
 }
+
+test('what can be paid is in the order of what the family has: properties, vehicles and phones', () => {
+  assert.deepEqual(CHARGE_KINDS, ['energy', 'electricity', 'gas', 'water', 'telecom', 'rent', 'mortgage', 'condominium', 'refuels', 'maintenance', 'mobile', 'phoneinsurance']);
+});
 
 test('an amount is divided to the cent', () => {
   const shares = [{ memberId: 'a', percent: 33.33 }, { memberId: 'b', percent: 33.33 }, { memberId: 'c', percent: 33.34 }];
@@ -245,7 +249,7 @@ test('who leaves the family stays in the history, after what they pay is given t
   const phone = await store.addHouseholdItem('contracts', { memberId: rui, kind: 'mobile', provider: 'A', holderId: rui, from: '2030-01-01', shares: only(ana) });
   const car = await dummyCar(store, { ownerId: rui });
   const names = async (day) => chargesAfter(rui, day, await store.getHousehold()).map(({ kind }) => kind);
-  assert.deepEqual(await names('2030-06-15'), ['water', 'mobile', 'refuels', 'maintenance']);
+  assert.deepEqual(await names('2030-06-15'), ['water', 'refuels', 'maintenance', 'mobile']);
   await refuses([
     [() => leave({ endedOn: null }), 'memberEndIncomplete'], [() => leave({ endReason: null }), 'memberEndIncomplete'], [() => leave({ endReason: 'x' }), 'invalidRequest'],
     [() => leave(), 'memberStillInCharge'],

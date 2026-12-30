@@ -112,9 +112,9 @@ export function membersCard(context, catalog) {
   const { show: leave } = leaveForm(context, catalog);
   const pictureFor = (member) => pictureButton('members', member, personIcon(28), context);
   const belongingsOf = (member) => [
-    ...cars.filter(({ ownerId, endedOn }) => ownerId === member.id && !endedOn).map(vehicleTile), // the others are in the history
     ...houses.filter(({ owners, residents }) => owners.includes(member.id) || residents.includes(member.id))
       .toSorted((a, b) => isGone(a, now) - isGone(b, now)).map((house) => houseTile(house, member, now)),
+    ...cars.filter(({ ownerId, endedOn }) => ownerId === member.id && !endedOn).map(vehicleTile), // the others are in the history
   ];
   let [picture, work] = [null, null];
   const { form, show, place } = itemForm({

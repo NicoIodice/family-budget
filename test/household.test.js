@@ -540,9 +540,9 @@ test('what the bills depend on is checked in order, for rented and owned houses'
   const none = { water: [], electricity: [], gas: [] };
   const base = { members: [], houses: [], contracts: [], cars: [], tariffs: none, noCar: false };
   const check = (change) => missingSetup({ ...base, ...change }, today);
-  assert.deepEqual(check({}), ['members', 'cars', 'houses', 'tariffs']);
+  assert.deepEqual(check({}), ['members', 'houses', 'cars', 'tariffs']);
   assert.deepEqual(check({ members: [{}], tariffs: { ...none, water: [{ houseId: null }] }, noCar: true }), ['houses']);
-  assert.deepEqual(check({ noCar: true }), ['members', 'cars', 'houses', 'tariffs']); // the answer needs a member
+  assert.deepEqual(check({ noCar: true }), ['members', 'houses', 'cars', 'tariffs']); // the answer needs a member
 
   const house = { id: 'a', from: null, to: null };
   const contract = { houseId: 'a', kind: 'water', from: '2029-01-01', to: null };

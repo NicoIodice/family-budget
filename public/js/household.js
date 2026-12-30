@@ -267,7 +267,7 @@ const suppliesOf = (house, contracts, today) => [...new Set(contracts
 const tariffsFor = (tariffs, supply, house) => tariffs[supply].filter((tariff) => tariff.houseId === house.id);
 
 /**
- * What must exist before the bills can be checked, in the order it is added: members, cars, houses, contracts and
+ * What must exist before the bills can be checked, in the order it is added: members, houses, cars, contracts and
  * tariffs. A family without a car says so ("noCar"), which needs members. Tariffs saved before there was a house wait for
  * the first one.
  */
@@ -275,8 +275,8 @@ export function missingSetup({ members, houses, contracts, cars, tariffs, noCar 
   const current = houses.filter(({ to }) => !to || to >= today);
   const missing = {
     members: !members.length,
-    cars: !cars.length && !(noCar && members.length),
     houses: !current.length,
+    cars: !cars.length && !(noCar && members.length),
     contracts: current.filter(isHome).some((house) => !contracts.some((contract) => contract.houseId === house.id && isCurrent(today)(contract))),
     tariffs: current.length
       ? current.some((house) => suppliesOf(house, contracts, today).some((supply) => !tariffsFor(tariffs, supply, house).length))

@@ -1679,7 +1679,7 @@ test('the profile: members, houses, contracts and cars', async (t) => {
   });
 
   await t.test('a vehicle that is removed goes to the history, with the reason and the date', async () => {
-    assert.deepEqual(texts('#view .card h2').slice(0, 3), ['Membros da família', 'Veículos', 'Imóveis']);
+    assert.deepEqual(texts('#view .card h2').slice(0, 3), ['Membros da família', 'Imóveis', 'Veículos']);
     assert.equal($('#vehicle-history'), null);
     const { id: carId } = (await store.getHousehold()).cars[0];
     await store.addCarEntry('refuels', { carId, fuel: 'petrol', date: `${YEAR}-01-01`, month: `${YEAR}-01`, km: 1, price: null, amount: 1 });
@@ -1805,7 +1805,14 @@ test('the profile: members, houses, contracts and cars', async (t) => {
     // Anything of the family can be added to a member, alone or with a part.
     $(`[data-member="${rui.id}"] [aria-label="Adicionar encargo"]`).click();
     const kinds = [...input('charge', 'kind').options].map((option) => option.textContent);
-    assert.ok(kinds[0] === 'Novo telemóvel' && kinds.includes('Manutenções') && kinds.includes('Renda'), kinds.join());
+    assert.equal(input('charge', 'kind').selectedOptions[0].textContent, 'Novo telemóvel');
+    // Properties, vehicles and phones, everywhere.
+    const places = ['Renda', 'Manutenções', 'Novo telemóvel'].map((kind) => kinds.indexOf(kind));
+    assert.ok(places[0] >= 0 && places[0] < places[1] && places[1] < places[2], kinds.join());
+    assert.deepEqual([...document.querySelectorAll('#view .card')].map((card) => card.id), ['members', 'houses', 'cars']);
+    const order = (selector) => [...document.querySelectorAll(`[data-member="${ownerId}"] ${selector} .mini`)].map((tile) => (tile.classList.contains('phone-badge') ? 2 : Number(/Clio/.test(tile.dataset.tip))));
+    for (const selector of ['.belongings', '.charges']) assert.deepEqual(order(selector), order(selector).toSorted(), selector);
+    assert.deepEqual([...new Set(order('.belongings'))], [0, 1]);
     type('charge', { kind: 'maintenance' });
     assert.match($('#charge-form').textContent, /Agora paga: Ana/);
     type('charge', { payer: 'several', [`share-${ownerId}`]: '60', [`share-${rui.id}`]: '30' });

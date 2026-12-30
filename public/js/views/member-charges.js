@@ -1,9 +1,9 @@
 // What each member is in charge of, as small cards in their row, with a popup to add a charge and another for each phone.
 import { api } from '../api.js';
 import { parseAmount, sum } from '../budget.js';
-import { CHARGE_KINDS, VEHICLE_COSTS, chargeOn, periodsOf } from '../charges.js';
+import { CHARGE_KINDS, VEHICLE_COSTS, chargeOn, inOrder, periodsOf } from '../charges.js';
 import { h } from '../dom.js';
-import { amountNow, phoneLines, placeOf, slotKey } from '../household.js';
+import { MEMBER_CONTRACTS, amountNow, phoneLines, placeOf, slotKey } from '../household.js';
 import { formatMoney, formatShortDate, t } from '../i18n.js';
 import { actionIcon, billIcon, phoneIcon } from '../icons.js';
 import { dateInput } from '../popups.js';
@@ -163,7 +163,7 @@ export function openNewCharge(member, context, catalog) {
           show(NEW_PHONE);
           return [
             section(null, field(t('chargeKind'), h('select', { name: 'kind', 'data-browse': true, onchange: ({ target }) => show(target.value) },
-              h('option', { value: NEW_PHONE }, t('newPhone')), options(kinds, null, (kind) => t(`billKinds.${kind}`))), 'wide')),
+              options(kinds.toSpliced(kinds.findLastIndex((kind) => !MEMBER_CONTRACTS.includes(kind)) + 1, 0, NEW_PHONE), NEW_PHONE, (kind) => t(kind === NEW_PHONE ? 'newPhone' : `billKinds.${kind}`))), 'wide')),
             fields,
           ];
         },
@@ -230,7 +230,7 @@ function lineTile(line, member, context, catalog) {
   });
 }
 
-/** What a member is in charge of now: their phones, and the bills and the costs of vehicles they pay. */
+/** What a member is in charge of now: the bills of properties and the costs of vehicles they pay, and their phones. */
 export function chargeTiles(member, context, catalog) {
   const { household } = context.state;
   const { phones, others } = phoneLines(household.contracts, member.id, dateText(context.now));
@@ -239,13 +239,13 @@ export function chargeTiles(member, context, catalog) {
   const paid = currentCharges(context).flatMap((target) => target.shares.filter(({ memberId }) => memberId === member.id).map(({ percent }) => ({ ...target, percent })))
     .filter((target) => !shown.has(slotKey(target.kind, target.placeId)));
   return [
-    ...lines.map((line) => lineTile(line, member, context, catalog)),
     ...paid.map((target) => {
       const about = [target.name, target.percent < 100 && t('paysPart', { percent: percentText(target.percent) })].filter(Boolean).join(' · ');
       const house = household.houses.find(({ id }) => id === target.placeId);
       const className = VEHICLE_COSTS.includes(target.kind) ? 'of-vehicle' : house && houseClass(house, context.now); // the colour of what it is about
       return tile({ className: `charge-tile ${className ?? ''}`.trim(), about, placeId: target.placeId, icon: billIcon(target.kind, 24), onclick: () => openTarget(target, context, catalog) });
     }),
+    ...lines.map((line) => lineTile(line, member, context, catalog)),
   ];
 }
 
@@ -270,9 +270,11 @@ export function unassignedNote(context, catalog) {
     targets.set(key, kind ? { kind, placeId: key.slice(kind.length + 1) } : null); // food has no place
   }
   if (!targets.size) return null;
+  const [food, places] = [[...targets].filter(([, target]) => !target), [...targets].filter(([, target]) => target).map(([key, target]) => ({ key, ...target }))];
+  const listed = [...inOrder(places).map(({ key, ...target }) => [key, target]), ...food];
   return h('div', { class: 'unassigned' },
     h('p', {}, unassigned ? t('unassignedAmount', { amount: formatMoney(unassigned), year }) : t('unassignedNow')),
-    h('ul', {}, [...targets].map(([key, target]) => h('li', {},
+    h('ul', {}, listed.map(([key, target]) => h('li', {},
       h('button', { type: 'button', class: 'link', onclick: () => { if (!target || !openTarget(target, context, catalog)) openExpenses(year, key); } },
         target ? targetName(target, context) : t('expenseTables.food')),
       missing[key] > 0 && ` ${formatMoney(missing[key])}`))));

@@ -178,8 +178,11 @@ thead th.now { border-radius: 8px 8px 0 0; background: var(--accent); color: var
 .notice { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 24px; padding: 10px 28px; background: var(--warning-soft); color: var(--text); }
 .notice a { color: var(--text); }
 .notice ul { display: flex; flex-wrap: wrap; gap: 4px 18px; list-style: none; }
-.to-complete { display: flex; align-items: baseline; gap: 4px 12px; margin-top: 4px; }
-.to-complete > span { flex: none; }
+.to-complete { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin: 8px 0 4px; }
+.to-complete ul { gap: 8px; }
+.badge { display: inline-flex; align-items: center; gap: 7px; min-height: 32px; padding: 4px 13px 4px 10px; border: 1px solid color-mix(in srgb, var(--warning) 28%, transparent); border-radius: 999px; background: var(--surface); color: var(--text); font-size: 0.86rem; font-weight: 600; }
+.badge .drawing { flex: none; color: var(--warning); }
+.badge:hover { border-color: var(--warning); box-shadow: 0 2px 6px rgb(0 0 0 / 0.12); }
 .notice .link { color: var(--text); }
 .no-car { display: flex; align-items: center; gap: 8px; margin-block: 10px; }
 .missing-list { display: grid; gap: 6px; margin-top: 8px; list-style: none; }

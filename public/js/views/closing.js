@@ -6,6 +6,7 @@ import { missingCondominium } from '../charges.js';
 import { h } from '../dom.js';
 import { billSlots, homesWithoutContracts, missingSetup, missingTariffs, oldTariffs, servicesWithout } from '../household.js';
 import { monthName, t } from '../i18n.js';
+import { actionIcon, billIcon, houseIcon, personIcon, vehicleIcon } from '../icons.js';
 import { membersWithoutRevenues } from '../work.js';
 import { openTariffs } from './charges.js';
 import { slotName } from './expenses.js';
@@ -57,12 +58,17 @@ async function openMissing(name, all, { openCard, show, now }) {
   return openCard('profile', name === 'revenues' ? 'members' : name);
 }
 
+const SETUP_ICONS = {
+  members: () => personIcon(16), revenues: () => actionIcon('money', 16), houses: () => houseIcon('owned', 16), cars: () => vehicleIcon('car', 16),
+  contracts: () => actionIcon('document', 16), condominium: () => billIcon('condominium', 16), tariffs: () => billIcon('electricity', 16),
+};
+
 /** What is missing of the family comes first: without a house, for example, no bill can be missing. */
 function setupNotice(missing, all, context) {
   return h('section', { class: 'notice setup', 'aria-label': t('setupTitle') },
     h('div', {},
       h('p', {}, h('strong', {}, t('setupTitle'))),
-      h('div', { class: 'to-complete' }, h('span', {}, t('setupHint')), h('ul', {}, missing.map((name) => h('li', {}, button(`setup.${name}`, () => openMissing(name, all, context), 'link')))))));
+      h('div', { class: 'to-complete' }, h('span', {}, t('setupHint')), h('ul', {}, missing.map((name) => h('li', {}, h('button', { type: 'button', class: 'badge', onclick: () => openMissing(name, all, context) }, SETUP_ICONS[name](), t(`setup.${name}`))))))));
 }
 
 /** After a year is closed, the prices of the new one are confirmed or updated, until the summer. */

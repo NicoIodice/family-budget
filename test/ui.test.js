@@ -1043,12 +1043,12 @@ test('the end of a year', async (t) => {
     assert.equal(document.querySelectorAll('.notice').length, 2);
     assert.match(texts('.notice')[1], new RegExp(`${YEAR} está a acabar.*depois de completar`));
     assert.doesNotMatch(texts('.notice')[1], /Valores em falta/);
-    assert.deepEqual(texts('.notice.setup button'), ['Receitas dos membros', 'Veículo', 'Condomínio do imóvel', 'Tarifas']); // only links to what is missing
-    $('.notice.setup li:last-child .link').click();
+    assert.deepEqual(texts('.notice.setup button'), ['Receitas dos membros', 'Veículo', 'Condomínio do imóvel', 'Tarifas']); // only what is missing
+    $('.notice.setup li:last-child .badge').click();
     await until(() => $('h1').textContent === 'Tarifas');
     assert.match($(`#${window.scrolledTo} .todo`).textContent, /Faltam as tarifas/);
     // The card of the members says, for each one, that it is not known where the revenues come from.
-    $('.notice.setup .link').click();
+    $('.notice.setup .badge').click();
     await until(() => window.scrolledTo === 'members');
     const members = await store.getMembers();
     const marked = () => [...document.querySelectorAll('.member .work-button.pending')];
@@ -1071,7 +1071,7 @@ test('the end of a year', async (t) => {
     $('#no-car').click();
     await until(() => texts('.notice.setup li').length === 3);
     // A condominium without an amount, or that nobody pays, is missing until it has both.
-    [...document.querySelectorAll('.notice.setup .link')].find((link) => link.textContent === 'Condomínio do imóvel').click();
+    [...document.querySelectorAll('.notice.setup .badge')].find((link) => link.textContent === 'Condomínio do imóvel').click();
     await until(() => window.scrolledTo === `house-${water.slice(6)}`);
     assert.match($(`#house-${water.slice(6)} .todo`).textContent, /Falta no condomínio/);
     await payCondominium(store, water.slice(6));

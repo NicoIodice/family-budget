@@ -260,7 +260,7 @@ test('the rent received is in the overview', async (t) => {
   assert.deepEqual([...line.children].slice(9, 14).map((cell) => cell.textContent), ['–', '80,00', '80,00', '–', '160,00']);
   assert.match($('#family .result .total').textContent, /^7\s475,00$/);
   await go('profile');
-  assert.match($('#houses .item').textContent, /vendido em 30\/11/);
+  assert.match($('#houses .item').textContent, /Vendido em30\/11/);
 });
 
 test('the overview is ready without data, and shows what is added in the other pages', async (t) => {

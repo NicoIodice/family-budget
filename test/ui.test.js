@@ -12,9 +12,12 @@ const texts = (selector) => [...document.querySelectorAll(selector)].map((node) 
 let baseUrl;
 let main;
 
+// A save can wait about 2 seconds for each file that an antivirus has open (server/storage/json-files.js).
+const PATIENCE = 15_000;
+
 async function until(check) {
   await new Promise((resolve) => { setTimeout(resolve); }); // a refused form accepts another try only after this
-  for (let attempt = 0; attempt < 200; attempt += 1) {
+  for (const start = Date.now(); Date.now() - start < PATIENCE;) {
     if (check()) return;
     await new Promise((resolve) => { setTimeout(resolve, 10); });
   }
@@ -1132,7 +1135,7 @@ test('cards can be moved', async (t) => {
     [...document.querySelectorAll('.menu button')].find((option) => option.textContent === text).click();
   };
   const untilSaved = async (page, order) => {
-    for (let attempt = 0; attempt < 100 && (await saved())[page]?.join() !== order?.join(); attempt += 1) await new Promise((resolve) => { setTimeout(resolve, 10); });
+    for (const start = Date.now(); Date.now() - start < PATIENCE && (await saved())[page]?.join() !== order?.join();) await new Promise((resolve) => { setTimeout(resolve, 10); });
     assert.deepEqual((await saved())[page], order);
   };
   await main.start();

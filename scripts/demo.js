@@ -16,10 +16,10 @@ const { store, dataDir } = await dummyStore({
   members: ['Ana', 'Rui', 'Eva'],
 });
 const [ana, rui, eva] = (await store.getConfig()).members;
-await store.updateMember(ana.id, { name: 'Ana', gender: 'female', taxRole: 'taxpayerA' });
+await store.updateMember(ana.id, { name: 'Ana', gender: 'female', taxRole: 'taxpayerA', relatives: [{ memberId: rui.id, relation: 'spouse' }] });
 await store.updateMember(rui.id, { name: 'Rui', gender: 'male', taxRole: 'taxpayerB' });
 await store.updateMember(ana.id, { ...(await store.getMembers()).find(({ id }) => id === ana.id), occupations: ['employee', 'freelancer'] });
-await store.updateMember(eva.id, { name: 'Eva', gender: 'female', taxRole: 'dependent' });
+await store.updateMember(eva.id, { name: 'Eva', gender: 'female', taxRole: 'dependent', civilStatus: 'single', relatives: [{ memberId: ana.id, relation: 'parent' }, { memberId: rui.id, relation: 'parent' }] });
 await store.setOwner('revenues:vencimento-ana', ana.id);
 await store.setOwner('revenues:vencimento-rui', rui.id);
 await store.setOwner('expenses:seguro', rui.id);

@@ -5,12 +5,13 @@ import { fuelsInYear } from '../public/js/car.js';
 import { find, itemList } from './documents.js';
 import { VEHICLE_COSTS, chargeOn, chargesAfter, costsOf, isSameCharge, periodsOf, sameShares } from '../public/js/charges.js';
 import { dayBefore, energyPartner, isHome, isSameCompany, placeOf } from '../public/js/household.js';
+import { relativesToUpdate } from '../public/js/members.js';
 import { LONE_OCCUPATIONS, OCCUPATIONS, salaryPeriods } from '../public/js/work.js';
 import { ValidationError, validateAbsence, validateCar, validateCharge, validateContract, validateDate, validateHouse, validateHouseAmount, validateIncome, validateLoan, validateMember, validatePeriod, validateSalary, validateShares } from './schema.js';
 
 /** Where each list is kept. In the code a property is a "house" and a vehicle is a "car". */
 const DOCUMENTS = { members: 'members', houses: 'properties', contracts: 'contracts', amounts: 'amounts', loans: 'loans', cars: 'vehicles', charges: 'charges', incomes: 'incomes', salaries: 'salaries', absences: 'absences' };
-export const MEMBERS_VERSION = 5; // version 2 added the gender and the place in the tax return, version 3 the tax number, version 4 when and why someone left, and version 5 what they live on
+export const MEMBERS_VERSION = 6; // version 2 added the gender and the place in the tax return, version 3 the tax number, version 4 when and why someone left, version 5 what they live on, and version 6 the civil status and the relatives
 export const PROPERTIES_VERSION = 4; // version 2 added the owners, the main home, the address and the tax record, version 3 the codes of the places, and version 4 what it cost
 export const VEHICLES_VERSION = 3; // version 2 added the registration certificate and when the vehicle left the family, and version 3 who paid it before the owner changed
 export const CONTRACTS_VERSION = 2; // version 2 added in whose name it is, the contracts of members with the name of the phone and the monthly amount, and the relation between contracts
@@ -251,6 +252,11 @@ export function createHousehold(storage, exclusive, usage) {
     return Object.fromEntries(names.map((list, index) => [list, all[index]]));
   }
 
+  /** A relation is of both sides: what changed in one member changes in the others. */
+  async function shareRelatives(member) {
+    for (const { id, ...values } of relativesToUpdate(member, await without('members', member.id))) await lists.members.update(id, values);
+  }
+
   /** Who has a salary is an employee, even when that was not said before. */
   async function markEmployee(id) {
     const member = find(await lists.members.all(), id);
@@ -370,6 +376,7 @@ export function createHousehold(storage, exclusive, usage) {
       const { memberId: _, ...salary } = input.salary ? validateSalary({ ...input.salary, memberId: 'new' }, [{ id: 'new' }], []) : {};
       const addPicture = usage.preparePicture(input.picture);
       const member = await lists.members.add(values);
+      await shareRelatives(member);
       if (input.salary) {
         await lists.salaries.add({ memberId: member.id, ...salary });
         await markEmployee(member.id);
@@ -380,14 +387,15 @@ export function createHousehold(storage, exclusive, usage) {
 
     updateMember: (id, input) => exclusive(async () => {
       const saved = find(await lists.members.all(), id, 'memberNotFound');
-      const { occupations, socialSecurity } = saved;
-      const values = validateMember({ occupations, socialSecurity, ...input }, await without('members', id));
+      const { occupations, socialSecurity, civilStatus, relatives } = saved;
+      const values = validateMember({ occupations, socialSecurity, civilStatus, relatives, ...input }, await without('members', id), id);
       if (occupations.includes('employee') && !values.occupations.includes('employee')
         && salaryPeriods(await lists.salaries.all(), id).at(-1)?.to === null) throw new ValidationError('salaryStillOpen', 409);
       if (values.endedOn && values.endedOn !== saved.endedOn) {
         if (chargesAfter(id, values.endedOn, await getHousehold()).length) throw new ValidationError('memberStillInCharge', 409);
         if (await usage.paidAny(id, values.endedOn)) throw new ValidationError('paidAfterEnd', 409);
       }
+      await shareRelatives({ id, ...values });
       return lists.members.update(id, values);
     }),
 
@@ -400,6 +408,7 @@ export function createHousehold(storage, exclusive, usage) {
         throw new ValidationError('memberHasCharges', 409);
       }
       if ([...incomes, ...salaries].some(({ memberId }) => memberId === id)) throw new ValidationError('memberHasIncomes', 409);
+      await shareRelatives({ id, relatives: [] });
       await lists.members.remove(id);
       for (const item of (await lists.absences.all()).filter(({ memberId }) => memberId === id)) await lists.absences.remove(item.id);
       await usage.forgetMember(id);

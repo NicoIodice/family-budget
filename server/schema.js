@@ -11,7 +11,7 @@ import {
 import { INCOME_KINDS, isSameIncome } from '../public/js/incomes.js';
 import { TAX_SITUATIONS } from '../public/js/irs.js';
 import { LONE_OCCUPATIONS, OCCUPATIONS } from '../public/js/work.js';
-import { GENDERS, MEMBER_END_REASONS, TAX_ROLES, UNIQUE_TAX_ROLES, isNif, savedNif } from '../public/js/members.js';
+import { CIVIL_STATUSES, COUPLE_STATUS, GENDERS, INVERSE_RELATIONS, MEMBER_END_REASONS, TAX_ROLES, UNIQUE_TAX_ROLES, coupleOf, isNif, savedNif } from '../public/js/members.js';
 import { PERCENT_FIELDS, SUPPLIES } from '../public/js/tariffs.js';
 
 /** How the budget is managed: who each line belongs to, the closed years, and what was answered to the notices. */
@@ -37,7 +37,22 @@ export class ValidationError extends Error {
 
 const isObject = (value) => value !== null && typeof value === 'object' && !Array.isArray(value);
 
-export function validateMember(input, others = []) {
+/** What the others are to a member, and the civil status, which is that of the couple when there is one. The id is null for a new member. */
+function validateRelatives({ civilStatus = null, relatives = [] }, endedOn, others, id) {
+  const status = civilStatus || null;
+  if (status && !CIVIL_STATUSES.includes(status)) throw new ValidationError('invalidRequest');
+  if (!Array.isArray(relatives) || new Set(relatives.map((item) => item?.memberId)).size !== relatives.length
+    || !relatives.every((item) => Object.hasOwn(INVERSE_RELATIONS, item?.relation ?? '') && others.some((other) => other.id === item.memberId))) throw new ValidationError('invalidRequest');
+  const values = relatives.map(({ memberId, relation }) => ({ memberId, relation }));
+  const couple = coupleOf({ relatives: values, endedOn }, others);
+  if (!couple) return { civilStatus: status, relatives: values };
+  if (coupleOf({ relatives: values.filter((item) => item !== couple) }, others)) throw new ValidationError('oneCouple');
+  const theirs = coupleOf(others.find((other) => other.id === couple.memberId), others.filter((other) => other.id !== id));
+  if (theirs) throw new ValidationError('alreadyCouple', 409);
+  return { civilStatus: COUPLE_STATUS[couple.relation], relatives: values };
+}
+
+export function validateMember(input, others = [], id = null) {
   const name = typeof input?.name === 'string' ? input.name.trim() : '';
   if (!name || name.length > 40) throw new ValidationError('invalidName');
   if (others.some((other) => other.name.toLowerCase() === name.toLowerCase())) {
@@ -57,7 +72,7 @@ export function validateMember(input, others = []) {
   if (!Array.isArray(occupations) || !occupations.every((item) => OCCUPATIONS.includes(item)) || ![null, true, false].includes(socialSecurity)) throw new ValidationError('invalidRequest');
   if (occupations.length > 1 && occupations.some((item) => LONE_OCCUPATIONS.includes(item))) throw new ValidationError('loneOccupation');
   // The main one is always the first.
-  return { name, nif, gender, taxRole, occupations: OCCUPATIONS.filter((item) => occupations.includes(item)), socialSecurity, endedOn, endReason };
+  return { name, nif, gender, taxRole, occupations: OCCUPATIONS.filter((item) => occupations.includes(item)), socialSecurity, ...validateRelatives(input, endedOn, others, id), endedOn, endReason };
 }
 
 /** The order of the cards of each page: { page: [card, ...] }. */

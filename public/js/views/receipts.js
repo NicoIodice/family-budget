@@ -1,11 +1,11 @@
 // The shopping list of a purchase (the lines of its receipt), to see in a popup or to type with a new purchase, and the search for an ingredient in every receipt.
 import { api } from '../api.js';
-import { MONTHS, UNITS, VAT_RATES, itemTotals, parseAmount, searchItems, sum, vatOfItems } from '../budget.js';
+import { MONTHS, UNITS, VAT_RATES, itemTotals, managedMonth, managedYear, parseAmount, searchItems, sum, vatOfItems } from '../budget.js';
 import { h } from '../dom.js';
 import { errorText, formatCount, formatMoney, formatNumber, formatShortDate, monthName, t } from '../i18n.js';
 import { actionIcon } from '../icons.js';
 import { showProblem } from '../problems.js';
-import { asList, button, field, fold, iconButton, itemForm, section } from './forms.js';
+import { asList, button, field, iconButton, itemForm, section } from './forms.js';
 import { openFrame } from './popup.js';
 
 const about = (entry) => [entry.date && formatShortDate(entry.date), entry.description].filter(Boolean).join(' · ');
@@ -142,27 +142,50 @@ export function openReceipt(year, purchase, { change, state }, editPurchase) {
   }
 
   draw();
+  return dialog;
 }
 
 const SHOWN = 300;
-let search = null; // the last search, so that it is still there after a change
 
-/** Finds an ingredient in every receipt, for a year, a month or a day. */
-export function searchPart(context, editPurchase) {
-  const results = h('div', { id: 'search-results' });
+/**
+ * Finds what was bought in every receipt. It opens with the products of the month being managed, the newest first, and
+ * the title of the date changes the order.
+ */
+export function openSearch(context, editPurchase) {
+  const { state, now } = context;
+  const today = managedYear(now);
+  const results = h('div', { id: 'search-results', 'aria-live': 'polite' });
+  let [receipts, oldestFirst] = [[], false];
 
-  async function run() {
-    const receipts = await api.receipts();
-    const found = searchItems(receipts, search);
+  const years = [...new Set([today, ...state.expenseYears])].sort((a, b) => b - a);
+  const choice = (name, all, list, selected) => field(t(name), h('select', { id: `search-${name}`, name },
+    h('option', { value: '' }, t(all)), list.map(([value, text]) => h('option', { value, selected: value === selected }, text))));
+  const form = h('form', { class: 'entry-form', id: 'search-form', onsubmit: (event) => event.preventDefault(), oninput: () => draw() },
+    field(t('product'), h('input', { id: 'search-text', name: 'text', type: 'search', autocomplete: 'off' }), 'wide'),
+    choice('year', 'allOptions', years.map((year) => [year, year]), today),
+    choice('month', 'allOptions', MONTHS.map((_, month) => [month + 1, monthName(month, 'long')]), managedMonth(today, now) + 1),
+    choice('day', 'any', Array.from({ length: 31 }, (_, index) => [index + 1, index + 1])));
+
+  function draw() {
+    const { elements } = form;
+    const number = (name) => (elements[name].value === '' ? null : Number(elements[name].value));
+    const found = searchItems(receipts, { text: elements.text.value, year: number('year'), month: number('month'), day: number('day'), oldestFirst });
     const { amount, quantities, purchases } = itemTotals(found);
-    const open = ({ year, ...entry }) => openReceipt(year, entry, context, (latest) => editPurchase(year, latest));
+    const open = ({ year, ...entry }) => openReceipt(year, entry, context, (latest) => { close(); editPurchase(year, latest); })
+      .addEventListener('close', () => load()); // its lines may have changed
+    const dateTitle = h('button', { type: 'button', class: 'link', 'data-tip': t('changeOrder'), onclick: () => {
+      oldestFirst = !oldestFirst;
+      draw();
+      results.querySelector('thead button').focus();
+    } }, t('purchaseDate'));
     results.replaceChildren(found.length === 0 ? h('p', { class: 'muted' }, t('nothingFound')) : h('div', {},
       h('p', { class: 'found' }, h('strong', {}, formatMoney(amount)), ' · ',
         t('foundIn', { items: formatCount(found.length), purchases: formatCount(purchases) }),
         Object.entries(quantities).map(([unit, value]) => ` · ${formatCount(value)} ${t(`itemUnits.${unit}`)}`)),
       asList(h('div', { class: 'table-scroll', tabindex: '0', role: 'region', 'aria-label': t('searchReceipts') },
         h('table', {},
-          h('thead', {}, h('tr', {}, ['product', 'purchaseDate', 'description', 'quantity', 'unitPrice', 'amount'].map((key) => h('th', { scope: 'col' }, t(key))))),
+          h('thead', {}, h('tr', {}, ['product', 'purchaseDate', 'description', 'quantity', 'unitPrice', 'amount'].map((key) => (key === 'purchaseDate'
+            ? h('th', { scope: 'col', 'aria-sort': oldestFirst ? 'ascending' : 'descending' }, dateTitle) : h('th', { scope: 'col' }, t(key)))))),
           h('tbody', {}, found.slice(0, SHOWN).map(({ receipt, item }) => h('tr', {},
             h('th', { scope: 'row' }, h('button', { type: 'button', class: 'link', 'data-tip': t('seeReceipt'), onclick: () => open(receipt) }, item.name)),
             h('td', {}, receipt.date ? formatShortDate(receipt.date) : `${monthName(receipt.month)} ${receipt.year}`),
@@ -170,30 +193,11 @@ export function searchPart(context, editPurchase) {
             h('td', {}, quantity(item)), h('td', {}, formatNumber(unitPrice(item))), h('td', {}, formatNumber(item.amount)))))))),
       found.length > SHOWN && h('p', { class: 'muted' }, t('onlyFirst', { shown: SHOWN }))));
   }
+  const load = () => api.receipts().then((list) => { receipts = list; draw(); })
+    .catch((error) => results.replaceChildren(h('p', { class: 'negative' }, errorText(error))));
 
-  const { state } = context;
-  const years = [...new Set(state.expenseYears.flatMap((year) => [year, year - 1]))].sort((a, b) => b - a);
-  const choice = (name, label, options) => field(label, h('select', { id: `search-${name}`, name },
-    h('option', { value: '' }, t('any')),
-    options.map(([value, text]) => h('option', { value, selected: search?.[name] === value }, text))));
-  const number = (value) => (value === '' ? null : Number(value));
-  const submit = (event) => {
-    event.preventDefault();
-    const { text, year, month, day } = event.target.elements;
-    search = { text: text.value, year: number(year.value), month: number(month.value), day: number(day.value) };
-    run().catch((error) => results.replaceChildren(h('p', { class: 'negative' }, errorText(error))));
-  };
-  const form = h('form', { class: 'entry-form', id: 'search-form', onsubmit: submit },
-    field(t('ingredient'), h('input', { id: 'search-text', name: 'text', type: 'search', autocomplete: 'off', value: search?.text }), 'wide'),
-    choice('year', t('year'), years.map((year) => [year, year])),
-    choice('month', t('month'), MONTHS.map((_, month) => [month + 1, monthName(month, 'long')])),
-    choice('day', t('day'), Array.from({ length: 31 }, (_, index) => [index + 1, index + 1])),
-    h('div', { class: 'actions' },
-      h('button', { class: 'primary' }, t('search')),
-      button('clear', () => { search = null; context.show({}); })));
-  if (search) run().catch(() => {});
-
-  return fold('search', { id: 'search', icon: actionIcon('search', 22), title: t('searchReceipts'), level: 'h3' },
-    h('p', { class: 'muted' }, t('searchHint')),
-    form, results);
+  const { close } = openFrame({ id: 'search', title: t('searchReceipts'), icon: actionIcon('search', 22), size: 'wide' },
+    h('p', { class: 'muted' }, t('searchHint')), form, results);
+  form.elements.text.focus();
+  load();
 }

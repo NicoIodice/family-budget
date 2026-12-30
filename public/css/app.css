@@ -140,6 +140,7 @@ body:has(.arranging) .tip { display: none; }
 .empty { display: grid; gap: 10px; justify-items: start; padding: 40px; }
 .page-head { display: flex; flex-wrap: wrap; align-items: end; gap: 16px 32px; }
 .page-head h1 { flex: 1; }
+.card > .page-head { align-items: center; }
 .today, .field { display: grid; font-size: 0.95rem; }
 .field { color: var(--muted); }
 .field select { color: var(--text); font-weight: 600; }
@@ -161,6 +162,9 @@ body:has(.arranging) .tip { display: none; }
 /* Tables */
 .table-scroll, .chart-scroll { overflow-x: auto; }
 .table-scroll { margin-top: 14px; }
+.popup-body .table-scroll tr > th:first-child { background: var(--bg); }
+[aria-sort] button::after { content: ' ↓'; }
+[aria-sort="ascending"] button::after { content: ' ↑'; }
 table { width: 100%; border-collapse: separate; border-spacing: 0; font-size: 0.86rem; font-variant-numeric: tabular-nums; }
 th, td { padding: 7px 9px; border-bottom: 1px solid var(--line); text-align: right; white-space: nowrap; }
 th { font-weight: 500; }
@@ -255,7 +259,6 @@ input.cell { min-height: 28px; padding: 0 4px; border-color: var(--line); border
 .item-line { display: flex; align-items: end; gap: 8px; padding-bottom: 10px; border-bottom: 1px solid var(--line); }
 .item-line > .fields { flex: 1; min-width: 0; grid-template-columns: minmax(0, 2.4fr) repeat(5, minmax(0, 1fr)); gap: 8px; }
 .item-line .field.wide { grid-column: auto; }
-#food > .fold { margin-top: 16px; }
 .vat-included { margin: 10px 0 0; }
 /* Popups: the header and the buttons stay, and what is between them scrolls. The parts of a form are cards. */
 .popup { width: min(640px, calc(100vw - 24px)); max-height: calc(100dvh - 48px); padding: 0; border: 1px solid var(--line); border-radius: var(--radius); background: var(--surface); color: var(--text); overflow: hidden; }

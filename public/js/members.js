@@ -9,6 +9,40 @@ export const TAX_ROLES = ['taxpayerA', 'taxpayerB', 'dependent', 'sharedDependen
 export const UNIQUE_TAX_ROLES = ['taxpayerA', 'taxpayerB'];
 /** Why someone is no longer in the family. They stay in the history, with what they had and paid. */
 export const MEMBER_END_REASONS = ['movedOut', 'separated', 'deceased', 'other'];
+export const CIVIL_STATUSES = ['single', 'married', 'civilUnion', 'divorced', 'widowed'];
+/** What another member can be to someone, by group. */
+export const RELATIONS = {
+  couple: ['spouse', 'partner'],
+  ascendants: ['parent', 'grandparent', 'greatGrandparent'],
+  descendants: ['child', 'grandchild', 'greatGrandchild'],
+  sameFamily: ['sibling', 'uncle', 'nephew', 'cousin'],
+  byMarriage: ['stepparent', 'stepchild', 'parentInLaw', 'childInLaw', 'siblingInLaw'],
+};
+/** The same relation seen from the other side. */
+export const INVERSE_RELATIONS = {
+  spouse: 'spouse', partner: 'partner', parent: 'child', child: 'parent', grandparent: 'grandchild', grandchild: 'grandparent', greatGrandparent: 'greatGrandchild', greatGrandchild: 'greatGrandparent',
+  sibling: 'sibling', uncle: 'nephew', nephew: 'uncle', cousin: 'cousin', stepparent: 'stepchild', stepchild: 'stepparent', parentInLaw: 'childInLaw', childInLaw: 'parentInLaw', siblingInLaw: 'siblingInLaw',
+};
+/** The civil status of who has one of these relations. */
+export const COUPLE_STATUS = { spouse: 'married', partner: 'civilUnion' };
+/** With whom a member is a couple now: { memberId, relation }. Who left the family no longer counts. */
+export const coupleOf = ({ relatives, endedOn }, members) => (endedOn ? undefined
+  : (relatives ?? []).find(({ memberId, relation }) => COUPLE_STATUS[relation] && members.some(({ id, endedOn: left }) => id === memberId && !left)));
+
+/** The other members whose relation with this one changed, with their new values: [{ id, relatives, civilStatus }]. */
+export function relativesToUpdate(member, others) {
+  return others.flatMap((other) => {
+    const before = (other.relatives ?? []).find(({ memberId }) => memberId === member.id)?.relation;
+    const relation = INVERSE_RELATIONS[member.relatives.find(({ memberId }) => memberId === other.id)?.relation];
+    if (before === relation) return [];
+    const relatives = [...(other.relatives ?? []).filter(({ memberId }) => memberId !== member.id), ...(relation ? [{ memberId: member.id, relation }] : [])];
+    let { civilStatus = null } = other;
+    if (COUPLE_STATUS[relation] && !member.endedOn && !other.endedOn) civilStatus = COUPLE_STATUS[relation];
+    else if (COUPLE_STATUS[before] && civilStatus === COUPLE_STATUS[before]) civilStatus = member.civilStatus === 'divorced' ? 'divorced' : null;
+    return [{ id: other.id, relatives, civilStatus }];
+  });
+}
+
 /** Who can be chosen now, and those with these ids, who were chosen before. */
 export const currentMembers = (members, ids = []) => members.filter(({ id, endedOn }) => !endedOn || ids.includes(id));
 /** Whether someone was in the family in a year. */

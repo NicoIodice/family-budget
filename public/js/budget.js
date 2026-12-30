@@ -89,18 +89,16 @@ export function vatOfItems(items) {
 export const plain = (text) => text.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
 
 /**
- * Finds the receipt lines that contain every word, ignoring accents and capitals. year, month (1 to 12) and day
- * are optional and look at the date of the purchase, or at its budget month when it has no date.
+ * Finds the receipt lines that contain every word, ignoring accents and capitals. year and month (1 to 12) are
+ * optional and are those of the budget, as in the table of the purchases, and day is that of the date of the purchase.
  */
-export function searchItems(receipts, { text = '', year = null, month = null, day = null }) {
+export function searchItems(receipts, { text = '', year = null, month = null, day = null, oldestFirst = false }) {
   const words = plain(text).split(/\s+/).filter(Boolean);
   const dateOf = (receipt) => receipt.date ?? `${receipt.year}-${String(receipt.month + 1).padStart(2, '0')}`;
   return receipts
-    .filter((receipt) => {
-      const parts = dateOf(receipt).split('-').map(Number);
-      return [year, month, day].every((wanted, index) => wanted === null || wanted === parts[index]);
-    })
-    .toSorted((a, b) => dateOf(b).localeCompare(dateOf(a)))
+    .filter((receipt) => (year === null || receipt.year === year) && (month === null || receipt.month + 1 === month)
+      && (day === null || Number(receipt.date?.slice(8)) === day))
+    .toSorted((a, b) => dateOf(b).localeCompare(dateOf(a)) * (oldestFirst ? -1 : 1))
     .flatMap((receipt) => receipt.items
       .filter((item) => words.every((word) => plain(item.name).includes(word)))
       .map((item) => ({ receipt, item })));

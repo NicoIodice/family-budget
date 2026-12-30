@@ -12,7 +12,7 @@ export function closingOf(year, { config, household, readings, tariffs, refuels 
   const { contracts, cars, charges, incomes = [], salaries = [], absences = [] } = household;
   const amounts = endPaidLoans(household.amounts, household.loans);
   // The tax data and the addresses are not needed to show a year, so they are kept in one place.
-  const members = config.members.map(({ nif, ...member }) => member);
+  const members = config.members.map(({ nif, civilStatus, relatives, ...member }) => member);
   const houses = household.houses.map(({ taxRecord, address, purchasePrice, ...house }) => house);
   return {
     schemaVersion: CLOSING_VERSION,

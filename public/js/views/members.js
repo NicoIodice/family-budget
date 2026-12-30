@@ -11,11 +11,12 @@ import { field, fold, iconButton, itemForm, markSent, options, section } from '.
 import { chargeTiles, openNewCharge, openTarget, unassignedNote, yearPart } from './member-charges.js';
 import { related, removedMessage, savedMessage } from './messages.js';
 import { pictureButton, pictureField } from './pictures.js';
+import { relativeFields, relativesText } from './relatives.js';
 import { houseTile, isGone, linkTiles, vehicleTile } from './tiles.js';
 import { workButton, workFields, workNotice } from './work.js';
 
 /** The fields of a member. What is not known yet can be left for later. */
-const memberFields = (member, picture, work) => {
+const memberFields = (member, picture, relatives, work) => {
   const choice = (name, values, names) => field(t(name), h('select', { name }, h('option', { value: '' }, t('notDefined')), options(values, member?.[name], (value) => t(`${names}.${value}`))));
   return [
     section(t('formSections.identity'), [picture, field(t('name'), h('input', { name: 'name', value: member?.name, maxlength: 40, required: true, autocomplete: 'off' })), choice('gender', GENDERS, 'genders')], { icon: personIcon(20) }),
@@ -23,6 +24,7 @@ const memberFields = (member, picture, work) => {
       field(t('nif'), h('input', { name: 'nif', value: member?.nif && formatNif(member.nif), maxlength: 13, inputmode: 'numeric', autocomplete: 'off' })),
       choice('taxRole', TAX_ROLES, 'taxRoles'),
     ]),
+    relatives,
     ...work,
     // Someone leaves with the button that removes them. Here that is corrected, or they come back.
     member?.endedOn && section(t('memberEnd'), [
@@ -44,12 +46,12 @@ const memberPart = (key, tiles, extra) => h('section', { class: `member-part ${k
   h('h4', {}, t(key), extra), tiles.length ? h('div', { class: 'minis' }, tiles) : h('p', { class: 'muted' }, t(`nothingYet.${key}`)));
 
 /** Who the member is, what they have and what they are in charge of, kept apart. */
-function memberRow(member, { picture, edit, leave, addCharge, belongings, charges, part, work, notice }) {
+function memberRow(member, { picture, edit, leave, addCharge, relatives, belongings, charges, part, work, notice }) {
   const about = [member.taxRole && t(`taxRoles.${member.taxRole}`), member.nif && `${t('nif')}: ${formatNif(member.nif)}`].filter(Boolean).join(' · ');
   return h('li', { class: 'item member', 'data-member': member.id },
     h('div', { class: 'member-head' },
       picture,
-      h('div', { class: 'grow' }, h('h3', {}, h('span', { class: 'member-name' }, member.name), genderSymbol(member)), about && h('p', { class: 'muted' }, about)),
+      h('div', { class: 'grow' }, h('h3', {}, h('span', { class: 'member-name' }, member.name), genderSymbol(member)), about && h('p', { class: 'muted' }, about), relatives && h('p', { class: 'muted relatives' }, relatives)),
       h('span', { class: 'actions' },
         work, iconButton('add', 'addCharge', addCharge), iconButton('edit', 'edit', () => edit(member)), iconButton('remove', 'removeMember', () => leave(member), 'danger'))),
     notice,
@@ -117,18 +119,19 @@ export function membersCard(context, catalog) {
       .toSorted((a, b) => isGone(a, now) - isGone(b, now)).map((house) => houseTile(house, member, now)),
     ...cars.filter(({ ownerId, endedOn }) => ownerId === member.id && !endedOn).map(vehicleTile), // the others are in the history
   ];
-  let [picture, work] = [null, null];
+  let [picture, relatives, work] = [null, null, null];
   const { form, show, place } = itemForm({
     id: 'member',
     icon: personIcon(22),
     addLabel: 'addMember',
     build: (member) => {
       picture = pictureField('members', member, () => personIcon(28), context);
+      relatives = relativeFields(member, members);
       work = workFields(member, context);
-      return memberFields(member, picture.place, work.fields);
+      return memberFields(member, picture.place, relatives.part, work.fields);
     },
     save: (member) => change(() => {
-      const input = { ...readMember(form), ...work.read(form) };
+      const input = { ...readMember(form), ...relatives.read(), ...work.read(form) };
       markSent(form);
       return member ? api.updateMember(member.id, input) : api.addMember({ ...input, picture: picture.chosen() });
     }, savedMessage(member, 'member', form.elements.name.value.trim(), form.elements.taxRole.value && related('taxRole', t(`taxRoles.${form.elements.taxRole.value}`)))),
@@ -140,7 +143,7 @@ export function membersCard(context, catalog) {
     current.length
       ? h('ul', { class: 'members' }, current.map((member) => memberRow(member, {
         edit: show, leave, picture: pictureFor(member), addCharge: () => openNewCharge(member, context, catalog),
-        belongings: belongingsOf(member), charges: chargeTiles(member, context, catalog), part: yearPart(member, context), work: workButton(member, context), notice: workNotice(member, context),
+        relatives: relativesText(member, members), belongings: belongingsOf(member), charges: chargeTiles(member, context, catalog), part: yearPart(member, context), work: workButton(member, context), notice: workNotice(member, context),
       })))
       : h('p', { class: 'needs pending' }, t('noMembers')),
     place,

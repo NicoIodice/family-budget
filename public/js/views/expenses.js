@@ -16,8 +16,8 @@ import { tariffsOf, withEstimates, withPeriods } from '../tariffs.js';
 import { dateInput } from '../popups.js';
 import { amountCell } from './car.js';
 import { dateText } from './charges.js';
-import { button, field, itemForm, markSent, section } from './forms.js';
-import { differenceText, openReceipt, searchPart, shoppingList } from './receipts.js';
+import { button, field, iconButton, itemForm, markSent, section } from './forms.js';
+import { differenceText, openReceipt, openSearch, shoppingList } from './receipts.js';
 import { related, removedMessage, savedMessage } from './messages.js';
 
 // The two car lines are filled in on the Car page.
@@ -29,18 +29,12 @@ export const slotName = ({ kind, providers, house, member, phone }, withHouse) =
   [t(`billKinds.${kind}`), phone, providers.join(' / '), member?.name ?? (withHouse && house.name)].filter(Boolean).join(' · ');
 const billsOf = (data, { key }) => data.bills[key] ?? emptyBills();
 
-/** The months, total, average and comparison columns are the same in every table. */
-function tableTools({ year, compareYear, currentMonth }) {
+/** The months, total and average columns are the same in every table. The years are only compared in the charts. */
+function tableTools({ year, currentMonth }) {
   const now = (month) => (month === currentMonth ? 'now' : null);
 
   const badge = ({ status, change }) => h('span', { class: `status ${status}`, 'data-tip': t(`statuses.${status}`) },
     change === null ? t(`statuses.${status}`) : `${{ good: '✓', warning: '!', bad: '▲' }[status]} ${formatPercent(change)}`);
-
-  const comparison = (values, previousValues) => {
-    const result = compareAverages(values, previousValues);
-    if (!result) return [h('td', { class: 'total' }, '–'), h('td', { class: 'muted' }, t('noComparison'))];
-    return [h('td', { class: 'total' }, formatNumber(result.previous)), h('td', {}, badge(result))];
-  };
 
   return {
     currentMonth,
@@ -50,23 +44,21 @@ function tableTools({ year, compareYear, currentMonth }) {
         h('thead', {}, h('tr', {},
           h('th', { scope: 'col' }, title),
           MONTHS.map((_, month) => h('th', { scope: 'col', class: now(month) }, monthName(month))),
-          [t('total'), t('average'), t('previousAverage', { year: compareYear }), t('comparison', { year: compareYear })]
-            .map((text) => h('th', { scope: 'col', class: 'total' }, text)))),
+          [t('total'), t('average')].map((text) => h('th', { scope: 'col', class: 'total' }, text)))),
         h('tbody', {}, rows))),
 
     /** A row with one cell per month and nothing in the last columns. */
     row: (name, cells, className) => h('tr', { class: className },
       h('th', { scope: 'row' }, name),
       cells.map((cell, month) => h('td', { class: now(month) }, cell)),
-      h('td', { colspan: 4 })),
+      h('td', { colspan: 2 })),
 
-    totals: (name, values, previousValues, { cells = values.map(formatNumber), className = 'result' } = {}) =>
+    totals: (name, values, { cells = values.map(formatNumber), className = 'result' } = {}) =>
       h('tr', { class: className },
         h('th', { scope: 'row' }, name),
         cells.map((cell, month) => h('td', { class: now(month) }, cell)),
         h('td', { class: 'total' }, values.some((value) => value !== null) ? formatNumber(sum(values)) : '–'),
-        h('td', { class: 'total' }, formatNumber(average(values))),
-        comparison(values, previousValues)),
+        h('td', { class: 'total' }, formatNumber(average(values)))),
     year,
   };
 }
@@ -114,22 +106,21 @@ export async function expensesOfYear(year, { state, now, closing }) {
 
 const lineCells = ({ values, entries }) => values.map((value, month) => (entries ? amountCell(value, entries[month]) : formatNumber(value)));
 
-function summaryCard(tools, lines, current, before, compareYear) {
+function summaryCard(tools, lines, current) {
   return h('section', { class: 'card', id: 'summary' },
     h('h2', {}, t('summary')),
-    h('p', { class: 'muted' }, t('comparisonHint', { year: compareYear })),
     tools.table(t('expenses'),
       lines.map(({ name, target }, index) => tools.totals(h('a', { href: '#/monthly', onclick: (event) => {
         event.preventDefault();
         document.getElementById(target).scrollIntoView({ behavior: 'smooth' });
-      } }, name), current[index].values, before[index].values, { className: null, cells: lineCells(current[index]) })),
-      tools.totals(t('allExpenses'), monthlyTotals(current), monthlyTotals(before))));
+      } }, name), current[index].values, { className: null, cells: lineCells(current[index]) })),
+      tools.totals(t('allExpenses'), monthlyTotals(current))));
 }
 
 
 let editPurchase = null; // opens a purchase in the form of the page being shown
 
-function foodCard(tools, context, data, previous, now) {
+function foodCard(tools, context, data, now) {
   const { change, state, closing } = context;
   const { houses } = state.household;
   const { members } = closing ?? state.config;
@@ -214,25 +205,23 @@ function foodCard(tools, context, data, previous, now) {
     })));
 
   return h('section', { class: 'card', id: 'food' },
-    h('h2', {}, tableName('food')),
-    !closing && [h('p', { class: 'muted' }, t('foodHint')), place],
-    tools.table(tableName('food'), rows, tools.totals(t('allExpenses'), expenseTotals(data.food), expenseTotals(previous.food))),
-    searchPart(context, async (entryYear, entry) => {
+    h('div', { class: 'page-head' }, h('h2', { class: 'grow' }, tableName('food')), iconButton('search', 'searchReceipts', () => openSearch(context, async (entryYear, entry) => {
       if (entryYear !== year) await context.selectYear(entryYear);
       editPurchase(entry);
-    }));
+    }))),
+    !closing && [h('p', { class: 'muted' }, t('foodHint')), place],
+    tools.table(tableName('food'), rows, tools.totals(t('allExpenses'), expenseTotals(data.food))));
 }
 
 /** The sums of the car, only to read. */
-function carCard(tools, lines, current, before) {
-  const own = (all) => CAR_LINES.map((id) => all[lines.findIndex((line) => line.id === id)]);
-  const [now, previous] = [own(current), own(before)];
+function carCard(tools, lines, current) {
+  const now = CAR_LINES.map((id) => current[lines.findIndex((line) => line.id === id)]);
   return h('section', { class: 'card', id: 'car' },
     h('h2', {}, t('tabs.car')),
     h('p', { class: 'muted' }, t('carLinesHint'), ' ', h('a', { href: '#/car' }, t('openCar'))),
     tools.table(t('tabs.car'),
-      CAR_LINES.map((line, index) => tools.totals(tableName(line), now[index].values, previous[index].values, { className: null, cells: lineCells(now[index]) })),
-      tools.totals(t('allExpenses'), monthlyTotals(now), monthlyTotals(previous), {
+      CAR_LINES.map((line, index) => tools.totals(tableName(line), now[index].values, { className: null, cells: lineCells(now[index]) })),
+      tools.totals(t('allExpenses'), monthlyTotals(now), {
         cells: lineCells({ values: monthlyTotals(now), entries: MONTHS.map((_, month) => now.flatMap((line) => line.entries[month])) }),
       })));
 }
@@ -343,7 +332,7 @@ function meterParts({ key, kind, house }, tools, { change, selectYear, show: sho
   };
 }
 
-function billCard(slot, tools, context, data, previous, tariffs) {
+function billCard(slot, tools, context, data, tariffs) {
   const { change, state, closing } = context;
   const { key, kind, placeId } = slot;
   const name = slotName(slot, (closing ?? state.household).houses.length > 1 && !state.houseId);
@@ -386,7 +375,7 @@ function billCard(slot, tools, context, data, previous, tariffs) {
     meter && [meter.missing, meter.tariffs, meter.form],
     tools.table(name,
       meter && meter.rows,
-      tools.totals(t('amountToPay'), expenseTotals({ months }), expenseTotals(billsOf(previous, slot)), { cells: months.map(amountCell) }),
+      tools.totals(t('amountToPay'), expenseTotals({ months }), { cells: months.map(amountCell) }),
       meter && meter.estimates,
       slot.expected.some((amount) => amount !== null) && tools.row(t('definedAmount'), slot.expected.map(definedCell)),
       slot.due?.some(Boolean) && tools.row(t('payUntil'), slot.due.map(dueCell)),
@@ -468,7 +457,7 @@ export async function expensesView(context) {
   const lines = expenseLines(slots, hasCars, car, now);
   const [current, before] = [data, previous].map((list) => lines.map((line) => line.valuesOf(list)));
   const compareYears = [...new Set([...state.expenseYears, year - 1, compareYear])].filter((item) => item !== year).sort((a, b) => b - a);
-  const tools = tableTools({ year, compareYear, currentMonth: managedMonth(year, now) });
+  const tools = tableTools({ year, currentMonth: managedMonth(year, now) });
 
   return h('div', {},
     h('div', { class: 'page-head' },
@@ -478,13 +467,13 @@ export async function expensesView(context) {
       }, t(name)))),
       houses.length > 1 && field(t('house'), h('select', { id: 'house', onchange: ({ target }) => show({ houseId: target.value || null }) },
         h('option', { value: '' }, t('allHouses')), houses.map((item) => h('option', { value: item.id, selected: item === house }, item.name)))),
-      field(t('compareWith'), h('select', { id: 'compare-year', onchange: ({ target }) => show({ compareYear: Number(target.value) }) },
+      state.expensesAs === 'charts' && field(t('compareWith'), h('select', { id: 'compare-year', onchange: ({ target }) => show({ compareYear: Number(target.value) }) },
         compareYears.map((item) => h('option', { value: item, selected: item === compareYear }, item))))),
     state.expensesAs === 'charts' ? chartCards(tools, lines, current, before, compareYear) : [
       peopleCard(shown, car.cars, context),
-      summaryCard(tools, lines, current, before, compareYear),
-      foodCard(tools, context, data, previous, now),
-      hasCars && carCard(tools, lines, current, before),
-      slots.map((slot) => billCard(slot, tools, context, data, previous, tariffs)),
+      summaryCard(tools, lines, current),
+      foodCard(tools, context, data, now),
+      hasCars && carCard(tools, lines, current),
+      slots.map((slot) => billCard(slot, tools, context, data, tariffs)),
     ]);
 }

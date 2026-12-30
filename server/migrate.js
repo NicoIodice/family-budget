@@ -28,7 +28,7 @@ function convertVehicle({ plugIn, ...car }) {
   return { ...car, kind: 'car', electrification, fuels: electrification === 'hev' ? burned : car.fuels };
 }
 
-const completeMember = (member) => ({ nif: null, endedOn: null, endReason: null, occupations: [], socialSecurity: null, ...convertMember(member) });
+const completeMember = (member) => ({ nif: null, endedOn: null, endReason: null, occupations: [], socialSecurity: null, civilStatus: null, relatives: [], ...convertMember(member) });
 const completeProperty = (house) => ({
   owners: [], mainHome: false, purchasePrice: null, taxRecord: emptyTaxRecord(), ...convertProperty(house), address: withPlaceCodes(house.address ?? emptyAddress()),
 });

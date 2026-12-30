@@ -101,7 +101,7 @@ test('consumption is the difference to the previous reading', () => {
   assert.deepEqual(energy[1].consumption, { electricity: 16, gas: null });
 });
 
-test('ingredients are found by word and by date of purchase', () => {
+test('products are found by word, by month of the budget and by day', () => {
   const item = (name, amount, quantity = null, unit = 'un') => ({ name, amount, quantity, unit, price: null });
   const receipts = [
     { id: 'a', year: 2030, month: 0, date: '2029-12-30', items: [item('Maçã Golden', 2, 1.5, 'kg'), item('Pão', 1, 4)] },
@@ -111,7 +111,9 @@ test('ingredients are found by word and by date of purchase', () => {
   const names = (search) => searchItems(receipts, search).map((found) => found.item.name);
   assert.deepEqual(names({ text: 'maca' }), ['Maçã', 'MACA vermelha', 'Sumo de maçã', 'Doce de maçã', 'Maçã Golden']);
   assert.deepEqual(names({ text: ' golden  MAÇÃ ' }), ['Maçã Golden']);
-  assert.deepEqual(names({ text: 'maçã', year: 2029 }), ['Maçã Golden']);
+  assert.deepEqual(names({ text: 'maçã', year: 2029 }), []); // its date is of 2029, but it counts for January 2030
+  assert.deepEqual(names({ year: 2030, month: 1, oldestFirst: true }), ['Maçã Golden', 'Pão']);
+  assert.equal(names({ oldestFirst: true })[0], 'Maçã Golden');
   assert.deepEqual(names({ text: 'maçã', year: 2030, month: 5 }), ['Maçã']);
   assert.deepEqual(names({ month: 3, day: 5 }).length, 3);
   assert.deepEqual(names({ text: 'maçã', day: 6 }), []);

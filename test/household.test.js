@@ -238,7 +238,7 @@ test('a folder of the earlier version is converted once, with a copy of everythi
   assert.deepEqual(await store.listYears(), [2029, 2030]);
   assert.deepEqual(await store.getYear(2030), dummyYear(2030));
   const config = await store.getConfig();
-  assert.deepEqual([config.members, config.owners, config.closedYears, config.preferences.language], [[{ id: 'm', name: 'Ana', nif: null, gender: null, taxRole: null, endedOn: null, endReason: null, occupations: [], socialSecurity: null }], { 'revenues:x': 'm' }, [2029], 'en']);
+  assert.deepEqual([config.members, config.owners, config.closedYears, config.preferences.language], [[{ id: 'm', name: 'Ana', nif: null, gender: null, taxRole: null, endedOn: null, endReason: null, occupations: [], socialSecurity: null, civilStatus: null, relatives: [] }], { 'revenues:x': 'm' }, [2029], 'en']);
   assert.equal((await store.getCar()).refuels.length, 2);
   assert.equal((await store.getExpenses(2030)).food.entries[0].amount, 5);
   assert.equal((await migrate(storage)).backup, null);
@@ -285,7 +285,7 @@ test('properties and members saved before the data of the tax office get it empt
   await storage.write('household/members', { schemaVersion: 2, members: [{ id: 'm', name: 'Ana', gender: 'female', taxRole: null }] });
   await storage.write('household/properties', { schemaVersion: 1, properties: [{ id: 'h', name: 'Casa', type: 'house' }] });
   assert.ok((await migrate(storage)).backup);
-  assert.deepEqual((await storage.read('household/members')).members, [{ id: 'm', name: 'Ana', nif: null, gender: 'female', taxRole: null, endedOn: null, endReason: null, occupations: [], socialSecurity: null }]);
+  assert.deepEqual((await storage.read('household/members')).members, [{ id: 'm', name: 'Ana', nif: null, gender: 'female', taxRole: null, endedOn: null, endReason: null, occupations: [], socialSecurity: null, civilStatus: null, relatives: [] }]);
   const [{ owners, mainHome, address, taxRecord }] = (await storage.read('household/properties')).properties;
   assert.deepEqual([owners, mainHome, address, taxRecord], [[], false, emptyAddress(), emptyTaxRecord()]);
   assert.equal(await migrate(storage), null);
@@ -680,4 +680,30 @@ test('a loan that was paid before does not need a day, and the price of a house 
   await refuses([[() => store.addHouseholdItem('loans', { houseId: house.id, date: null, debt: 5 }), 'repaymentDate']]);
   await store.addHouseholdItem('loans', { houseId: house.id, date: null, debt: 0 });
   assert.equal(loanOf((await store.getHousehold()).loans, house.id).paidOff, true);
+});
+
+test('a relation between members is kept on both sides', async () => {
+  const store = createStore(createMemoryStorage());
+  const add = (name, others = {}) => store.addMember({ name, ...others });
+  const [ana, rui] = [await add('Ana'), await add('Rui')];
+  const seen = async (id) => { const { civilStatus, relatives } = (await store.getMembers()).find((member) => member.id === id); return [civilStatus, relatives]; };
+  const eva = await add('Eva', { civilStatus: 'single', relatives: [{ memberId: ana.id, relation: 'parent' }, { memberId: rui.id, relation: 'uncle' }] });
+  assert.deepEqual([await seen(ana.id), await seen(rui.id)], [[null, [{ memberId: eva.id, relation: 'child' }]], [null, [{ memberId: eva.id, relation: 'nephew' }]]]);
+
+  await store.updateMember(ana.id, { name: 'Ana', relatives: [{ memberId: eva.id, relation: 'child' }, { memberId: rui.id, relation: 'partner' }] });
+  assert.deepEqual([(await seen(ana.id))[0], await seen(rui.id)], ['civilUnion', ['civilUnion', [{ memberId: eva.id, relation: 'nephew' }, { memberId: ana.id, relation: 'partner' }]]]);
+  await store.updateMember(rui.id, { name: 'Rui' }); // what is not sent stays
+  assert.equal((await seen(rui.id))[1].length, 2);
+
+  const refused = async (input, code) => assert.rejects(store.updateMember(eva.id, { name: 'Eva', ...input }), { code });
+  await refused({ relatives: [{ memberId: rui.id, relation: 'spouse' }] }, 'alreadyCouple');
+  await refused({ relatives: [{ memberId: rui.id, relation: 'spouse' }, { memberId: ana.id, relation: 'spouse' }] }, 'oneCouple');
+  for (const relatives of [[{ memberId: eva.id, relation: 'sibling' }], [{ memberId: 'x', relation: 'sibling' }], [{ memberId: ana.id, relation: 'x' }], 'x']) await refused({ relatives }, 'invalidRequest');
+  await refused({ civilStatus: 'x' }, 'invalidRequest');
+  assert.equal((await seen(eva.id))[0], 'single');
+
+  await store.updateMember(ana.id, { name: 'Ana', civilStatus: 'divorced', relatives: [{ memberId: eva.id, relation: 'child' }] });
+  assert.deepEqual(await seen(rui.id), ['divorced', [{ memberId: eva.id, relation: 'nephew' }]]);
+  await store.removeMember(eva.id);
+  assert.deepEqual([(await seen(ana.id))[1], (await seen(rui.id))[1]], [[], []]);
 });

@@ -294,7 +294,7 @@ export function unassignedMark(member, context, catalog) {
   const open = ({ key, kind, placeId }) => { if (!kind || !openTarget({ kind, placeId }, context, catalog)) context.openExpenses(context.now.getFullYear(), key); };
   const text = t('unassignedCharges', { names: own.map(({ name }) => name).join(', ') });
   return h('button', {
-    type: 'button', class: 'mark alert unassigned', 'aria-label': text, 'data-tip': text,
+    type: 'button', class: 'mark alert unassigned', 'data-missing': text, 'aria-label': text, 'data-tip': text,
     onclick: () => (own.length === 1 ? open(own[0]) : openPopup(context, {
       title: t('unassignedTitle'), icon: actionIcon('alert', 22),
       draw: ({ leave }) => h('ul', { class: 'unassigned-list' }, own.map((charge) => h('li', {},

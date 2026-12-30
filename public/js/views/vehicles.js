@@ -171,7 +171,7 @@ function vehicleCard(car, members, { edit, leave }, context) {
   const { registration } = car;
   const engine = [registration?.engineSize && `${formatPlain(registration.engineSize)} cm³`, registration?.power && `${formatPlain(registration.power)} kW`].filter(Boolean).join(' · ');
   const facts = [
-    [t('owner'), members.find(({ id }) => id === car.ownerId)?.name ?? t('noOwner')],
+    [t('owner'), members.find(({ id }) => id === car.ownerId)?.name],
     [t('electrification'), powertrainText(car)],
     [t('engine'), engine],
     [t('lpgSince'), car.lpgSince],
@@ -195,6 +195,7 @@ function vehicleCard(car, members, { edit, leave }, context) {
       h('span', { class: car.endedOn ? 'status neutral' : 'status good' }, endText(car) ?? t('vehicleActive')),
       h('span', { class: 'actions' }, iconButton('edit', 'edit', ({ target }) => edit(car, target.closest('li'))),
         !car.endedOn && iconButton('remove', 'removeVehicle', () => leave(car), 'danger'))),
+    !car.ownerId && !car.endedOn && todo(t('ownerMissing')),
     factList(facts),
     others.length > 0 && fold(`data-of-${car.id}`, { icon: actionIcon('document', 22), title: t('seeAllData') }, factList(others)),
     // Who is in charge is with the members. Of a vehicle that left the family there is only the history.

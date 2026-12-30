@@ -677,7 +677,7 @@ test('tariffs and the estimated bills', async (t) => {
     await reading(3, 90);
     await go('overview');
     await go('monthly');
-    assert.match($(`#${water} .missing`).textContent, /leituras sem valor estimado/);
+    assert.match($(`#${water} .todo`).textContent, /leituras sem valor estimado/);
   });
 
   await t.test('with two houses, each one has its tariffs', async () => {
@@ -692,6 +692,37 @@ test('tariffs and the estimated bills', async (t) => {
     openForm('tariff-water');
     assert.equal(input('waste').value, '0.5'); // starts with the prices of the other house
   });
+});
+
+test('what is missing goes up to the title of every part around it', async (t) => {
+  const { url, store } = await startApp(t, { members: ['Ana'] });
+  baseUrl = url;
+  const [ana] = await store.getMembers();
+  await store.updateMember(ana.id, { ...ana, occupations: ['inactive'] });
+  await store.updatePreferences({ noCar: true });
+  const house = await store.addHouseholdItem('houses', { name: 'Casa A', type: 'house', ownership: 'owned', paysCondominium: false, residents: [ana.id], owners: [ana.id] });
+  await store.addHouseholdItem('contracts', { houseId: house.id, kind: 'water', provider: 'Águas Exemplo', holderId: ana.id, from: `${YEAR}-01-01` });
+  const hint = (selector) => $(`${selector} .mark.of-level`)?.dataset.tip;
+  const open = async () => { await main.start(); await go('profile'); };
+  await open();
+  const water = '[data-service="water"]';
+  assert.equal(hint(`${water} > summary`), 'Faltam as tarifas deste imóvel · Completar: Quem paga');
+  assert.equal(hint('#houses .contracts > summary'), 'Completar: Água (Quem paga)');
+  assert.equal(hint('#houses .house h3'), 'Completar: Contratos (Água)');
+  assert.equal(hint('#houses > h2'), 'Completar: Casa A (Contratos)');
+  assert.equal(hint('#members > h2'), 'Completar: Ana (Encargos)');
+  assert.equal(hint('#cars'), undefined);
+
+  await store.addHouseholdItem('charges', { kind: 'water', placeId: house.id, from: `${YEAR}-01-01`, shares: [{ memberId: ana.id, percent: 100 }] });
+  await open();
+  assert.equal(hint(`${water} > summary`), 'Faltam as tarifas deste imóvel');
+  assert.equal(hint('#members'), undefined);
+  $(`${water} .todo .link`).click();
+  await until(() => $('h1')?.textContent === 'Tarifas');
+  assert.equal(hint('#tariffs-water h2'), 'Faltam as tarifas deste imóvel');
+  await store.addTariff('water', { houseId: house.id, ...dummyTariff('water', `${YEAR - 1}-01-01`) });
+  await open();
+  assert.equal($('.mark.of-level'), null);
 });
 
 test('the archive, and the years without data', async (t) => {
@@ -1542,7 +1573,7 @@ test('the profile: members, houses, contracts and cars', async (t) => {
     assert.equal($('#houses [aria-label="Remover"]'), null); // a property always stays
     [house] = (await store.getHousehold()).houses;
     assert.equal(house.residents.length, 2);
-    assert.match($('#houses .item').textContent, /Casa <b>.*Perto do rio.*Vivenda · Arrendado a um senhorio · sem condomínio.*Ana, Rui/);
+    assert.match($('#houses .item').textContent, /Casa <b>Vivenda.*Arrendado a um senhorio.*Quem vive neleAna, Rui.*CondomínioNão.*DescriçãoPerto do rio/);
   });
 
   await t.test('the tax number of a member and the tax document of a property can be read without editing', async () => {
@@ -1556,9 +1587,9 @@ test('the profile: members, houses, contracts and cars', async (t) => {
     type('house', { initialValue: '1 000,50', parish: 'Freguesia Exemplo', buildingType: 'urban', article: '12', matrixYear: '1999' });
     submit('house');
     await until(() => $('#houses .about .fold'));
-    const facts = [...document.querySelectorAll('#houses .about .facts > div')].map((fact) => [...fact.children].map((part) => part.textContent.replace(/\s/g, ' ')));
+    const facts = [...document.querySelectorAll('#houses .about .fold .facts > div')].map((fact) => [...fact.children].map((part) => part.textContent.replace(/\s/g, ' ')));
     assert.deepEqual(facts, [['Freguesia', 'Freguesia Exemplo'], ['Valor inicial (€)', '1 000,50'], ['Tipo de prédio', 'Urbano'], ['Artigo', '12'], ['Ano de inscrição na matriz', '1999']]);
-    assert.doesNotMatch($('#houses .about').textContent, /Morada:/); // the parish alone is not an address
+    assert.doesNotMatch($('#houses .about').textContent, /Morada/); // the parish alone is not an address
     $('#houses .about [aria-label="Editar"]').click();
     assert.deepEqual(['district', 'municipality', 'parish', 'street'].map((name) => input('house', name).closest('details')?.querySelector('h3').textContent), [...Array(3).fill('Caderneta predial'), undefined]);
     assert.equal(input('house', 'initialValue').value.replace(/\s/g, ' '), '1 000,50');
@@ -1607,7 +1638,7 @@ test('the profile: members, houses, contracts and cars', async (t) => {
     await until(() => badges().length === 1);
     assert.equal(badges()[0].querySelector('svg').dataset.kind, 'main');
     assert.equal(badges()[0].dataset.tip, 'Casa <b> · Habitação principal · proprietário · vive nele');
-    assert.match($('#houses .about').textContent, /Proprietários: Ana.*FreguesiaFreguesia Exemplo/);
+    assert.match($('#houses .about').textContent, /ProprietáriosAna.*FreguesiaFreguesia Exemplo/);
     badges()[0].click();
     assert.equal(document.activeElement, $('#houses .house'));
     await store.updateHouseholdItem('houses', house.id, { ...(await store.getHousehold()).houses[0], ownership: 'rented', mainHome: false, residents: [ana.id, rui.id] });
@@ -2248,11 +2279,11 @@ test('the profile: members, houses, contracts and cars', async (t) => {
     const free = await store.addHouseholdItem('houses', { name: 'Loja W', type: 'shop', ownership: 'owned', paysCondominium: false });
     await main.start();
     await go('profile');
-    const missing = () => $(`[data-house="${flat.id}"] .about .todo`)?.textContent;
+    const missing = () => $(`[data-house="${flat.id}"] [data-amounts="condominium"] .todo`)?.textContent;
     assert.match(missing(), /Falta no condomínio: o valor atual, quem paga/);
     const isIncomplete = () => $(`[data-house="${flat.id}"] [data-amounts="condominium"] summary .mark`) !== null;
     assert.equal(isIncomplete(), true); // its section has the mark too
-    assert.equal($(`[data-house="${free.id}"] .about .todo`), null);
+    assert.equal($(`[data-house="${free.id}"] [data-amounts="condominium"]`), null);
     addCharge(rui);
     assert.ok(![...input('charge', 'houseId').options].some(({ value }) => value === free.id));
     type('charge', { houseId: flat.id });
@@ -2302,7 +2333,7 @@ test('the profile: members, houses, contracts and cars', async (t) => {
     const form = `contract-${houseId}`;
     const contracts = $(`[data-house="${houseId}"] .contracts`);
     assert.match(contracts.querySelector('summary').textContent, /^Contratos1$/);
-    assert.equal(contracts.querySelector('.mark'), null);
+    assert.match(contracts.querySelector('.mark').dataset.tip, /^Completar: Luz \(Quem paga\)/); // it has contracts, but one has nobody to pay it
     contracts.querySelector('[data-tile="gas"]').click();
     const note = () => $(`#${form}-form .joint`);
     type(form, { kind: 'gas', provider: 'Gás W', holderId: ana.id, from: `${YEAR}-01-01` });
@@ -2326,7 +2357,7 @@ test('the profile: members, houses, contracts and cars', async (t) => {
     card('.about [aria-label="Editar"]').click();
     type('house', { purchasePrice: '1 000,00' });
     submit('house');
-    await until(() => !$('dialog') && /Valor de compra: 1.000,00/.test(card('.about').textContent));
+    await until(() => !$('dialog') && /Valor de compra1.000,00/.test(card('.about').textContent));
 
     const form = `loan-${id}`;
     const summary = () => card('[data-amounts="mortgage"] summary').textContent;

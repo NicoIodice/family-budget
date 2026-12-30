@@ -9,19 +9,33 @@ import { currentMembers } from '../members.js';
 import { comboInput, dateInput } from '../popups.js';
 import { amountKindsShown, amountsOf } from './amounts.js';
 import { contractsOf, dateText, period } from './charges.js';
-import { condominiumFields, condominiumNotice, condominiumOf } from './condominium.js';
-import { alertMark, checkbox, checked, factList, field, fold, heading, iconButton, itemForm, markSent, needs, options, section, star, todo } from './forms.js';
+import { condominiumFields, condominiumOf } from './condominium.js';
+import { checkbox, checked, factList, field, fold, heading, iconButton, itemForm, markSent, needs, options, section, star, todo } from './forms.js';
 import { related, savedMessage } from './messages.js';
 import { pictureButton, pictureField } from './pictures.js';
 import { houseClass } from './tiles.js';
 
+/** What it is and, unless its status already says it, whose it is. */
 const houseDetails = (house) => [
-  house.type ? t(`propertyTypes.${house.type}`) : t('typeMissing'),
-  t(`ownerships.${house.ownership}`), house.mainHome && house.ownership === 'rented' && t('houseStatuses.main').toLowerCase(), t(house.paysCondominium ? 'withCondominium' : 'withoutCondominium'),
-  ...(house.ownership === 'rented' ? [period(house)] : [
-    house.from && t('boughtSince', { date: formatShortDate(house.from) }), house.to && t('soldSince', { date: formatShortDate(house.to) }),
-  ]),
+  house.type && t(`propertyTypes.${house.type}`), house.ownership !== houseStatus(house) && t(`ownerships.${house.ownership}`),
 ].filter(Boolean).join(' · ');
+
+/** What is known about a property, like in a vehicle. */
+function houseFacts(house, members) {
+  const names = (ids) => members.filter(({ id }) => ids.includes(id)).map(({ name }) => name).join(', ');
+  const isRented = house.ownership === 'rented';
+  return factList([
+    [t('houseOwners'), names(house.owners)],
+    [t(isHome(house) ? 'residents' : 'users'), names(house.residents.filter((id) => currentMembers(members).some((member) => member.id === id)))],
+    [t('amountPeriod'), isRented && (house.from || house.to) && period(house)],
+    [t('boughtOn'), !isRented && house.from && formatShortDate(house.from)],
+    [t('soldOn'), !isRented && house.to && formatShortDate(house.to)],
+    [t('purchasePrice'), house.purchasePrice !== null && formatMoney(house.purchasePrice)],
+    [t('amounts.condominium'), t(`yesNo.${house.paysCondominium ? 'yes' : 'no'}`)],
+    [t('address.title'), addressText(house.address)],
+    [t('description'), house.description],
+  ]);
+}
 
 /** What the tax office has about a property, which starts with where it is. Nothing when none of it is known. */
 function taxFacts({ id, address, taxRecord: record }) {
@@ -32,7 +46,7 @@ function taxFacts({ id, address, taxRecord: record }) {
     ['article', record?.article], ['fraction', record?.fraction], ['floor', record?.floor], ['matrixYear', record?.matrixYear],
   ].filter(([, value]) => value).map(([name, value]) => [t(`taxRecord.${name}`), value]);
   const all = [...places, ...facts];
-  return all.length > 0 && fold(`tax-of-${id}`, { icon: actionIcon('document', 22), title: t('taxRecord.title') }, factList(all));
+  return all.length > 0 && fold(`tax-of-${id}`, { icon: actionIcon('document', 22), title: t('seeAllData') }, factList(all));
 }
 
 /** The address in one line. The country alone says nothing, and the district, the municipality and the parish are with the tax document. */
@@ -195,22 +209,18 @@ export function housesCard(context, catalog, districts) {
     members.length > 0 && !houses.some(({ to }) => !to || to >= today) && todo(t('houseMissing')),
     houses.map((house) => h('article', { class: `item house ${houseClass(house, context.now)}`, id: `house-${house.id}`, 'data-house': house.id, tabindex: '-1' },
       h('div', { class: 'about' },
-        h('div', { class: 'item-head' }, pictureButton('houses', house, houseIcon(houseStatus(house), 30), context), h('h3', { class: 'grow' }, house.name),
+        h('div', { class: 'item-head' },
+          pictureButton('houses', house, houseIcon(houseStatus(house), 30), context),
+          h('div', { class: 'grow' }, h('h3', {}, house.name), h('div', { class: 'muted' }, houseDetails(house))),
           h('span', { class: 'status house-status' }, t(`houseStatuses.${houseStatus(house)}`)),
-          iconButton('edit', 'edit', ({ target }) => show(house, target.closest('.about')))),
-        condominiumNotice(house, context),
-        house.description && h('p', {}, house.description),
-        h('p', { class: 'muted' }, houseDetails(house)),
-        addressText(house.address) && h('p', {}, h('span', { class: 'muted' }, `${t('address.title')}: `), addressText(house.address)),
-        house.purchasePrice !== null && h('p', {}, h('span', { class: 'muted' }, `${t('purchasePrice')}: `), formatMoney(house.purchasePrice)),
-        house.owners.length > 0 && h('p', {}, h('span', { class: 'muted' }, `${t('houseOwners')}: `), members.filter(({ id }) => house.owners.includes(id)).map((member) => member.name).join(', ')),
-        currentMembers(members).some(({ id }) => house.residents.includes(id)) && h('p', {}, h('span', { class: 'muted' }, `${t(isHome(house) ? 'residents' : 'users')}: `),
-          currentMembers(members).filter(({ id }) => house.residents.includes(id)).map((member) => member.name).join(', ')),
+          h('span', { class: 'actions' }, iconButton('edit', 'edit', ({ target }) => show(house, target.closest('.about'))))),
+        !house.type && todo(t('typeMissing')),
+        houseFacts(house, members),
         taxFacts(house)),
       amountKindsShown(house, context).map((kind) => (kind === 'condominium' ? condominiumOf(house, context) : amountsOf(house, kind, context))),
       fold(`contracts-of-${house.id}`, {
         class: 'contracts', icon: actionIcon('document', 22), title: t('contracts'),
-        end: [withoutContracts.includes(house) && alertMark(t('contractsMissing')), h('strong', {}, String(contractsNow(house).length))],
-      }, contractsOf({ houseId: house.id }, context, catalog)))),
+        end: h('strong', {}, String(contractsNow(house).length)),
+      }, withoutContracts.includes(house) && todo(t('contractsMissing')), contractsOf({ houseId: house.id }, context, catalog)))),
     members.length ? place : needs('errors.needMember'));
 }

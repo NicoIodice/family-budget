@@ -7,6 +7,7 @@ import { h } from '../dom.js';
 import { billSlots, homesWithoutContracts, missingSetup, missingTariffs, oldTariffs, servicesWithout } from '../household.js';
 import { monthName, t } from '../i18n.js';
 import { membersWithoutRevenues } from '../work.js';
+import { openTariffs } from './charges.js';
 import { slotName } from './expenses.js';
 import { button, heading, info } from './forms.js';
 
@@ -49,8 +50,7 @@ async function openMissing(name, all, { openCard, show, now }) {
   const today = dateText(now);
   if (name === 'tariffs') {
     const [first] = missingTariffs(all, today);
-    if (first) await show({ tariffHouse: first.houseId });
-    return openCard('tariffs', first ? `tariffs-${first.supply}` : null);
+    return first ? openTariffs(first, { openCard, show }) : openCard('tariffs', null);
   }
   if (name === 'contracts') return openCard('profile', `house-${homesWithoutContracts(all, today)[0].id}`);
   if (name === 'condominium') return openCard('profile', `house-${withoutCondominium(all, today)[0].id}`);
@@ -61,8 +61,8 @@ async function openMissing(name, all, { openCard, show, now }) {
 function setupNotice(missing, all, context) {
   return h('section', { class: 'notice setup', 'aria-label': t('setupTitle') },
     h('div', {},
-      h('p', {}, h('strong', {}, t('setupTitle')), ' ', t('setupHint')),
-      h('ul', {}, missing.map((name) => h('li', {}, button(`setup.${name}`, () => openMissing(name, all, context), 'link'))))));
+      h('p', {}, h('strong', {}, t('setupTitle'))),
+      h('div', { class: 'to-complete' }, h('span', {}, t('setupHint')), h('ul', {}, missing.map((name) => h('li', {}, button(`setup.${name}`, () => openMissing(name, all, context), 'link')))))));
 }
 
 /** After a year is closed, the prices of the new one are confirmed or updated, until the summer. */

@@ -8,7 +8,7 @@ import { formatCount, formatMoney, formatMonth, formatNumber, formatPlain, forma
 import { actionIcon, billIcon, personIcon } from '../icons.js';
 import { currentMembers } from '../members.js';
 import { comboInput, dateInput } from '../popups.js';
-import { field, fold, iconButton, info, itemForm, markSent, options, section, star, todo } from './forms.js';
+import { button, field, fold, iconButton, info, itemForm, markSent, options, section, star, todo } from './forms.js';
 import { related, removedMessage, savedMessage } from './messages.js';
 import { pictureOf } from './pictures.js';
 
@@ -152,6 +152,7 @@ export function payersOf(target, context, periods = chargePeriods(context.state.
   const { state, change, contributions } = context;
   const { members } = state.config;
   const about = targetName(target, context);
+  const isMissing = currentCharges(context).some(({ kind, placeId, shares }) => kind === target.kind && placeId === target.placeId && !shares.length);
   const { form, show, place } = itemForm({
     id: `payers-${target.kind}-${target.placeId}`,
     icon: actionIcon('share', 22),
@@ -180,8 +181,9 @@ export function payersOf(target, context, periods = chargePeriods(context.state.
   };
   return h('div', { class: 'payers', 'data-payers': slotKey(target.kind, target.placeId) },
     chooser ? [h('h5', {}, t(label)), chooser, place] : h('div', { class: 'payers-head' }, h('h5', {}, t(label)), place),
+    isMissing && todo(t('payerMissing')),
     chooser && shown.length > 0 && h('p', { class: 'muted' }, t('inChargeHistory')),
-    shown.length > 0 ? h('ul', { class: 'rows' }, shown.toReversed().map(row)) : !chooser && h('p', { class: 'muted' }, t('noPayer')));
+    shown.length > 0 ? h('ul', { class: 'rows' }, shown.toReversed().map(row)) : !chooser && !isMissing && h('p', { class: 'muted' }, t('noPayer')));
 }
 
 /** Gives something to pay to other members from a day on. What was before is kept, with its days. */
@@ -398,7 +400,7 @@ export function contractsOf(place, context, catalog) {
     return h('li', { 'data-contract': contract.id },
       h('span', { class: 'grow' }, contract.provider, h('span', { class: 'muted' }, ` ${period(contract)}`),
         contract.amount && h('div', {}, t('amountEachMonth', { amount: formatMoney(contract.amount) })),
-        h('div', { class: contract.holderId ? 'muted' : 'holder-missing' }, contract.holderId ? t('inNameOf', { name: nameOf(members, contract.holderId) }) : t('noHolder')),
+        contract.holderId ? h('div', { class: 'muted' }, t('inNameOf', { name: nameOf(members, contract.holderId) })) : (!contract.to || contract.to >= dateText(now)) && todo(t('noHolder')),
         line && h('div', { class: 'muted' }, t('relatedWith', { name: lineName(line, houses) }))),
       h('span', { class: 'actions' },
         iconButton('edit', 'edit', ({ target }) => show(contract, target.closest('li'))),
@@ -418,14 +420,21 @@ export function contractsOf(place, context, catalog) {
         const today = dateText(now);
         const isNow = ({ from, to }) => (!from || from <= today) && (!to || to >= today);
         const shares = chargePeriods(state.household.charges, { kind, placeId: id }).find(isNow)?.shares;
+        const unpriced = list.some(isNow) && context.withoutTariffs?.find(({ houseId, supply }) => houseId === id && covers(kind).includes(supply));
         return fold(`${kind}-of-${id}`, {
           class: `service-${covers(kind)[0]}`, 'data-service': kind, icon: billIcon(kind, 22), title,
           end: [shares && peopleOf(shares, state), h('span', { class: 'muted' }, list.find(isNow)?.provider ?? t('nobody'))],
-        }, content, h('button', { type: 'button', onclick: () => add(kind) }, t('anotherContract')));
+        }, unpriced && todo(t('tariffMissing'), { action: button('complete', () => openTariffs(unpriced, context), 'link') }), content, h('button', { type: 'button', onclick: () => add(kind) }, t('anotherContract')));
       })
       : null,
     !place.houseId && formPlace, end.place, // for a property, the drawings open the form
   ];
+}
+
+/** Opens the tariffs of a supply of a property. */
+export async function openTariffs({ houseId, supply }, { show, openCard }) {
+  await show({ tariffHouse: houseId });
+  openCard('tariffs', `tariffs-${supply}`);
 }
 
 /** The name of what is paid: "Water · House". */

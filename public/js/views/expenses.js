@@ -16,7 +16,7 @@ import { tariffsOf, withEstimates, withPeriods } from '../tariffs.js';
 import { dateInput } from '../popups.js';
 import { amountCell } from './car.js';
 import { dateText } from './charges.js';
-import { button, field, heading, iconButton, info, itemForm, markSent, section } from './forms.js';
+import { button, field, heading, iconButton, info, itemForm, markSent, section, todo } from './forms.js';
 import { differenceText, openReceipt, openSearch, shoppingList } from './receipts.js';
 import { related, removedMessage, savedMessage } from './messages.js';
 
@@ -321,7 +321,7 @@ function meterParts({ key, kind, house }, tools, { change, selectYear, show: sho
     ],
     details,
     missing: !closing && readings.slice(1).some((reading) => months.includes(reading) && !reading.estimate)
-      && h('p', { class: 'missing muted' }, t('estimateMissing'), info(t('estimateDetails')), ' ', h('a', { href: '#/tariffs' }, t('tabs.tariffs'))),
+      && todo(t('estimateMissing'), { detail: t('estimateDetails'), action: h('a', { href: '#/tariffs' }, t('tabs.tariffs')) }),
     note: upcoming.length > 0 && h('ul', { class: 'upcoming muted' }, upcoming.map((reading) => h('li', {},
       t('nextYear', { date: formatShortDate(reading.date), month: formatMonth(reading.billMonth) }), ' ',
       Object.entries(reading.consumption).filter(([, value]) => value !== null)

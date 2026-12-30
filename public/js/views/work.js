@@ -9,6 +9,7 @@ import { dateText } from './charges.js';
 import { checkbox, checked, field, iconButton, itemForm, markSent, options, section, todo } from './forms.js';
 import { incomePart, receiptsPart } from './incomes.js';
 import { savedMessage } from './messages.js';
+import { markMissing } from './missing.js';
 import { openPopup } from './popup.js';
 import { readSalary, salaryFields, salaryPart } from './salary.js';
 import { vacationPart } from './vacations.js';
@@ -55,6 +56,8 @@ export function workFields(member, context) {
     const key = !occupations.length ? 'workMissing' : isEmployee && !member && !salary.querySelector('[name="base"]').value.trim() ? 'salaryMissing' : isFreelancer ? 'receiptsLater' : null;
     notice.replaceChildren(...(key ? [todo(t(key), { detail: t('untilThen') })] : []));
     notice.hidden = !key;
+    const popup = notice.closest('dialog');
+    if (popup) markMissing(popup);
   };
   const { fields, update: start } = occupationFields(member, update);
   salary.addEventListener('input', start);
@@ -103,13 +106,17 @@ function openWork({ id, name }, context) {
       const total = sum(salaryLines(year, state.household, [member]).flatMap(({ values }) => values));
       const hasSalary = state.household.salaries.some(({ memberId }) => memberId === id);
       const missing = missingOf(member, inside);
+      /** The part where it is missing says so, below its title. */
+      const withNotice = (key, part) => {
+        if (missing === key) [part].flat()[0].firstElementChild.after(todo(t(`${key}Missing`), { detail: t('untilThen') }));
+        return part;
+      };
       return [
-        missing && todo(t(`${missing}Missing`), { detail: t('untilThen') }),
-        occupationPart(member, inside),
-        (member.occupations.includes('employee') || hasSalary) && salaryPart(member, inside),
+        withNotice('work', occupationPart(member, inside)),
+        (member.occupations.includes('employee') || hasSalary) && withNotice('salary', salaryPart(member, inside)),
         hasSalary && total > 0 && h('p', { class: 'muted' }, t('paidInYear', { amount: formatMoney(total), year })),
         hasSalary && vacationPart(member, inside),
-        receiptsPart(member, inside),
+        withNotice('freelance', receiptsPart(member, inside)),
         incomePart(member, inside),
       ];
     },
@@ -124,6 +131,7 @@ export function workButton(member, context) {
     const text = `${t('workAndRevenues')}: ${t(`${missing}Missing`)}`;
     work.setAttribute('aria-label', text);
     work.dataset.tip = text;
+    work.dataset.missingPart = t('workAndRevenues');
     work.append(h('span', { class: 'mark alert', 'aria-hidden': 'true' }, actionIcon('alert', 12)));
   }
   return work;

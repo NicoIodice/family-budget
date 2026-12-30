@@ -8,6 +8,7 @@ import { showProblem } from './problems.js';
 import { carView } from './views/car.js';
 import { closedNotice, closingView, notices } from './views/closing.js';
 import { expensesView } from './views/expenses.js';
+import { markMissing } from './views/missing.js';
 import { overviewView } from './views/overview.js';
 import { profileView } from './views/profile.js';
 import { settingsView } from './views/settings.js';
@@ -239,6 +240,7 @@ export async function render() {
   document.getElementById('notice').replaceChildren(...[...shownNotices, closing && page !== 'closing' && closedNotice(context)].filter(Boolean));
   const current = document.querySelector('nav [aria-current]');
   if (current) current.parentElement.scrollLeft = current.offsetLeft - current.parentElement.offsetLeft - (current.parentElement.clientWidth - current.offsetWidth) / 2;
+  markMissing(content);
   if (page !== 'closing') {
     const layout = page === 'monthly' && state.expensesAs === 'charts' ? 'charts' : page;
     movableCards(content, state.config.preferences.cards[layout], (ids) => saveOrder(layout, ids));

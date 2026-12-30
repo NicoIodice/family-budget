@@ -177,7 +177,9 @@ thead th.now { border-radius: 8px 8px 0 0; background: var(--accent); color: var
 /* End of the year */
 .notice { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 24px; padding: 10px 28px; background: var(--warning-soft); color: var(--text); }
 .notice a { color: var(--text); }
-.notice ul { display: flex; flex-wrap: wrap; gap: 4px 18px; margin-top: 4px; list-style: none; }
+.notice ul { display: flex; flex-wrap: wrap; gap: 4px 18px; list-style: none; }
+.to-complete { display: flex; align-items: baseline; gap: 4px 12px; margin-top: 4px; }
+.to-complete > span { flex: none; }
 .notice .link { color: var(--text); }
 .no-car { display: flex; align-items: center; gap: 8px; margin-block: 10px; }
 .missing-list { display: grid; gap: 6px; margin-top: 8px; list-style: none; }
@@ -359,7 +361,7 @@ select:disabled::picker-icon { display: none; }
 .mark.alert { background: var(--alert); color: var(--on-alert); }
 .mark.alert .drawing { stroke-width: 3.4; }
 .mark[aria-hidden] { cursor: inherit; }
-:is(.todo, .fold) .mark { margin-left: 0; }
+.todo .mark { margin-left: 0; }
 .todo .mark + span { min-width: 0; }
 .todo { display: flex; align-items: center; gap: 8px; margin-top: 12px; }
 .work-button { position: relative; }
@@ -394,7 +396,6 @@ select:disabled::picker-icon { display: none; }
 .house.ended, .mini.house-badge.ended { --house: var(--muted); }
 .house .item-picture, .house .house-status, .mini.house-badge { background: color-mix(in srgb, var(--house) 14%, var(--surface)); color: var(--house); }
 .mini.house-badge:hover { border-color: var(--house); }
-.house .about > .item-head { margin-bottom: 8px; }
 /* Contracts and who pays */
 .item h5 { margin: 0; font-size: 0.86rem; }
 .service { margin-top: 12px; padding: 12px 14px; border: 1px solid var(--line); border-radius: 10px; }
@@ -451,7 +452,6 @@ select:disabled::picker-icon { display: none; }
 .person[aria-pressed='true'] { border-color: var(--accent); background: var(--soft); color: var(--accent); font-weight: 600; }
 .person-picture { display: grid; flex: none; place-items: center; width: 34px; height: 34px; border-radius: 50%; background: var(--soft); color: var(--accent); }
 .person-picture > img { width: 100%; height: 100%; border-radius: inherit; object-fit: cover; }
-.holder-missing { color: var(--warning); }
 .next-contract, .shares { margin: 0; }
 .next-contract { padding-top: 12px; border-top: 1px solid var(--line); }
 .check { display: flex; align-items: center; gap: 8px; }

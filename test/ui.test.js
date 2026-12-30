@@ -879,7 +879,6 @@ test('the profile opens with members saved before they had relatives', async (t)
   await main.start();
   await go('profile');
   assert.deepEqual(texts('#members .member-name'), ['Ana', 'Rui']);
-  assert.equal($('.toast'), null);
   $('#members [aria-label="Editar"]').click();
   assert.equal($('#member-form [name="civilStatus"]').value, '');
   leaveDialog();

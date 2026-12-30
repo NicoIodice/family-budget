@@ -11,7 +11,7 @@ import { currentMembers } from '../members.js';
 import { comboInput, dateInput } from '../popups.js';
 import { endText, powertrainName, powertrainText } from './car.js';
 import { costPayers, dateText } from './charges.js';
-import { checkbox, checked, factList, field, fold, iconButton, itemForm, markSent, needs, options, section, star } from './forms.js';
+import { checkbox, checked, factList, field, fold, heading, iconButton, info, itemForm, markSent, needs, options, section, star, todo } from './forms.js';
 import { related, removedMessage, savedMessage } from './messages.js';
 import { pictureButton, pictureField } from './pictures.js';
 
@@ -76,7 +76,7 @@ function carFields(car, form, { state, now }, catalog, picture) {
 
   // A new owner pays what the last one paid, from a day on.
   const chargesFrom = h('div', { class: 'fields wide full', hidden: true },
-    field(t('chargesFrom'), dateInput({ type: 'date', name: 'chargesFrom', value: dateText(now) })), h('p', { class: 'muted full' }, t('chargesFromHint')));
+    field([t('chargesFrom'), info(t('chargesFromHint'))], dateInput({ type: 'date', name: 'chargesFrom', value: dateText(now) })));
   const { engine, certificate } = registrationFields(car?.registration, update);
   const registration = section(t('registration.title'), certificate, { class: 'registration', closed: true });
   const registeredOn = field(t('registration.date'), dateInput({ type: 'date', name: 'registeredOn', value: car?.registration?.date, onchange: update }));
@@ -171,7 +171,7 @@ function vehicleCard(car, members, { edit, leave }, context) {
   const { registration } = car;
   const engine = [registration?.engineSize && `${formatPlain(registration.engineSize)} cm³`, registration?.power && `${formatPlain(registration.power)} kW`].filter(Boolean).join(' · ');
   const facts = [
-    [t('owner'), members.find(({ id }) => id === car.ownerId)?.name ?? t('noOwner')],
+    [t('owner'), members.find(({ id }) => id === car.ownerId)?.name],
     [t('electrification'), powertrainText(car)],
     [t('engine'), engine],
     [t('lpgSince'), car.lpgSince],
@@ -195,6 +195,7 @@ function vehicleCard(car, members, { edit, leave }, context) {
       h('span', { class: car.endedOn ? 'status neutral' : 'status good' }, endText(car) ?? t('vehicleActive')),
       h('span', { class: 'actions' }, iconButton('edit', 'edit', ({ target }) => edit(car, target.closest('li'))),
         !car.endedOn && iconButton('remove', 'removeVehicle', () => leave(car), 'danger'))),
+    !car.ownerId && !car.endedOn && todo(t('ownerMissing')),
     factList(facts),
     others.length > 0 && fold(`data-of-${car.id}`, { icon: actionIcon('document', 22), title: t('seeAllData') }, factList(others)),
     // Who is in charge is with the members. Of a vehicle that left the family there is only the history.
@@ -255,9 +256,8 @@ export function carsCard(context, catalog) {
   const [inUse, history] = [cars.filter((car) => !car.endedOn), cars.filter((car) => car.endedOn)];
   const list = (items) => h('ul', { class: 'vehicles' }, items.map((car) => vehicleCard(car, members, { edit: show, leave: leaving.show }, context)));
   return h('section', { class: 'card', id: 'cars' },
-    h('h2', {}, t('cars')),
-    h('p', { class: 'muted' }, t('carsHint')),
-    members.length > 0 && !cars.length && !state.config.preferences.noCar && h('p', { class: 'needs pending' }, t('carMissing')),
+    heading('h2', t('cars'), { info: t('carsHint') }),
+    members.length > 0 && !cars.length && !state.config.preferences.noCar && todo(t('carMissing')),
     inUse.length > 0 && list(inUse),
     members.length > 0 && !cars.length && h('label', { class: 'no-car' }, h('input', {
       type: 'checkbox', id: 'no-car', checked: state.config.preferences.noCar, onchange: ({ target }) => change(() => api.savePreferences({ noCar: target.checked })),

@@ -11,7 +11,7 @@ import { ValidationError, validateAbsence, validateCar, validateCharge, validate
 
 /** Where each list is kept. In the code a property is a "house" and a vehicle is a "car". */
 const DOCUMENTS = { members: 'members', houses: 'properties', contracts: 'contracts', amounts: 'amounts', loans: 'loans', cars: 'vehicles', charges: 'charges', incomes: 'incomes', salaries: 'salaries', absences: 'absences' };
-export const MEMBERS_VERSION = 6; // version 2 added the gender and the place in the tax return, version 3 the tax number, version 4 when and why someone left, version 5 what they live on, and version 6 the civil status and the relatives
+export const MEMBERS_VERSION = 7; // version 2 added the gender and the place in the tax return, version 3 the tax number, version 4 when and why someone left, version 5 what they live on, version 6 the civil status and the relatives, and version 7 the first name, the last name and the nickname
 export const PROPERTIES_VERSION = 4; // version 2 added the owners, the main home, the address and the tax record, version 3 the codes of the places, and version 4 what it cost
 export const VEHICLES_VERSION = 3; // version 2 added the registration certificate and when the vehicle left the family, and version 3 who paid it before the owner changed
 export const CONTRACTS_VERSION = 2; // version 2 added in whose name it is, the contracts of members with the name of the phone and the monthly amount, and the relation between contracts
@@ -291,6 +291,7 @@ export function createHousehold(storage, exclusive, usage) {
 
   return {
     getCatalog: catalog.getCatalog,
+    learnProvider: (name, kind) => exclusive(() => catalog.learnProvider(name, kind)),
     getMembers: () => lists.members.all(),
 
     getHousehold,
@@ -388,7 +389,7 @@ export function createHousehold(storage, exclusive, usage) {
     updateMember: (id, input) => exclusive(async () => {
       const saved = find(await lists.members.all(), id, 'memberNotFound');
       const { occupations, socialSecurity, civilStatus, relatives } = saved;
-      const values = validateMember({ occupations, socialSecurity, civilStatus, relatives, ...input }, await without('members', id), id);
+      const values = validateMember({ occupations, socialSecurity, civilStatus, relatives, ...input }, await without('members', id), id, saved);
       if (occupations.includes('employee') && !values.occupations.includes('employee')
         && salaryPeriods(await lists.salaries.all(), id).at(-1)?.to === null) throw new ValidationError('salaryStillOpen', 409);
       if (values.endedOn && values.endedOn !== saved.endedOn) {

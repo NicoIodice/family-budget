@@ -8,7 +8,7 @@ import { TAX_SITUATIONS, isReduced, taxBracket, taxTableYear } from '../irs.js';
 import { dateInput } from '../popups.js';
 import { MUNICIPAL_HOLIDAYS, SOCIAL_SECURITY, USUAL_PAY_DAY, countedMonth, payOf, prizeTotal, salaryPeriods } from '../work.js';
 import { dateText } from './charges.js';
-import { field, iconButton, itemForm, markSent, options, section } from './forms.js';
+import { field, iconButton, info, itemForm, markSent, options, section } from './forms.js';
 import { related, removedMessage, savedMessage } from './messages.js';
 
 const NUMBERS = MONTHS.map((_, index) => index + 1);
@@ -35,14 +35,13 @@ function prizeFields(prize) {
   (prize?.months ?? [undefined]).forEach(add);
   return [
     field(t('prizeIs'), h('select', { name: 'prizeUnit' }, options(['percent', 'amount'], hasValue(prize?.amount) ? 'amount' : 'percent', (value) => t(`prizeUnits.${value}`)))),
-    field(t('prizeValue'), mustInput('prize', prize?.amount ?? prize?.percent)),
+    field([t('prizeValue'), info(t('prizeHint'))], mustInput('prize', prize?.amount ?? prize?.percent)),
     h('label', { class: 'check full' }, h('input', { type: 'checkbox', name: 'prizeSocial', checked: prize?.social }), t('prizeSocial')),
     months,
     h('button', { type: 'button', class: 'add-part', onclick: () => {
       add();
       months.lastChild.querySelector('select').focus();
     } }, t('anotherPart')),
-    h('p', { class: 'muted full' }, t('prizeHint')),
   ];
 }
 
@@ -93,8 +92,7 @@ export function salaryFields(item, before, context, { required = true } = {}) {
     section(t('salary'), [
       field(t('employer'), h('input', { name: 'employer', maxlength: 60, autocomplete: 'off', value: start?.employer, placeholder: t('optional') }), 'wide'),
       field(t('salaryBase'), numberInput('base', start?.base, required && { required: true, placeholder: null })),
-      field(t('payDay'), h('select', { name: 'payDay' }, options(DAYS, start?.payDay ?? USUAL_PAY_DAY, String))),
-      h('p', { class: 'muted full' }, t('payDayHint')),
+      field([t('payDay'), info(t('payDayHint'))], h('select', { name: 'payDay' }, options(DAYS, start?.payDay ?? USUAL_PAY_DAY, String))),
     ], { icon: actionIcon('money', 20) }),
     section(t('discounts'), [
       field(t('socialSecurityRate'), numberInput('socialSecurityRate', start?.socialSecurity ?? SOCIAL_SECURITY, { placeholder: null })),
@@ -102,8 +100,7 @@ export function salaryFields(item, before, context, { required = true } = {}) {
       field(t('dependants'), h('select', { name: 'dependants' }, options(Array.from({ length: 11 }, (_, count) => count), start?.dependants ?? 0, String))),
       field(t('taxBracket'), bracket),
       field(t('deductions'), numberInput('deductions', start?.deductions)),
-      h('p', { class: 'muted full' }, t('discountsHint')),
-    ], { icon: actionIcon('document', 20) }),
+    ], { icon: actionIcon('document', 20), info: t('discountsHint') }),
     section(t('benefits'), [
       benefit('hasMeal', t('incomeKinds.mealAllowance'), hasValue(start?.mealRate), field(t('mealRate'), mustInput('mealRate', start?.mealRate))),
       benefit('hasHoliday', t('incomeKinds.holidayBonus'), Boolean(start?.holidayBonus), bonus('holidayBonus', start?.holidayBonus)),
@@ -113,8 +110,7 @@ export function salaryFields(item, before, context, { required = true } = {}) {
     section(t('companyHolidays'), [
       h('label', { class: 'full check' }, h('input', { type: 'checkbox', name: 'carnival', checked: start?.carnival ?? true }), t('carnivalOff')),
       field(t('holidays.municipal'), municipal, 'wide'), other,
-      h('p', { class: 'muted full' }, t('companyHolidaysHint')),
-    ], { icon: actionIcon('calendar', 20) }),
+    ], { icon: actionIcon('calendar', 20), info: t('companyHolidaysHint') }),
     section(t('formSections.period'), [
       field(t('salaryFrom'), dateInput({ type: 'month', name: 'salaryFrom', required, value: item?.from ?? dateText(context.now).slice(0, 7) })),
       item && field(t('salaryTo'), dateInput({ type: 'month', name: 'salaryTo', value: item.to })),

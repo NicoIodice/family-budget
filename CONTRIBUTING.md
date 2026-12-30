@@ -55,9 +55,12 @@ A bug fix starts with a test that fails. Layout and colours are not covered by t
 - Every page works on a phone, from 320 pixels wide. Lists of entries use `asList()` from `public/js/views/forms.js`.
 - Every popup is built with `openFrame()` from `public/js/views/popup.js`: a header, content that scrolls and buttons that stay at the bottom. The fields of a form go in cards, with `section()` and its drawing. What cannot be taken back at once is asked with `askConfirm()`.
 - A charge has the colour of the property or vehicle it is about, and `data-place` marks them together (`public/js/views/tiles.js`).
+- A person is a circle with the picture or the initials, and the name as a hint: `peopleOf()` and `payerFields()` from `public/js/views/people.js`. Dividing is a button with a text, which opens a small popup.
 - What is added or edited opens in a popup, with `itemForm()` from `public/js/views/forms.js`. The message after saving says what was created and what it was related to (`public/js/views/messages.js`).
 - A section that closes uses `fold()` from `public/js/views/forms.js`, with its drawing, title and what matters most at the end.
-- A notice about something that is missing goes at the top of its card or popup, below the title, never at the end.
+- A notice about something that is missing goes at the top of its card or popup, below the title, never at the end. It has few words and a round yellow mark: `todo()` or, for a button, `data-missing`. Put it in the part where it is missing: `markMissing()` from `public/js/views/missing.js` marks the title of every part around it, up to the card, and says what to complete. Only the notices at the top of the page have a yellow background.
+- Texts are short. What explains a card or a field, and is not needed every time, is the hint of an `info()` mark next to its name.
+- A year in the archive is only marked in `settings/budget.json`. It leaves the lists to compare and the searches, which have a box to include it. Calculations that need the past keep reading it.
 - A mistake is explained at the top of the popup and its field gets a red border, with `public/js/problems.js`. A new error key that does not have the name of its field goes in `FIELDS`.
 - A property is never removed. A member or a vehicle that left the family goes to the history, with the reason and the date.
 - Cards need an `id`: `public/js/cards.js` uses it to keep the order chosen by the user.
@@ -68,5 +71,5 @@ A bug fix starts with a test that fails. Layout and colours are not covered by t
 ## Adding a page
 
 1. Create the view in `public/js/views/`.
-2. Register it in `PAGES` in `public/js/main.js`, and add it to `CARDS` in `public/js/views/home.js`.
+2. Register it in `PAGES` in `public/js/main.js`. If it is in the menu, give it a drawing in `TAB_ICONS` and a short name in `shortTabs`: on a phone the menu is a bar at the bottom.
 3. Add its texts and tests, and look at it with a narrow window.

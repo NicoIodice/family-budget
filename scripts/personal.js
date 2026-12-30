@@ -3,7 +3,7 @@ import { readdir, readFile } from 'node:fs/promises';
 import path from 'node:path';
 
 /** What says who the family is. These are never accepted; any other text or number may be a coincidence. */
-const IDENTIFIES = { 'members.json': ['name', 'nif'], 'properties.json': ['name', 'description', 'buildingId', 'street', 'postalCode'], 'vehicles.json': ['plate', 'chassis', 'notes'] };
+const IDENTIFIES = { 'members.json': ['name', 'firstName', 'lastName', 'nickname', 'nif'], 'properties.json': ['name', 'description', 'buildingId', 'street', 'postalCode'], 'vehicles.json': ['plate', 'chassis', 'notes'] };
 const TEXTS = ['name', 'description', 'notes', 'title', 'provider', 'model', 'version', 'color', 'source', 'parish', 'locality', 'municipality'];
 const SKIPPED = ['backup', 'catalog']; // the same data again, and lists that come with the application
 

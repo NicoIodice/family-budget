@@ -1,11 +1,11 @@
 // The shopping list of a purchase (the lines of its receipt), to see in a popup or to type with a new purchase, and the search for an ingredient in every receipt.
 import { api } from '../api.js';
-import { MONTHS, UNITS, VAT_RATES, itemTotals, managedMonth, managedYear, parseAmount, searchItems, sum, vatOfItems } from '../budget.js';
+import { MONTHS, UNITS, VAT_RATES, itemTotals, managedMonth, managedYear, parseAmount, searchItems, sum, vatOfItems, withoutArchive } from '../budget.js';
 import { h } from '../dom.js';
 import { errorText, formatCount, formatMoney, formatNumber, formatShortDate, monthName, t } from '../i18n.js';
 import { actionIcon } from '../icons.js';
 import { showProblem } from '../problems.js';
-import { asList, button, field, iconButton, itemForm, section } from './forms.js';
+import { archiveBox, asList, button, field, iconButton, info, itemForm, searchArchive, section } from './forms.js';
 import { openFrame } from './popup.js';
 
 const about = (entry) => [entry.date && formatShortDate(entry.date), entry.description].filter(Boolean).join(' · ');
@@ -65,7 +65,7 @@ export function shoppingList(onchange) {
     add();
   });
   return {
-    part: section(t('receipt'), [h('p', { class: 'muted full' }, t('shoppingHint')), h('div', { class: 'full' }, lines, button('addItem', add))], { icon: actionIcon('document', 20) }),
+    part: section(t('receipt'), [h('div', { class: 'full' }, lines, button('addItem', add))], { icon: actionIcon('document', 20), info: t('shoppingHint') }),
     read: () => typed().map((line) => {
       const item = readItem(line);
       if (!item.name) throw new Error('invalidItems');
@@ -155,16 +155,24 @@ export function openSearch(context, editPurchase) {
   const { state, now } = context;
   const today = managedYear(now);
   const results = h('div', { id: 'search-results', 'aria-live': 'polite' });
-  let [receipts, oldestFirst] = [[], false];
+  let [receipts, oldestFirst, loads] = [[], false, 0];
 
-  const years = [...new Set([today, ...state.expenseYears])].sort((a, b) => b - a);
+  const { archivedYears } = state.config;
+  const yearChoices = () => [...new Set([today, ...(archive.checked ? state.expenseYears : withoutArchive(state.expenseYears, state.config))])].sort((a, b) => b - a).map((year) => [year, year]);
+  const archive = archiveBox('search-archive', () => {
+    const { year } = form.elements;
+    const chosen = year.value;
+    year.replaceChildren(year.options[0], ...yearChoices().map(([value, text]) => h('option', { value, selected: String(value) === chosen }, text)));
+    load();
+  });
   const choice = (name, all, list, selected) => field(t(name), h('select', { id: `search-${name}`, name },
     h('option', { value: '' }, t(all)), list.map(([value, text]) => h('option', { value, selected: value === selected }, text))));
   const form = h('form', { class: 'entry-form', id: 'search-form', onsubmit: (event) => event.preventDefault(), oninput: () => draw() },
-    field(t('product'), h('input', { id: 'search-text', name: 'text', type: 'search', autocomplete: 'off' }), 'wide'),
-    choice('year', 'allOptions', years.map((year) => [year, year]), today),
+    field([t('product'), info(t('searchHint'))], h('input', { id: 'search-text', name: 'text', type: 'search', autocomplete: 'off' }), 'wide'),
+    choice('year', 'allOptions', yearChoices(), today),
     choice('month', 'allOptions', MONTHS.map((_, month) => [month + 1, monthName(month, 'long')]), managedMonth(today, now) + 1),
-    choice('day', 'any', Array.from({ length: 31 }, (_, index) => [index + 1, index + 1])));
+    choice('day', 'any', Array.from({ length: 31 }, (_, index) => [index + 1, index + 1])),
+    archivedYears.length > 0 && h('label', { class: 'check full' }, archive, t('withArchive')));
 
   function draw() {
     const { elements } = form;
@@ -178,7 +186,7 @@ export function openSearch(context, editPurchase) {
       draw();
       results.querySelector('thead button').focus();
     } }, t('purchaseDate'));
-    results.replaceChildren(found.length === 0 ? h('p', { class: 'muted' }, t('nothingFound')) : h('div', {},
+    results.replaceChildren(found.length === 0 ? h('p', { class: 'muted' }, t('nothingFound'), searchArchive(archive, state.config)) : h('div', {},
       h('p', { class: 'found' }, h('strong', {}, formatMoney(amount)), ' · ',
         t('foundIn', { items: formatCount(found.length), purchases: formatCount(purchases) }),
         Object.entries(quantities).map(([unit, value]) => ` · ${formatCount(value)} ${t(`itemUnits.${unit}`)}`)),
@@ -193,11 +201,15 @@ export function openSearch(context, editPurchase) {
             h('td', {}, quantity(item)), h('td', {}, formatNumber(unitPrice(item))), h('td', {}, formatNumber(item.amount)))))))),
       found.length > SHOWN && h('p', { class: 'muted' }, t('onlyFirst', { shown: SHOWN }))));
   }
-  const load = () => api.receipts().then((list) => { receipts = list; draw(); })
+  const load = (current = (loads += 1)) => api.receipts({ archive: archive.checked }).then((list) => {
+    if (current !== loads) return; // the archive was chosen or left in the meantime
+    receipts = list;
+    draw();
+  })
     .catch((error) => results.replaceChildren(h('p', { class: 'negative' }, errorText(error))));
 
   const { close } = openFrame({ id: 'search', title: t('searchReceipts'), icon: actionIcon('search', 22), size: 'wide' },
-    h('p', { class: 'muted' }, t('searchHint')), form, results);
+    form, results);
   form.elements.text.focus();
   load();
 }

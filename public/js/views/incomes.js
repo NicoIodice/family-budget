@@ -7,13 +7,13 @@ import { actionIcon } from '../icons.js';
 import { incomeLines, incomeValues } from '../incomes.js';
 import { dateInput } from '../popups.js';
 import { dateText } from './charges.js';
-import { field, fold, iconButton, itemForm, markSent, options, section } from './forms.js';
+import { field, fold, iconButton, info, itemForm, markSent, options, section } from './forms.js';
 import { related, removedMessage, savedMessage } from './messages.js';
 import { openPopup } from './popup.js';
 
 export const incomeName = ({ kind, name, once, occasional = once }) => (kind === 'freelance' ? [t(occasional ? 'occasionalReceipts' : 'incomeKinds.freelance'), name].filter(Boolean).join(' · ') : name || t(`incomeKinds.${kind}`));
 
-const amountField = (item, label = 'amount') => field(t(label), h('input', { name: 'amount', required: true, inputmode: 'decimal', autocomplete: 'off', value: item && formatNumber(item.amount) }));
+const amountField = (item, label, hint) => field([t(label), info(t(hint))], h('input', { name: 'amount', required: true, inputmode: 'decimal', autocomplete: 'off', value: item && formatNumber(item.amount) }));
 const monthInput = (item, now) => dateInput({ type: 'month', name: 'from', required: true, value: item?.from ?? budgetMonth(dateText(now)) });
 
 /** What the forms of an income do after they are filled in. "read" gives what depends on the form. */
@@ -49,11 +49,10 @@ function incomeForm(member, context, { line, ...settings } = {}) {
       update();
       return [section(t('income'), [
         field(t('description'), h('input', { name: 'name', required: true, maxlength: 60, autocomplete: 'off', value: item || line ? incomeName(item ?? line) : null }), 'wide'),
-        amountField(item),
+        amountField(item, 'netAmount', 'incomeHint'),
         field(startName, monthInput(item, context.now)),
         h('label', { class: 'check full' }, monthly, t('everyMonth')),
         endField,
-        h('p', { class: 'muted full' }, t('incomeHint')),
       ], { icon: actionIcon('money', 20) })];
     },
     ...saving(member, context, ({ monthly, to }) => ({ kind: line?.kind ?? 'other', once: !monthly.checked, to: monthly.checked ? to.value || null : null })),
@@ -72,10 +71,9 @@ function receiptForm(member, context, { once = false, line, ...settings } = {}) 
     build: (item) => [
       section(t(once ? 'occasionalReceipt' : 'frequentReceipt'), [
         field(t('client'), h('input', { name: 'name', maxlength: 60, autocomplete: 'off', value: (item ?? line)?.name, placeholder: t('optional') }), 'wide'),
-        amountField(item, once ? 'amount' : 'amountPerMonth'),
+        amountField(item, once ? 'netAmount' : 'netMonthly', once ? 'occasionalHint' : 'frequentHint'),
         field(t(once ? 'countsInMonth' : 'incomeFrom'), monthInput(item, context.now)),
         !once && field(t('incomeTo'), dateInput({ type: 'month', name: 'to', value: item?.to })),
-        h('p', { class: 'muted full' }, t(once ? 'occasionalHint' : 'frequentHint')),
       ], { icon: actionIcon('money', 20) }),
     ],
     ...saving(member, context, ({ to }) => ({ kind: 'freelance', once, to: to?.value || null })),

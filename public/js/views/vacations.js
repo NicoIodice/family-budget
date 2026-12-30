@@ -4,7 +4,7 @@ import { MONTHS } from '../budget.js';
 import { h } from '../dom.js';
 import { formatCount, formatShortDate, monthName, t, weekdayName } from '../i18n.js';
 import { daysAway, holidaysOf, isWeekday, mealDays, periodsOf, salaryIn, salaryPeriods } from '../work.js';
-import { iconButton, itemForm, markSent } from './forms.js';
+import { iconButton, info, itemForm, markSent } from './forms.js';
 import { related, savedMessage } from './messages.js';
 
 const pad = (number) => String(number).padStart(2, '0');
@@ -75,7 +75,7 @@ function yearCalendar(year, rules, marked) {
   }));
   tell();
   const legend = h('p', { class: 'calendar-legend muted full' }, ['vacation', 'holiday', 'weekend'].map((kind) => h('span', {}, h('i', { class: kind }), t(`dayKinds.${kind}`))));
-  return { fields: [h('p', { class: 'muted full' }, t('vacationHint')), count, legend, calendar, days], read: () => periodsOf([...chosen], rules) };
+  return { fields: [h('p', { class: 'muted full' }, t('vacationHint'), info(t('vacationDetails'))), count, legend, calendar, days], read: () => periodsOf([...chosen], rules) };
 }
 
 /** The vacations of each year, with how many days of the meal allowance count in each month. */

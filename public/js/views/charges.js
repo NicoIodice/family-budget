@@ -4,13 +4,13 @@ import { parseAmount, sum } from '../budget.js';
 import { VEHICLE_COSTS, chargeOn, chargePeriods, chargeTargets, periodsOf, sameShares } from '../charges.js';
 import { h } from '../dom.js';
 import { CONTRACT_KINDS, FIXED_CONTRACTS, HOUSE_CONTRACTS, covers, energyPartner, placeOf, servicesWithout, slotKey } from '../household.js';
-import { formatCount, formatMoney, formatMonth, formatNumber, formatPlain, formatShortDate, t } from '../i18n.js';
-import { actionIcon, billIcon, personIcon } from '../icons.js';
+import { formatCount, formatMoney, formatMonth, formatNumber, formatShortDate, t } from '../i18n.js';
+import { actionIcon, billIcon } from '../icons.js';
 import { currentMembers } from '../members.js';
 import { comboInput, dateInput } from '../popups.js';
-import { field, fold, iconButton, itemForm, markSent, options, section, star } from './forms.js';
+import { button, field, fold, iconButton, info, itemForm, markSent, options, section, star, todo } from './forms.js';
 import { related, removedMessage, savedMessage } from './messages.js';
-import { pictureOf } from './pictures.js';
+import { SEVERAL, divideButton, markPerson, payerFields, peopleOf, personButton, typedShares } from './people.js';
 
 /** "since 01/01/2030", "until ...", or both. */
 export const period = ({ from, to }) => [from && t('since', { date: formatShortDate(from) }), to && t('until', { date: formatShortDate(to) })].filter(Boolean).join(' ');
@@ -33,60 +33,13 @@ export function goTo(element) {
   element.classList.add('found-here');
 }
 
-/** The picture of a member or, without one, a drawing. */
-function personPicture(id, state) {
-  const address = pictureOf('members', id, state);
-  return h('span', { class: 'person-picture' }, address ? h('img', { src: address, alt: '' }) : personIcon(20));
-}
-/** Who pays something, only to be seen: the picture and the name of each one. */
-export const peopleOf = (shares, state) => h('span', { class: 'people-shown' }, shares.map(({ memberId, percent }) => h('span', { class: 'person-shown' },
-  personPicture(memberId, state), h('span', {}, nameOf(state.config.members, memberId), percent < 100 && ` ${percentText(percent)}`))));
-
-const SEVERAL = 'several';
-/** One member who pays everything, or several with a percentage each. They are chosen by picture. */
-export function payerFields(state, shares, { label = 'whoPays', several = shares?.length > 1, required = true } = {}) {
-  const members = currentMembers(state.config.members, shares?.map(({ memberId }) => memberId));
-  const percents = h('fieldset', { class: 'shares' }, h('legend', {}, t('percentOfEach')), h('div', { class: 'fields' },
-    members.map((member) => field(member.name, h('input', {
-      name: `share-${member.id}`, inputmode: 'decimal', autocomplete: 'off', placeholder: '0', value: formatPlain(shares?.find(({ memberId }) => memberId === member.id)?.percent ?? null),
-    })))));
-  // The list keeps what is chosen, and is not seen: the pictures change it.
-  const payer = h('select', { name: 'payer', class: 'behind', required, tabindex: '-1', 'aria-hidden': 'true', onchange: () => update(), onfocus: () => people[0]?.focus() },
-    h('option', { value: '' }, t('choose')), options(members.map(({ id }) => id), shares?.length === 1 && !several ? shares[0].memberId : null, (id) => nameOf(members, id)),
-    members.length > 1 && h('option', { value: SEVERAL, selected: several }, t('severalPay')));
-  const choose = (value) => {
-    payer.value = !required && payer.value === value ? '' : value;
-    payer.dispatchEvent(new window.Event('change', { bubbles: true }));
-  };
-  const person = (value, ...content) => h('button', { type: 'button', class: 'person', 'data-person': value, onclick: () => choose(value) }, content);
-  const people = members.map(({ id, name }) => person(id, personPicture(id, state), h('span', {}, name)));
-  if (members.length > 1) people.push(person(SEVERAL, h('span', { class: 'person-picture' }, actionIcon('share', 20)), h('span', {}, t('several'))));
-  const update = () => {
-    percents.hidden = payer.value !== SEVERAL;
-    for (const item of people) item.setAttribute('aria-pressed', String(item.dataset.person === payer.value));
-  };
-  update();
-  return {
-    fields: [h('div', { class: 'field full payer-choice', role: 'group', 'aria-label': t(label) }, h('span', {}, t(label), required && star()), h('div', { class: 'in-charge' }, people), payer), percents],
-    /** Shows other shares, such as those of another service. */
-    set(next) {
-      payer.value = next?.length > 1 ? SEVERAL : next?.[0].memberId ?? '';
-      for (const input of percents.querySelectorAll('input')) input.value = formatPlain(next?.find(({ memberId }) => input.name === `share-${memberId}`)?.percent ?? null);
-      update();
-    },
-    isEmpty: () => payer.value === '',
-    required,
-  };
-}
-
 /** Who pays, as a part of a form. The title says what it is, so the fields do not repeat it. */
 export const payerSection = (payers, label = 'whoPays') => payers && section(t(label), payers.fields, { icon: actionIcon('share', 20), class: 'who-pays', required: payers.required });
-/** The dates of something, as a part of a form. */
-export const periodSection = (...fields) => section(t('formSections.period'), fields, { icon: actionIcon('calendar', 20) });
+/** The dates of something, as a part of a form, with what explains them. */
+export const periodSection = (fields, explanation) => section(t('formSections.period'), fields, { info: explanation, icon: actionIcon('calendar', 20) });
 
 export function readShares({ elements }, members) {
-  if (elements.payer.value !== SEVERAL) return [{ memberId: elements.payer.value, percent: 100 }];
-  return members.filter(({ id }) => elements[`share-${id}`]).map(({ id }) => ({ memberId: id, percent: parseAmount(elements[`share-${id}`].value) })).filter(({ percent }) => percent);
+  return elements.payer.value === SEVERAL ? typedShares(elements, members) : [{ memberId: elements.payer.value, percent: 100 }];
 }
 /** The same, when nobody has to be chosen. */
 export const chosenShares = (form, members) => (form.elements.payer?.value ? readShares(form, members) : undefined);
@@ -120,7 +73,7 @@ export function namesOfShares(form, members) {
 
 /** What is paid every month, when it is always the same. */
 export const amountField = (amount, name = 'amount') =>
-  field(t('monthlyAmount'), h('input', { name, autocomplete: 'off', inputmode: 'decimal', placeholder: t('optional'), value: amount ? formatNumber(amount) : null }));
+  field([t('monthlyAmount'), info(t('amountHint'))], h('input', { name, autocomplete: 'off', inputmode: 'decimal', placeholder: t('optional'), value: amount ? formatNumber(amount) : null }));
 
 /** The contracts of a house that the contract of a member can be related to: one of the same company, or none. */
 export function relatedField({ state, now }, linkedTo, onchoose) {
@@ -147,21 +100,21 @@ function paidIn(charge, years) {
  * and a "chooser" of who is in charge, that comes before the list.
  */
 export function payersOf(target, context, periods = chargePeriods(context.state.household.charges, target), {
-  label = 'whoPays', created = 'payer', hint = 'payerHint', addLabel = periods.length ? 'changePayer' : 'setPayer', addIcon = 'share', several, chooser, shown = periods,
+  label = 'whoPays', created = 'payer', hint = 'payerHint', addLabel = periods.length ? 'changePayer' : 'setPayer', addIcon = 'share', addButton, divided, chooser, shown = periods,
 } = {}) {
   const { state, change, contributions } = context;
   const { members } = state.config;
   const about = targetName(target, context);
+  const isMissing = currentCharges(context).some(({ kind, placeId, shares }) => kind === target.kind && placeId === target.placeId && !shares.length);
   const { form, show, place } = itemForm({
     id: `payers-${target.kind}-${target.placeId}`,
     icon: actionIcon('share', 22),
-    addLabel, addIcon,
+    addLabel, addIcon, addButton,
     nameOf: () => t(label),
     about,
     build: (charge) => [
-      payerSection(payerFields(state, (charge ?? periods.at(-1))?.shares, { label, ...(!charge && several && { several }) }), label),
-      periodSection(field(t('startDate'), dateInput({ type: 'date', name: 'from', required: true, value: charge?.from }))),
-      h('p', { class: 'muted form-hint' }, t(hint)),
+      payerSection(payerFields(state, (charge ?? periods.at(-1))?.shares, { label, divided: !charge && divided }), label),
+      periodSection(field(t('startDate'), dateInput({ type: 'date', name: 'from', required: true, value: charge?.from })), t(hint)),
     ],
     save: (charge, { elements }) => change(() => {
       const input = { ...target, from: elements.from.value || null, shares: readShares(form, members) };
@@ -181,8 +134,9 @@ export function payersOf(target, context, periods = chargePeriods(context.state.
   };
   return h('div', { class: 'payers', 'data-payers': slotKey(target.kind, target.placeId) },
     chooser ? [h('h5', {}, t(label)), chooser, place] : h('div', { class: 'payers-head' }, h('h5', {}, t(label)), place),
+    isMissing && todo(t('payerMissing')),
     chooser && shown.length > 0 && h('p', { class: 'muted' }, t('inChargeHistory')),
-    shown.length > 0 ? h('ul', { class: 'rows' }, shown.toReversed().map(row)) : !chooser && h('p', { class: 'muted' }, t('noPayer')));
+    shown.length > 0 ? h('ul', { class: 'rows' }, shown.toReversed().map(row)) : !chooser && !isMissing && h('p', { class: 'muted' }, t('noPayer')));
 }
 
 /** Gives something to pay to other members from a day on. What was before is kept, with its days. */
@@ -216,7 +170,7 @@ export function costPayers(target, context) {
     build: (member) => [
       h('p', { class: 'full' }, h('strong', {}, t('inChargeNow', { member: member.name, name }))),
       field(t('startDate'), dateInput({ type: 'date', name: 'from', required: true, value: today })),
-      h('p', { class: 'muted form-hint' }, [current && t('inChargeBefore', { names: sharesText(current.shares, members) }), t('inChargeHint')].filter(Boolean).join(' ')),
+      h('p', { class: 'muted form-hint' }, current && t('inChargeBefore', { names: sharesText(current.shares, members) }), info(t('inChargeHint'))),
     ],
     save: (member, { elements }) => change(() => giveCharge(target, periods, { from: elements.from.value, shares: [{ memberId: member.id, percent: 100 }] }),
       savedMessage(null, 'inCharge', name, related('inCharge', member.name), elements.from.value && related('startDate', formatShortDate(elements.from.value)),
@@ -225,12 +179,10 @@ export function costPayers(target, context) {
   const choices = currentMembers(members, current?.shares.map(({ memberId }) => memberId));
   const person = (member) => {
     const percent = current?.shares.find(({ memberId }) => memberId === member.id)?.percent ?? 0;
-    return h('button', { type: 'button', class: 'person', 'aria-pressed': String(percent > 0), onclick: () => { if (percent < 100) show(member); } },
-      personPicture(member.id, state),
-      h('span', {}, member.name, percent > 0 && percent < 100 && ` ${percentText(percent)}`));
+    return markPerson(personButton(member, state, () => { if (percent < 100) show(member); }), percent);
   };
   return payersOf(target, context, periods, {
-    ...words, addLabel: choices.length > 1 && 'shareCharge', several: true, shown: periods.some(({ id }) => id) ? periods : [],
+    ...words, addLabel: choices.length > 1 && 'shareCharge', addIcon: 'percent', addButton: divideButton, divided: true, shown: periods.some(({ id }) => id) ? periods : [],
     chooser: [h('div', { class: 'in-charge', role: 'group', 'aria-label': t('inCharge') }, choices.map(person)), place],
   });
 }
@@ -257,7 +209,7 @@ function endForm(place, context, catalog) {
     const monthsOf = (list) => list.map(({ year, month }) => ({ year, text: `${year}-${String(month + 1).padStart(2, '0')}` }))
       .filter(({ text }) => text <= (to.querySelector('input').value || dateText(now)).slice(0, 7) && text <= dateText(now).slice(0, 7));
     const listOf = (key, rows) => rows.length > 0 && h('div', { class: key },
-      h('p', {}, t(key)),
+      key === 'billsToPay' ? todo(t(key)) : h('p', {}, t(key)),
       h('ul', {}, rows.map(({ year, text }) => h('li', {}, h('button', { type: 'button', class: 'link', onclick: () => openExpenses(year, slotKey(target.kind, target.placeId)) }, formatMonth(text))))));
     const update = () => {
       const end = to.querySelector('input').value;
@@ -350,8 +302,7 @@ export function contractsOf(place, context, catalog) {
       if (!contract) payers.set(sharesNow());
       const provider = providerInput(catalog, () => kind.value, contract?.provider);
       const amount = amountField(contract?.amount);
-      const amountHint = h('p', { class: 'muted form-hint' }, t('amountHint'));
-      const showAmount = () => { amount.hidden = amountHint.hidden = !FIXED_CONTRACTS.includes(kind.value); };
+      const showAmount = () => { amount.hidden = !FIXED_CONTRACTS.includes(kind.value); };
       showAmount();
       const joint = h('p', { class: 'joint full', role: 'status', hidden: true });
       form.oninput = form.onchange = () => {
@@ -364,15 +315,14 @@ export function contractsOf(place, context, catalog) {
       });
       return [
         joint, section(t('formSections.contract'), [place.houseId && field(t('service'), kind, 'wide'),
-        place.kind === 'mobile' && field(t('phoneName'), h('input', { name: 'phone', maxlength: 40, autocomplete: 'off', value: contract?.phone, placeholder: t('phoneExample') }), 'wide'),
+        place.kind === 'mobile' && field([t('phoneName'), info(t('phoneHint'))], h('input', { name: 'phone', maxlength: 40, autocomplete: 'off', value: contract?.phone, placeholder: t('phoneExample') }), 'wide'),
         field(t('provider'), provider, 'wide'),
         amount,
         place.memberId && relatedField(context, contract?.linkedTo, (name) => { provider.querySelector('input').value = name; }),
         field(t('holder'), holder, 'wide')]),
         payerSection(payers),
-        periodSection(field(t('startDate'), dateInput({ type: 'date', name: 'from', required: true, value: contract?.from })),
-          (!contract || contract.to) && field(t('endDate'), dateInput({ type: 'date', name: 'to', value: contract?.to }))),
-        amountHint, h('p', { class: 'muted form-hint' }, t('contractHint')),
+        periodSection([field(t('startDate'), dateInput({ type: 'date', name: 'from', required: true, value: contract?.from })),
+          (!contract || contract.to) && field(t('endDate'), dateInput({ type: 'date', name: 'to', value: contract?.to }))], t('contractHint')),
       ].flat();
     },
     save: (contract, { elements }) => change(() => {
@@ -401,7 +351,7 @@ export function contractsOf(place, context, catalog) {
     return h('li', { 'data-contract': contract.id },
       h('span', { class: 'grow' }, contract.provider, h('span', { class: 'muted' }, ` ${period(contract)}`),
         contract.amount && h('div', {}, t('amountEachMonth', { amount: formatMoney(contract.amount) })),
-        h('div', { class: contract.holderId ? 'muted' : 'holder-missing' }, contract.holderId ? t('inNameOf', { name: nameOf(members, contract.holderId) }) : t('noHolder')),
+        contract.holderId ? h('div', { class: 'muted' }, t('inNameOf', { name: nameOf(members, contract.holderId) })) : (!contract.to || contract.to >= dateText(now)) && todo(t('noHolder')),
         line && h('div', { class: 'muted' }, t('relatedWith', { name: lineName(line, houses) }))),
       h('span', { class: 'actions' },
         iconButton('edit', 'edit', ({ target }) => show(contract, target.closest('li'))),
@@ -421,14 +371,21 @@ export function contractsOf(place, context, catalog) {
         const today = dateText(now);
         const isNow = ({ from, to }) => (!from || from <= today) && (!to || to >= today);
         const shares = chargePeriods(state.household.charges, { kind, placeId: id }).find(isNow)?.shares;
+        const unpriced = list.some(isNow) && context.withoutTariffs?.find(({ houseId, supply }) => houseId === id && covers(kind).includes(supply));
         return fold(`${kind}-of-${id}`, {
           class: `service-${covers(kind)[0]}`, 'data-service': kind, icon: billIcon(kind, 22), title,
           end: [shares && peopleOf(shares, state), h('span', { class: 'muted' }, list.find(isNow)?.provider ?? t('nobody'))],
-        }, content, h('button', { type: 'button', onclick: () => add(kind) }, t('anotherContract')));
+        }, unpriced && todo(t('tariffMissing'), { action: button('complete', () => openTariffs(unpriced, context), 'link') }), content, h('button', { type: 'button', onclick: () => add(kind) }, t('anotherContract')));
       })
       : null,
     !place.houseId && formPlace, end.place, // for a property, the drawings open the form
   ];
+}
+
+/** Opens the tariffs of a supply of a property. */
+export async function openTariffs({ houseId, supply }, { show, openCard }) {
+  await show({ tariffHouse: houseId });
+  openCard('tariffs', `tariffs-${supply}`);
 }
 
 /** The name of what is paid: "Water · House". */

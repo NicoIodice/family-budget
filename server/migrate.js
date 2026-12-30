@@ -3,9 +3,10 @@ import { randomUUID } from 'node:crypto';
 import { withPlaceCodes } from './catalog.js';
 import { CLOSING_VERSION } from './closing.js';
 import { AMOUNTS_VERSION, CHARGES_VERSION, CONTRACTS_VERSION, MEMBERS_VERSION, PROPERTIES_VERSION, VEHICLES_VERSION } from './household.js';
-import { COSTS_VERSION } from './store.js';
+import { COSTS_VERSION, TARIFFS_VERSION } from './store.js';
 import { emptyRegistration } from '../public/js/car.js';
-import { emptyAddress, emptyTaxRecord } from '../public/js/household.js';
+import { emptyAddress, emptyTaxRecord, supplierOf } from '../public/js/household.js';
+import { splitName } from '../public/js/members.js';
 
 const COPIED = [
   [/^years\/(\d{4})$/, (year) => `years/${year}/overview`],
@@ -28,7 +29,8 @@ function convertVehicle({ plugIn, ...car }) {
   return { ...car, kind: 'car', electrification, fuels: electrification === 'hev' ? burned : car.fuels };
 }
 
-const completeMember = (member) => ({ nif: null, endedOn: null, endReason: null, occupations: [], socialSecurity: null, civilStatus: null, relatives: [], ...convertMember(member) });
+/** Before there was only one name, which is still what the pages show. */
+const completeMember = (member) => ({ ...splitName(member.name), nickname: '', nif: null, endedOn: null, endReason: null, occupations: [], socialSecurity: null, civilStatus: null, relatives: [], ...convertMember(member) });
 const completeProperty = (house) => ({
   owners: [], mainHome: false, purchasePrice: null, taxRecord: emptyTaxRecord(), ...convertProperty(house), address: withPlaceCodes(house.address ?? emptyAddress()),
 });
@@ -97,6 +99,11 @@ const SEPARATE = [
   // Until when it is paid is asked for when the amount is edited.
   [/^household\/amounts$/, (storage, key, saved) =>
     storage.write(key, { ...saved, schemaVersion: AMOUNTS_VERSION, amounts: saved.amounts.map((item) => ({ dueDay: null, ...item })) }), AMOUNTS_VERSION],
+  // The company was not kept before: it is the one of the contract when the tariff started or, without a contract, it is asked for.
+  [/^tariffs\/[a-z]+$/, async (storage, key, saved) => {
+    const { contracts = [] } = await storage.read('household/contracts') ?? {};
+    await storage.write(key, { ...saved, schemaVersion: TARIFFS_VERSION, tariffs: saved.tariffs.map((tariff) => ({ provider: supplierOf(contracts, tariff.houseId, saved.supply, tariff.from), ...tariff })) });
+  }, TARIFFS_VERSION],
   [/^household\/charges$/, (storage, key, saved) =>
     storage.write(key, { ...saved, schemaVersion: CHARGES_VERSION, charges: splitCharges(saved.charges) }), CHARGES_VERSION],
   [/^household\/members$/, (storage, key, saved) =>

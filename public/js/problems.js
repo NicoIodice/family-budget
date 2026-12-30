@@ -4,7 +4,7 @@ import { errorText, t } from './i18n.js';
 
 /** The fields of each error. An error such as "invalidPrice" is of the field "price", without being here. */
 const FIELDS = {
-  duplicateName: ['name'], invalidHouse: ['name'], duplicateHouse: ['name'], duplicateNif: ['nif'], duplicateTaxRole: ['taxRole'], propertyTypeMissing: ['type'], residentMissing: ['residents'],
+  invalidName: ['name', 'firstName'], duplicateName: ['name', 'firstName', 'lastName', 'nickname'], invalidHouse: ['name'], duplicateHouse: ['name'], duplicateNif: ['nif'], duplicateTaxRole: ['taxRole'], propertyTypeMissing: ['type'], residentMissing: ['residents'],
   invalidPropertyValue: ['initialValue', 'taxValue', 'purchasePrice'], invalidDebt: ['debt', 'repaid'], repaidTooMuch: ['repaid'], duplicateRepayment: ['date'], repaymentDate: ['date'], invalidAmount: ['amount', 'insuranceAmount', 'condominiumAmount', 'base', 'socialSecurityRate', 'deductions', 'mealRate', 'holidayBonus', 'christmasBonus', 'prize', 'itemPrice', 'itemAmount'], amountMissing: ['amount'],
   invalidDate: ['from', 'to', 'date', 'nextFrom', 'condominiumFrom', 'condominiumTo', 'chargesFrom', 'endedOn'], invalidMonth: ['month', 'billMonth', 'from', 'to', 'salaryFrom', 'salaryTo'],
   duplicateAmount: ['from'], duplicateIncome: ['from'], duplicateSalary: ['salaryFrom'], invalidMunicipalHoliday: ['municipalDay', 'municipalMonth'], loneOccupation: ['occupations'], oneCouple: ['relation-'], alreadyCouple: ['relation-'], salaryStillOpen: ['occupations'], duplicateCondominium: ['condominiumFrom'], invalidPeriod: ['to', 'condominiumTo', 'salaryTo'], invalidContract: ['provider', 'insurer'], duplicateContract: ['from', 'nextFrom'], separateBills: ['from', 'nextFrom'], holderMissing: ['holderId'], duplicatePhone: ['phone'], invalidLink: ['linkedTo'],
@@ -14,7 +14,7 @@ const FIELDS = {
   invalidCar: ['make', 'model'], vehicleKindMissing: ['vehicleKind', 'electrification'], carOwnerMissing: ['ownerId'], invalidCarYear: ['year'],
   petrolAndDiesel: ['fuels'], hybridNeedsFuel: ['fuels'], gasNeedsFuel: ['fuels'], carFuelMissing: ['fuels'], fuelInUse: ['fuels', 'lpgSince'], electricTooOld: ['electrification', 'year'], invalidLpgYear: ['lpgSince'],
   plateTooOld: ['plate'], duplicatePlate: ['plate'], invalidRegistrationDate: ['registeredOn'], partsNeedKm: ['km'], invalidCostType: ['type'],
-  invalidItems: ['itemName', 'itemQuantity', 'itemPrice', 'itemAmount'], itemAmountMissing: ['itemAmount'], duplicateReading: ['billMonth'], duplicateTariff: ['from'],
+  invalidItems: ['itemName', 'itemQuantity', 'itemPrice', 'itemAmount'], itemAmountMissing: ['itemAmount'], duplicateReading: ['billMonth'], duplicateTariff: ['from'], invalidProvider: ['provider'],
 };
 /** Any number of the form can be the wrong one. */
 const NUMBERS = ['invalidReading', 'invalidTariff'];

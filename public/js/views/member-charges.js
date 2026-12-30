@@ -8,11 +8,13 @@ import { formatMoney, formatShortDate, t } from '../i18n.js';
 import { actionIcon, billIcon, phoneIcon } from '../icons.js';
 import { dateInput } from '../popups.js';
 import {
-  amountField, contractName, contractsOf, costPayers, currentCharges, dateText, giveCharge, goTo, holderSelect, nameOf, namesOfShares, payerFields, payerSection, percentText, periodSection, providerInput, readShares, relatedField, sharesText, targetName,
+  amountField, contractName, contractsOf, costPayers, currentCharges, dateText, giveCharge, goTo, holderSelect, nameOf, namesOfShares, payerSection, percentText, periodSection, providerInput, readShares, relatedField, sharesText, targetName,
 } from './charges.js';
+import { currentMembers } from '../members.js';
 import { condominiumFields, openCondominium } from './condominium.js';
 import { related, savedMessage } from './messages.js';
-import { field, itemForm, markSent, options, section } from './forms.js';
+import { field, info, itemForm, markSent, options, section } from './forms.js';
+import { payerFields } from './people.js';
 import { openPopup } from './popup.js';
 import { houseClass, isGone, tile } from './tiles.js';
 
@@ -30,7 +32,7 @@ function newPhone(member, context, catalog) {
   return {
     fields: [
       section(t('billKinds.mobile'), [
-        field(t('phoneName'), h('input', { name: 'phone', maxlength: 40, autocomplete: 'off', placeholder: t('phoneExample') }), 'wide'),
+        field([t('phoneName'), info(t('phoneHint'))], h('input', { name: 'phone', maxlength: 40, autocomplete: 'off', placeholder: t('phoneExample') }), 'wide'),
         field(t('provider'), provider, 'wide'),
         amountField(null),
         field(t('contractDate'), dateInput({ type: 'date', name: 'from', required: true })),
@@ -39,7 +41,6 @@ function newPhone(member, context, catalog) {
         h('label', { class: 'full check' }, isInsured, t('hasInsurance')), insurance,
       ], { icon: phoneIcon(false, 20) }),
       payerSection(payerFields(context.state, [{ memberId: member.id, percent: 100 }])),
-      h('p', { class: 'muted full' }, `${t('phoneHint')} ${t('amountHint')}`),
     ],
     save: (form) => {
       const { elements } = form;
@@ -68,14 +69,14 @@ function takeOver(targets, member, context, { choose = true } = {}) {
   const select = h('select', { name: 'target', onchange: () => update() }, options(targets.map(keyOf), null, (key) => targets.find((target) => keyOf(target) === key).name));
   const update = () => {
     const { shares } = chosen();
-    before.textContent = `${shares.length ? t('paysNow', { names: sharesText(shares, members) }) : t('noPayer')} ${t('takeOverHint')}`;
+    before.textContent = shares.length ? t('paysNow', { names: sharesText(shares, members) }) : t('noPayer');
   };
   update();
   return {
     fields: [
       choose && section(null, field(t('whatToPay'), select, 'wide')),
       payerSection(payerFields(context.state, [{ memberId: member.id, percent: 100 }])),
-      periodSection(field(t('startDate'), dateInput({ type: 'date', name: 'from', required: true, value: dateText(now) }))), before,
+      periodSection(field(t('startDate'), dateInput({ type: 'date', name: 'from', required: true, value: dateText(now) })), t('takeOverHint')), before,
     ],
     save: (form) => {
       const { kind, placeId } = chosen();
@@ -259,23 +260,46 @@ export function yearPart(member, { now, contributions }) {
   return h('span', { class: 'muted year-part', tabindex: '0', 'data-tip': t('partOfYearHint') }, t('partOfYear', { amount: formatMoney(amount), year, part }));
 }
 
-/** Under the members: what nobody was chosen to pay, with what it cost this year. Each one opens where it is chosen. */
-export function unassignedNote(context, catalog) {
-  const { now, contributions, openExpenses } = context;
-  const year = now.getFullYear();
-  const { missing, unassigned } = contributions.find((item) => item.year === year) ?? { missing: {}, unassigned: 0 };
+/** What nobody was chosen to pay, with what it cost this year: [{ key, name, amount, memberIds, kind, placeId }]. The food has no kind. */
+function unassignedCharges(context) {
+  const { now, contributions, state } = context;
+  const { houses, cars, contracts } = state.household;
+  const { missing } = contributions.find(({ year }) => year === now.getFullYear()) ?? { missing: {} };
   const targets = new Map(currentCharges(context).filter(({ shares }) => !shares.length).map(({ kind, placeId }) => [slotKey(kind, placeId), { kind, placeId }]));
   for (const key of Object.keys(missing)) {
     const kind = CHARGE_KINDS.find((name) => key.startsWith(`${name}-`));
-    targets.set(key, kind ? { kind, placeId: key.slice(kind.length + 1) } : null); // food has no place
+    targets.set(key, kind ? { kind, placeId: key.slice(kind.length + 1) } : null);
   }
-  if (!targets.size) return null;
-  const [food, places] = [[...targets].filter(([, target]) => !target), [...targets].filter(([, target]) => target).map(([key, target]) => ({ key, ...target }))];
-  const listed = [...inOrder(places).map(({ key, ...target }) => [key, target]), ...food];
-  return h('div', { class: 'unassigned' },
-    h('p', {}, unassigned ? t('unassignedAmount', { amount: formatMoney(unassigned), year }) : t('unassignedNow')),
-    h('ul', {}, listed.map(([key, target]) => h('li', {},
-      h('button', { type: 'button', class: 'link', onclick: () => { if (!target || !openTarget(target, context, catalog)) openExpenses(year, key); } },
-        target ? targetName(target, context) : t('expenseTables.food')),
-      missing[key] > 0 && ` ${formatMoney(missing[key])}`))));
+  /** Who it is about: the owners of the property, or who uses it, the owner of the vehicle, or who has the phone. */
+  const about = ({ kind, placeId }) => {
+    if (VEHICLE_COSTS.includes(kind)) return [cars.find(({ id }) => id === placeId)?.ownerId];
+    const house = houses.find(({ id }) => id === placeId);
+    if (house) return house.owners.length ? house.owners : house.residents;
+    return [contracts.find((contract) => contract.kind === kind && contract.memberId && placeOf(contract) === placeId)?.memberId];
+  };
+  const places = inOrder([...targets].filter(([, target]) => target).map(([key, target]) => ({ key, ...target })));
+  return [
+    ...places.map((target) => ({ ...target, name: targetName(target, context), amount: missing[target.key], memberIds: about(target) })),
+    ...(targets.has('food') ? [{ key: 'food', name: t('expenseTables.food'), amount: missing.food, memberIds: [] }] : []),
+  ];
+}
+
+/**
+ * The mark in the charges of a member of what nobody was chosen to pay. It is with those it is about, or with everyone when it
+ * is about nobody in the family. It opens where who pays is chosen, after a list when there are several.
+ */
+export function unassignedMark(member, context, catalog) {
+  const present = currentMembers(context.state.config.members).map(({ id }) => id);
+  const own = unassignedCharges(context).filter(({ memberIds }) => (memberIds.some((id) => present.includes(id)) ? memberIds.includes(member.id) : true));
+  if (!own.length) return null;
+  const open = ({ key, kind, placeId }) => { if (!kind || !openTarget({ kind, placeId }, context, catalog)) context.openExpenses(context.now.getFullYear(), key); };
+  const text = t('unassignedCharges', { names: own.map(({ name }) => name).join(', ') });
+  return h('button', {
+    type: 'button', class: 'mark alert unassigned', 'data-missing': text, 'aria-label': text, 'data-tip': text,
+    onclick: () => (own.length === 1 ? open(own[0]) : openPopup(context, {
+      title: t('unassignedTitle'), icon: actionIcon('alert', 22),
+      draw: ({ leave }) => h('ul', { class: 'unassigned-list' }, own.map((charge) => h('li', {},
+        h('button', { type: 'button', class: 'link', onclick: () => { leave(); open(charge); } }, charge.name), charge.amount > 0 && h('span', {}, formatMoney(charge.amount))))),
+    })),
+  }, actionIcon('alert', 14));
 }

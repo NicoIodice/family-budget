@@ -10,7 +10,7 @@ import { billIcon, vehicleIcon } from '../icons.js';
 import { currentMembers } from '../members.js';
 import { dateInput } from '../popups.js';
 import { dateText, sharesText } from './charges.js';
-import { asList, button, field, itemForm, markSent, options, section } from './forms.js';
+import { archiveBox, asList, button, field, heading, itemForm, markSent, options, searchArchive, section } from './forms.js';
 import { related, removedMessage, savedMessage } from './messages.js';
 
 const fuelName = (fuel) => t(`fuels.${fuel}`);
@@ -90,8 +90,7 @@ function monthlyCard(car, data, year, now) {
   const group = (name, ...rows) => h('tbody', {}, name && h('tr', { class: 'group' }, h('th', { scope: 'rowgroup', colspan: MONTHS.length + 2 }, h('span', {}, name))), rows);
   const fuels = fuelsShown(car, data, year);
   return h('section', { class: 'card', id: 'car-costs' },
-    h('h2', {}, t('costsByMonth')),
-    h('p', { class: 'muted' }, t('costsHint')),
+    heading('h2', t('costsByMonth'), { info: t('costsHint') }),
     table(t('costsByMonth'),
       h('thead', {}, h('tr', {}, h('th', { scope: 'col' }, t('costType')),
         MONTHS.map((_, month) => h('th', { scope: 'col', class: month === current && 'now' }, monthName(month))),
@@ -187,8 +186,7 @@ function refuelsCard(car, cars, data, year, context) {
     remove: (entry) => change(() => api.removeCar('refuels', entry.id), removedMessage([fuelName(entry.fuel), formatMoney(entry.amount)].join(' · '))),
   });
   return h('section', { class: 'card', id: 'refuels' },
-    h('h2', {}, t('refuels')),
-    h('p', { class: 'muted' }, t('refuelsHint')),
+    heading('h2', t('refuels'), { info: t('refuelsHint') }),
     !closing && (shown.length > 0 || isUsedIn(car, year)) && place,
     shown.length > 0 && asList(table(t('refuels'),
       h('thead', {}, h('tr', {}, [t('date'), t('month'), t('fuel'), t('odometer'), t('distance'), units.length > 1 ? t('quantity') : t(`fuelUnits.${units[0]}`), perUnit, t('cost'), t('car'), t('paidBy')]
@@ -210,22 +208,25 @@ const whatWasDone = (entry) => h('td', { class: 'text' }, entry.title || '–',
   entry.notes && h('div', { class: 'muted' }, entry.notes),
   entry.parts.length > 0 && h('div', { class: 'muted' }, `${t('partsChanged')}: ${partNames(entry)}`));
 
-let search = { text: '', carId: '' }; // the last search, so that it is still there after a change
+let search = { text: '', carId: '', archive: false }; // the last search, so that it is still there after a change
 
 /** Finds words in the maintenance of every year, such as when the tyres were changed. */
-function maintenanceSearchCard({ cars, maintenance }) {
+function maintenanceSearchCard({ cars, maintenance }, { state: { config } }) {
   const results = h('div', { id: 'maintenance-found', 'aria-live': 'polite' });
   const carName = (id) => cars.find((car) => car.id === id)?.name ?? '–';
   const text = h('input', { id: 'maintenance-text', name: 'text', type: 'search', autocomplete: 'off', placeholder: t('maintenanceExample'), value: search.text, oninput: run });
   const choice = h('select', { id: 'maintenance-car', name: 'carId', onchange: run }, h('option', { value: '' }, t('allVehicles')),
     cars.map((car) => h('option', { value: car.id, selected: car.id === search.carId }, car.name)));
 
+  const archive = archiveBox('maintenance-archive', () => run(), search.archive);
+  const isIn = ({ carId, month }) => (!search.carId || carId === search.carId) && (search.archive || !config.archivedYears.includes(Number(month.slice(0, 4))));
+
   function run() {
-    search = { text: text.value, carId: choice.value };
-    const found = searchMaintenance(maintenance.filter(({ carId }) => !search.carId || carId === search.carId), search.text,
+    search = { text: text.value, carId: choice.value, archive: archive.checked };
+    const found = searchMaintenance(maintenance.filter(isIn), search.text,
       (entry) => [entry.title, entry.notes, typeName(entry.type), partNames(entry)].join(' '));
     if (!search.text.trim()) results.replaceChildren();
-    else if (found.length === 0) results.replaceChildren(h('p', { class: 'muted found' }, t('noMaintenanceFound')));
+    else if (found.length === 0) results.replaceChildren(h('p', { class: 'muted found' }, t('noMaintenanceFound'), searchArchive(archive, config)));
     else {
       const [last] = found;
       results.replaceChildren(
@@ -239,10 +240,10 @@ function maintenanceSearchCard({ cars, maintenance }) {
   }
   run();
   return h('section', { class: 'card', id: 'maintenance-search' },
-    h('h2', {}, t('searchMaintenance')),
-    h('p', { class: 'muted' }, t('searchMaintenanceHint')),
+    heading('h2', t('searchMaintenance'), { info: t('searchMaintenanceHint') }),
     h('form', { class: 'entry-form', id: 'maintenance-search-form', onsubmit: (event) => event.preventDefault() },
       field(t('words'), text, 'wide'), cars.length > 1 && field(t('car'), choice),
+      config.archivedYears.length > 0 && h('label', { class: 'check full' }, archive, t('withArchive')),
       h('div', { class: 'actions' }, button('clear', () => { text.value = ''; choice.value = ''; run(); text.focus(); }))),
     results);
 }
@@ -281,8 +282,7 @@ function maintenanceCard(car, cars, data, year, context) {
     remove: (entry) => change(() => api.removeCar('maintenance', entry.id), removedMessage([typeName(entry.type), entry.title].filter(Boolean).join(' · '))),
   });
   return h('section', { class: 'card', id: 'maintenance' },
-    h('h2', {}, t('maintenance')),
-    h('p', { class: 'muted' }, t('maintenanceHint')),
+    heading('h2', t('maintenance'), { info: t('maintenanceHint') }),
     !closing && (shown.length > 0 || isUsedIn(car, year)) && place,
     shown.length === 0 ? h('p', { class: 'muted found' }, t('noMaintenance', { year })) : asList(table(t('maintenance'),
       head('date', 'month', 'costType', 'title', 'odometer', 'cost', 'car', 'paidBy'),
@@ -304,8 +304,7 @@ function alertsCard(car, data, { change }) {
     }),
   });
   return h('section', { class: 'card', id: 'alerts' },
-    h('h2', {}, t('alerts')),
-    h('p', { class: 'muted' }, t('alertsHint')),
+    heading('h2', t('alerts'), { info: t('alertsHint') }),
     asList(table(t('alerts'), head('part', 'lastChange', 'atKm', 'kmSince', 'changeAfter', 'state'),
       h('tbody', {}, partAlerts(car, data).map((alert) => h('tr', { 'data-part': alert.part },
         h('th', { scope: 'row' }, t(`parts.${alert.part}`)),
@@ -334,12 +333,12 @@ export async function carView(context) {
       listed.length > 1 && field(t('car'), h('select', { id: 'car-select', onchange: ({ target }) => show({ carId: target.value }) },
         listed.map((item) => h('option', { value: item.id, selected: item === car }, [item.name, endText(item)].filter(Boolean).join(' · ')))))),
     !car && cars.length > 0 ? noneInUse(year) : carCard(car, data, closing ?? state.config),
-    !car && all.maintenance.length > 0 && maintenanceSearchCard(all),
+    !car && all.maintenance.length > 0 && maintenanceSearchCard(all, context),
     car && [
       monthlyCard(car, data, year, now),
       fuelsShown(car, data, year).length > 0 && refuelsCard(car, choices.filter(({ fuels }) => fuels.length > 0), data, year, context),
       maintenanceCard(car, choices, data, year, context),
-      all.maintenance.length > 0 && maintenanceSearchCard(all), // of every vehicle and every year
+      all.maintenance.length > 0 && maintenanceSearchCard(all, context), // of every vehicle and every year
       !closing && !car.endedOn && partsOf(car).length > 0 && alertsCard(car, data, context), // the alerts are about today
     ]);
 }

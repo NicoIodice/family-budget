@@ -115,7 +115,7 @@ await store.addCarEntry('maintenance', { carId: car.id, type: 'service', date: `
 for (const supply of ['water', 'electricity', 'gas']) for (const houseId of [house.id, flat.id]) {
   await store.addTariff(supply, { houseId, ...dummyTariff(supply, `${year - 2}-01-01`) });
   await store.addTariff(supply, { houseId, ...dummyTariff(supply, `${year}-01-01`, 1.02) });
-  await store.addTariff(supply, { houseId, ...dummyTariff(supply, `${year}-06-16`, 1.1) });
+  await store.addTariff(supply, { houseId, ...dummyTariff(supply, `${year}-06-16`, 1.1, houseId === flat.id && supply === 'electricity' ? 'Luz Nova' : undefined) });
 }
 // Readings from the end of last year until December, so that the last ones count for next year.
 for (let index = 0; index < 14; index += 1) {

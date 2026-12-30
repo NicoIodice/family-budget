@@ -3,20 +3,20 @@ import { managedYear, yearEnd, yearsToChoose } from './budget.js';
 import { movableCards } from './cards.js';
 import { h, svg } from './dom.js';
 import { errorText, setLanguage, t } from './i18n.js';
-import { installPopups } from './popups.js';
+import { installPopups, openMenu } from './popups.js';
 import { showProblem } from './problems.js';
 import { carView } from './views/car.js';
 import { closedNotice, closingView, notices } from './views/closing.js';
 import { expensesView } from './views/expenses.js';
-import { homeView } from './views/home.js';
+import { actionIcon, billIcon, vehicleIcon } from './icons.js';
+import { markMissing } from './views/missing.js';
 import { overviewView } from './views/overview.js';
 import { profileView } from './views/profile.js';
 import { settingsView } from './views/settings.js';
 import { tariffsView } from './views/tariffs.js';
 
-// To add a page: create its view and register it here.
+// To add a page: create its view and register it here. The overview is the one that opens first.
 export const PAGES = {
-  home: homeView,
   overview: overviewView,
   monthly: expensesView,
   tariffs: tariffsView,
@@ -26,10 +26,10 @@ export const PAGES = {
   closing: closingView,
 };
 const NOT_IN_MENU = ['profile', 'settings', 'closing'];
-const YEAR_PAGES = ['home', 'overview', 'monthly', 'car', 'closing']; // the year in the header only matters in these
+const YEAR_PAGES = ['overview', 'monthly', 'car', 'closing']; // the year in the header only matters in these
 
 // The year is the one in the header. Without a houseId, the expenses show every house together.
-const state = { config: null, household: null, pictures: null, years: [], expenseYears: [], year: null, compareYear: null, expensesAs: 'tables', houseId: null, tariffHouse: null, tariffChanges: false, carId: null, today: null, noticeHidden: false, lastPurchase: null };
+const state = { config: null, household: null, pictures: null, years: [], expenseYears: [], folders: [], year: null, compareYear: null, expensesAs: 'tables', houseId: null, tariffHouse: null, tariffChanges: false, carId: null, today: null, noticeHidden: false, lastPurchase: null };
 let section = null; // the part of the next page to scroll to
 let renderCount = 0;
 let shownPage = null;
@@ -39,7 +39,7 @@ const currentDate = () => (state.today ? new Date(`${state.today}T12:00:00`) : n
 
 const currentPage = () => {
   const page = location.hash.replace(/^#\/?/, '');
-  return Object.hasOwn(PAGES, page) ? page : 'home';
+  return Object.hasOwn(PAGES, page) ? page : 'overview';
 };
 
 function applyPreferences() {
@@ -111,14 +111,27 @@ const ICONS = {
   settings: () => [svg('path', { d: 'M2.5 6h8m5 0h2M2.5 14h2m5 0h8' }), svg('circle', { cx: 13, cy: 6, r: 2.3 }), svg('circle', { cx: 7, cy: 14, r: 2.3 })],
 };
 
+/** Whether a year is in the archive or closed, in a word. */
+const yearState = (year) => (state.config.archivedYears.includes(year) ? t('inArchive') : state.config.closedYears.includes(year) ? t('yearStates.closed') : null);
+
+/** The list of the years. One without a folder is there, but cannot be chosen, and says why. */
+const chooseYear = (anchor) => openMenu(anchor, yearsToChoose(state, currentDate()).map(({ year, exists }) => ({
+  text: String(year), detail: yearState(year), current: year === state.year, blocked: !exists && t('noFolder', { year }), action: () => selectYear(year),
+})), 'year-menu');
+
+const TAB_ICONS = {
+  overview: () => actionIcon('overview', 22), monthly: () => actionIcon('calendar', 22), tariffs: () => billIcon('electricity', 22), car: () => vehicleIcon('car', 22),
+};
+
 function header(page) {
-  const link = (name) => h('a', { href: `#/${name}`, 'aria-current': name === page ? 'page' : null }, t(`tabs.${name}`));
+  // On a phone these are at the bottom of the screen, each one with its drawing above a short name.
+  const link = (name) => h('a', { href: `#/${name}`, 'aria-current': name === page ? 'page' : null, 'aria-label': t(`tabs.${name}`) },
+    TAB_ICONS[name](), h('span', { 'data-short': t(`shortTabs.${name}`) }, t(`tabs.${name}`)));
   return [
-    h('a', { class: 'brand', href: '#/home' }, h('img', { src: '/icon.svg', alt: '', width: 30, height: 30 }), h('span', {}, t('appName'))),
+    h('a', { class: 'brand', href: '#/overview' }, h('img', { src: '/icon.svg', alt: '', width: 30, height: 30 }), h('span', {}, t('appName'))),
     h('nav', { 'aria-label': t('navigation') }, Object.keys(PAGES).filter((name) => !NOT_IN_MENU.includes(name)).map(link)),
-    YEAR_PAGES.includes(page) && h('label', { class: 'year' }, h('span', {}, t('year')),
-      h('select', { id: 'year', onchange: ({ target }) => selectYear(Number(target.value)) }, yearsToChoose(state, currentDate()).map((year) =>
-        h('option', { value: year, selected: year === state.year }, state.config.closedYears.includes(year) ? t('closedOption', { year }) : year)))),
+    YEAR_PAGES.includes(page) && h('div', { class: 'year' }, h('span', {}, t('year')),
+      h('button', { type: 'button', id: 'year', value: state.year, 'aria-haspopup': 'menu', 'aria-expanded': 'false', 'aria-label': `${t('year')}: ${state.year}`, onclick: ({ currentTarget }) => chooseYear(currentTarget) }, String(state.year), yearState(state.year) && h('span', { class: 'muted' }, ` (${yearState(state.year).toLowerCase()})`))),
     h('div', { class: 'tools' },
       Object.entries(ICONS).map(([name, draw]) => h('a', { class: 'icon-button', href: `#/${name}`, 'aria-label': t(`tabs.${name}`), 'data-tip': t(`tabs.${name}`), 'aria-current': page === name ? 'page' : null },
         svg('svg', { viewBox: '0 0 20 20', width: 20, height: 20, 'aria-hidden': 'true', fill: 'none', stroke: 'currentColor', 'stroke-width': 1.6, 'stroke-linecap': 'round' }, draw())))),
@@ -163,6 +176,12 @@ function show(options) {
 
 /** Every page follows the year in the header, and reads its data. Expenses are compared with the year before. */
 const selectYear = (year) => show({ year, compareYear: null });
+
+/** Opens the overview of a year. */
+function openYear(year) {
+  Object.assign(state, { year, compareYear: null });
+  location.hash = '#/overview';
+}
 
 /** Opens one table of the expenses of a year. */
 function openExpenses(year, table) {
@@ -212,6 +231,7 @@ export async function render() {
     change,
     selectYear,
     show,
+    openYear,
     openExpenses,
     openCard,
     closeYear,
@@ -226,7 +246,8 @@ export async function render() {
   if (choosingYear) document.getElementById('year')?.focus();
   document.getElementById('notice').replaceChildren(...[...shownNotices, closing && page !== 'closing' && closedNotice(context)].filter(Boolean));
   const current = document.querySelector('nav [aria-current]');
-  if (current) current.parentElement.scrollLeft = current.offsetLeft - (current.parentElement.clientWidth - current.offsetWidth) / 2;
+  if (current) current.parentElement.scrollLeft = current.offsetLeft - current.parentElement.offsetLeft - (current.parentElement.clientWidth - current.offsetWidth) / 2;
+  markMissing(content);
   if (page !== 'closing') {
     const layout = page === 'monthly' && state.expensesAs === 'charts' ? 'charts' : page;
     movableCards(content, state.config.preferences.cards[layout], (ids) => saveOrder(layout, ids));
@@ -243,6 +264,8 @@ function scrollToSection() {
   else window.scrollTo(0, 0);
 }
 
+const onPageChange = () => render().then((shown) => shown && scrollToSection()).catch(showError);
+
 export async function start() {
   installPopups();
   state.lastPurchase = null;
@@ -251,7 +274,7 @@ export async function start() {
     // Until it is closed, last year is still the one in use.
     const end = yearEnd(state, currentDate());
     state.year = end?.canClose ? end.year : managedYear(currentDate());
-    window.addEventListener('hashchange', () => render().then((shown) => shown && scrollToSection()).catch(showError));
+    window.addEventListener('hashchange', onPageChange); // the same one is only added once, when it starts again
     await render();
   } catch (error) {
     showError(error);

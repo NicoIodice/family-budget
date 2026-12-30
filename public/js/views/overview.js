@@ -1,14 +1,14 @@
 // The overview: the revenues and the expenses of a year, with what is left. A year without anything shows the same, empty.
 import { api } from '../api.js';
-import { MONTHS, average, budgetMonth, managedMonth, sum, summarise } from '../budget.js';
+import { MONTHS, average, managedMonth, sum, summarise } from '../budget.js';
 import { trendChart } from '../chart.js';
 import { h } from '../dom.js';
 import { rentIncomeLines } from '../household.js';
 import { formatDate, formatNumber, monthName, t } from '../i18n.js';
 import { incomesOfYear } from '../incomes.js';
-import { membersWithoutRevenues, salaryLines } from '../work.js';
-import { dateText } from './charges.js';
+import { salaryLines } from '../work.js';
 import { expensesOfYear } from './expenses.js';
+import { heading } from './forms.js';
 import { incomeName } from './incomes.js';
 
 /** What the members receive in a year, one member after the other: "group" is who receives it. */
@@ -24,7 +24,7 @@ function receivedIn(year, { state, closing }) {
  * already has its expenses and what each member receives. The others have what is defined in the profile and what is typed
  * in the other pages, so nothing is counted twice.
  */
-export async function readOverview(year, { state, now, closing }) {
+async function readOverview(year, { state, now, closing }) {
   const data = state.years.includes(year) ? await api.year(year) : { year, revenues: receivedIn(year, { state, closing }), expenses: await expensesOfYear(year, { state, now, closing }) };
   const rents = rentIncomeLines(year, closing ?? state.household).map(({ id, house, values }) => ({ id, name: t('rentFrom', { name: house.name }), group: t('rentsReceived'), values }));
   return { ...data, revenues: [...data.revenues, ...rents] };
@@ -65,18 +65,16 @@ function budgetTable(title, data, currentMonth) {
       group(t('expenses'), lines(data.expenses), t('noExpenses'))));
 }
 
-const pageLinks = (...pages) => pages.flatMap((page, index) => [index > 0 && ' · ', h('a', { href: `#/${page}` }, t(`tabs.${page}`))]);
 
-export const hasLines = ({ revenues, expenses }) => revenues.length + expenses.length > 0;
+const hasLines = ({ revenues, expenses }) => revenues.length + expenses.length > 0;
 
 /** What is left each month. Without months that have both sides there is no line, so it says what is missing. */
 function trendCard(data, currentMonth) {
   const { available } = summarise(data);
   const isEmpty = available.every((value) => value === null);
   return h('section', { class: 'card', id: 'trend' },
-    h('h2', {}, t('trend')),
+    heading('h2', t('trend'), { info: t('availableHint') }),
     isEmpty && h('p', { class: 'needs' }, t(hasLines(data) ? 'trendNeedsBoth' : 'trendEmpty', { year: data.year })),
-    h('p', { class: 'muted' }, t('availableHint')),
     trendChart(available, currentMonth));
 }
 
@@ -84,7 +82,6 @@ export async function overviewView(context) {
   const { state, now, closing } = context;
   const data = await readOverview(state.year, context);
   const currentMonth = managedMonth(state.year, now);
-  const without = closing || state.years.includes(state.year) ? [] : membersWithoutRevenues(state.config.members, state.household, budgetMonth(dateText(now)));
   return h('div', {},
     h('div', { class: 'page-head' },
       h('h1', {}, t('tabs.overview')),
@@ -92,12 +89,6 @@ export async function overviewView(context) {
       !closing && state.year < now.getFullYear() && h('a', { href: '#/closing' }, t('goToClosing', { year: state.year }))),
     trendCard(data, currentMonth),
     h('section', { class: 'card', id: 'family' },
-      h('h2', {}, t('family')),
-      without.length > 0 && h('p', { class: 'needs pending', id: 'without-revenues' }, `${t('revenuesMissing', { names: without.map(({ name }) => name).join(', ') })} `, pageLinks('profile')),
-      !state.years.includes(state.year) && h('div', { class: 'muted sources' },
-        h('p', {}, t('overviewSource')),
-        h('ul', {},
-          h('li', {}, h('strong', {}, t('sourceAutomatic')), ` ${t('sourceProfile')} `, pageLinks('profile')),
-          h('li', {}, h('strong', {}, t('sourceManual')), ` ${t('sourceTyped')} `, pageLinks('monthly', 'car')))),
+      heading('h2', t('family'), { info: !state.years.includes(state.year) && t('overviewSource') }),
       budgetTable(t('family'), data, currentMonth)));
 }

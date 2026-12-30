@@ -63,7 +63,7 @@ export async function addDummyExpenses(store, year, { factor = 1, months = 12 } 
 }
 
 /** Invented prices with round numbers. "factor" makes a later tariff more expensive. */
-export function dummyTariff(supply, from, factor = 1) {
+export function dummyTariff(supply, from, factor = 1, provider = supply === 'water' ? 'Águas Exemplo' : 'Energia Exemplo') {
   const prices = {
     water: { waterDay: 0.1, waterTier1: 0.5, waterTier2: 1, waterTier3: 2, waterResource: 0.1, sewageDay: 0.1, sewage: 0.5, sewageResource: 0.1, wasteDay: 0.1, waste: 0.5, wasteManagement: 0.1 },
     electricity: { energy: 0.2, powerDay: 0.3, accessDay: 0.2, audiovisualMonth: 3, dgegMonth: 0.1, energyTax: 0.001 },
@@ -75,7 +75,7 @@ export function dummyTariff(supply, from, factor = 1) {
     gas: { discount: 10, kwhPerM3: 11, vatReduced: 6, vatNormal: 23 },
   }[supply];
   const values = Object.fromEntries(Object.entries(prices).map(([name, price]) => [name, Number((price * factor).toFixed(6))]));
-  return { from, values: { ...values, ...fixed } };
+  return { from, provider, values: { ...values, ...fixed } };
 }
 
 /** Storage kept in memory: shows that the store does not depend on files. */
@@ -109,6 +109,8 @@ export async function dummyStore({ years = [], members = [] } = {}) {
 export async function startApp(test, { today = `${new Date().getFullYear()}-09-15`, ...options } = {}) {
   const { store, dataDir } = await dummyStore(options);
   const server = createApp(store, { today });
+  // After 5 seconds without requests it would close the connection, which on a slow disk can be when a test sends a change.
+  server.keepAliveTimeout = 120_000;
   await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
   test.after(() => new Promise((resolve) => {
     server.close(resolve);

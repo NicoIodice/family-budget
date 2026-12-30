@@ -3,6 +3,7 @@ import { h } from '../dom.js';
 import { t } from '../i18n.js';
 import { actionIcon } from '../icons.js';
 import { createDialog } from '../popups.js';
+import { markMissing } from './missing.js';
 
 const changed = new WeakSet(); // the forms where something was typed or chosen
 
@@ -37,6 +38,7 @@ export function openFrame({ id, title, about, icon, size, tone, tools }, ...cont
     leave();
   });
   open();
+  queueMicrotask(() => markMissing(dialog)); // after its content is in place
   return { dialog, body, close, leave };
 }
 
@@ -78,6 +80,7 @@ export function openPopup(context, { draw, stays = false, ...frame }) {
     const { scrollTop } = opened.body;
     opened.body.replaceChildren(...parts);
     opened.body.scrollTop = scrollTop;
+    markMissing(opened.dialog);
   }
   if (stays) {
     opened.dialog.querySelector('.problem').after(saved);

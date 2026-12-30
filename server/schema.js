@@ -11,11 +11,11 @@ import {
 import { INCOME_KINDS, isSameIncome } from '../public/js/incomes.js';
 import { TAX_SITUATIONS } from '../public/js/irs.js';
 import { LONE_OCCUPATIONS, OCCUPATIONS } from '../public/js/work.js';
-import { CIVIL_STATUSES, COUPLE_STATUS, GENDERS, INVERSE_RELATIONS, MEMBER_END_REASONS, TAX_ROLES, UNIQUE_TAX_ROLES, coupleOf, isNif, savedNif } from '../public/js/members.js';
+import { CIVIL_STATUSES, COUPLE_STATUS, GENDERS, INVERSE_RELATIONS, MEMBER_END_REASONS, TAX_ROLES, UNIQUE_TAX_ROLES, coupleOf, isNif, savedNif, shownName, splitName } from '../public/js/members.js';
 import { PERCENT_FIELDS, SUPPLIES } from '../public/js/tariffs.js';
 
-/** How the budget is managed: who each line belongs to, the closed years, and what was answered to the notices. */
-export const DEFAULT_BUDGET = Object.freeze({ schemaVersion: 1, owners: {}, closedYears: [], noCar: false, tariffsChecked: null });
+/** How the budget is managed: who each line belongs to, the closed years, those in the archive, and what was answered to the notices. */
+export const DEFAULT_BUDGET = Object.freeze({ schemaVersion: 1, owners: {}, closedYears: [], archivedYears: [], noCar: false, tariffsChecked: null });
 /** How the application looks. */
 export const DEFAULT_APPLICATION = Object.freeze({ schemaVersion: 1, language: 'pt-PT', theme: 'system', accent: 'teal', messageTime: 5, cards: {} });
 
@@ -52,9 +52,14 @@ function validateRelatives({ civilStatus = null, relatives = [] }, endedOn, othe
   return { civilStatus: COUPLE_STATUS[couple.relation], relatives: values };
 }
 
-export function validateMember(input, others = [], id = null) {
-  const name = typeof input?.name === 'string' ? input.name.trim() : '';
-  if (!name || name.length > 40) throw new ValidationError('invalidName');
+export function validateMember(input, others = [], id = null, saved = null) {
+  // Who sends only one name, such as the import of a workbook, has it divided.
+  const given = input?.firstName === undefined ? splitName(input?.name) : input;
+  const [firstName, lastName, nickname] = [given.firstName, given.lastName, input?.nickname].map((text) => (typeof text === 'string' ? text.trim() : ''));
+  if (!firstName || [firstName, lastName, nickname].some((text) => text.length > 40)) throw new ValidationError('invalidName');
+  // Who was saved before the last name was asked for can still be changed in other parts of the page.
+  if (input.firstName !== undefined && !lastName && (!saved || saved.lastName)) throw new ValidationError('invalidLastName');
+  const name = shownName({ firstName, lastName, nickname });
   if (others.some((other) => other.name.toLowerCase() === name.toLowerCase())) {
     throw new ValidationError('duplicateName', 409);
   }
@@ -72,7 +77,7 @@ export function validateMember(input, others = [], id = null) {
   if (!Array.isArray(occupations) || !occupations.every((item) => OCCUPATIONS.includes(item)) || ![null, true, false].includes(socialSecurity)) throw new ValidationError('invalidRequest');
   if (occupations.length > 1 && occupations.some((item) => LONE_OCCUPATIONS.includes(item))) throw new ValidationError('loneOccupation');
   // The main one is always the first.
-  return { name, nif, gender, taxRole, occupations: OCCUPATIONS.filter((item) => occupations.includes(item)), socialSecurity, ...validateRelatives(input, endedOn, others, id), endedOn, endReason };
+  return { name, firstName, lastName, nickname, nif, gender, taxRole, occupations: OCCUPATIONS.filter((item) => occupations.includes(item)), socialSecurity, ...validateRelatives(input, endedOn, others, id), endedOn, endReason };
 }
 
 /** The order of the cards of each page: { page: [card, ...] }. */
@@ -170,12 +175,13 @@ export function validateBill(input, current) {
   return next;
 }
 
-/** The prices of one supply from a date on. Only one tariff can start on a date. */
+/** The prices of a company for one supply, from a date on. Only one tariff can start on a date. */
 export function validateTariff(supply, input, others) {
   if (!isObject(input) || !isObject(input.values)) throw new ValidationError('invalidTariff');
   const from = validateDate(input.from);
   if (!from) throw new ValidationError('invalidDate');
   if (others.some((other) => other.from === from)) throw new ValidationError('duplicateTariff', 409);
+  const provider = validateText(input.provider, 100, 'invalidProvider', { required: true });
   const { fields, optional } = SUPPLIES[supply];
   const values = Object.fromEntries(fields.map((field) => {
     const value = input.values[field] ?? null;
@@ -185,7 +191,7 @@ export function validateTariff(supply, input, others) {
     }
     return [field, value];
   }));
-  return { from, values };
+  return { from, provider, values };
 }
 
 function validateText(value, maximum, code, { required = false } = {}) {

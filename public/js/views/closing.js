@@ -2,12 +2,15 @@
 // the page that lists what is missing and closes the year.
 import { api } from '../api.js';
 import { budgetMonth, missingData, monthsToCheck, yearEnd } from '../budget.js';
+import { missingCondominium } from '../charges.js';
 import { h } from '../dom.js';
 import { billSlots, homesWithoutContracts, missingSetup, missingTariffs, oldTariffs, servicesWithout } from '../household.js';
 import { monthName, t } from '../i18n.js';
+import { actionIcon, billIcon, houseIcon, personIcon, vehicleIcon } from '../icons.js';
 import { membersWithoutRevenues } from '../work.js';
+import { openTariffs } from './charges.js';
 import { slotName } from './expenses.js';
-import { button } from './forms.js';
+import { button, heading, info } from './forms.js';
 
 const count = (rows) => rows.reduce((total, { months }) => total + months.length, 0);
 
@@ -34,10 +37,13 @@ const closeButton = (year, key, { closeYear }) =>
 
 const dateText = (date) => [date.getFullYear(), date.getMonth() + 1, date.getDate()].map((part) => String(part).padStart(2, '0')).join('-');
 
-/** Everything of the family that is missing, in order. The bills do not depend on the revenues of the members. */
+const withoutCondominium = (all, today) => all.houses.filter((house) => missingCondominium(house, all, today).length > 0);
+
+/** Everything of the family that is missing, in order. The bills to check do not depend on the revenues nor on the condominium. */
 function missingOfFamily(all, setup, today) {
   const hasRevenues = !membersWithoutRevenues(all.members, all, budgetMonth(today)).length;
-  return ['members', 'revenues', 'houses', 'cars', 'contracts', 'tariffs'].filter((name) => (name === 'revenues' ? !hasRevenues : setup.includes(name)));
+  const others = { revenues: !hasRevenues, condominium: withoutCondominium(all, today).length > 0 };
+  return ['members', 'revenues', 'houses', 'cars', 'contracts', 'condominium', 'tariffs'].filter((name) => others[name] ?? setup.includes(name));
 }
 
 /** Opens the card where something is missing, which says what it is. */
@@ -45,19 +51,24 @@ async function openMissing(name, all, { openCard, show, now }) {
   const today = dateText(now);
   if (name === 'tariffs') {
     const [first] = missingTariffs(all, today);
-    if (first) await show({ tariffHouse: first.houseId });
-    return openCard('tariffs', first ? `tariffs-${first.supply}` : null);
+    return first ? openTariffs(first, { openCard, show }) : openCard('tariffs', null);
   }
   if (name === 'contracts') return openCard('profile', `house-${homesWithoutContracts(all, today)[0].id}`);
+  if (name === 'condominium') return openCard('profile', `house-${withoutCondominium(all, today)[0].id}`);
   return openCard('profile', name === 'revenues' ? 'members' : name);
 }
+
+const SETUP_ICONS = {
+  members: () => personIcon(16), revenues: () => actionIcon('money', 16), houses: () => houseIcon('owned', 16), cars: () => vehicleIcon('car', 16),
+  contracts: () => actionIcon('document', 16), condominium: () => billIcon('condominium', 16), tariffs: () => billIcon('electricity', 16),
+};
 
 /** What is missing of the family comes first: without a house, for example, no bill can be missing. */
 function setupNotice(missing, all, context) {
   return h('section', { class: 'notice setup', 'aria-label': t('setupTitle') },
     h('div', {},
-      h('p', {}, h('strong', {}, t('setupTitle')), ' ', t('setupHint')),
-      h('ul', {}, missing.map((name) => h('li', {}, button(`setup.${name}`, () => openMissing(name, all, context), 'link'))))));
+      h('p', {}, h('strong', {}, t('setupTitle'))),
+      h('div', { class: 'to-complete' }, h('span', {}, t('setupHint')), h('ul', {}, missing.map((name) => h('li', {}, h('button', { type: 'button', class: 'chip', onclick: () => openMissing(name, all, context) }, SETUP_ICONS[name](), t(`setup.${name}`))))))));
 }
 
 /** After a year is closed, the prices of the new one are confirmed or updated, until the summer. */
@@ -156,14 +167,13 @@ export async function closingView(context) {
       list('withoutReading', missing.readings, tableName),
       list('unpaidBills', missing.unpaid, tableName),
       unchecked.length > 0 && [
-        h('h3', {}, t('notChecked')),
-        h('p', { class: 'muted' }, t('notCheckedHint', { year })),
+        heading('h3', t('notChecked'), { info: t('notCheckedHint', { year }) }),
         h('ul', { class: 'missing-list' }, unchecked.map(({ house, service, months }) => h('li', {},
           `${house.name} · ${t(`billKinds.${service}`)} ${monthList(months)}`))),
       ]),
     h('section', { class: 'card', id: 'close' },
       h('h2', {}, t('closeYear', { year, next: year + 1 })),
-      h('p', { class: 'muted' }, t('closeHint', { year, next: year + 1 })),
+      h('p', { class: 'muted' }, t('closeHint', { year }), info(t('closeDetails', { year, next: year + 1 }))),
       canClose
         ? h('div', { class: 'actions' }, closeButton(year, missing.total || setup.length ? 'closeAnyway' : 'closeYear', context))
         : h('p', {}, t('closeFrom', { next: year + 1 }))));

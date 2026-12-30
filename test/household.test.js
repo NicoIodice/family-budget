@@ -5,6 +5,7 @@ import path from 'node:path';
 import { test } from 'node:test';
 import { monthsInUse } from '../public/js/car.js';
 import { amountKindsOf, ADDRESS_TEXTS, amountNow, amountPeriods, billSlots, carsOf, emptyAddress, emptyTaxRecord, expectedAmounts, houseOf, houseStatus, loanOf, placeOptions, kindsClash, missingSetup, monthsBetween, oldTariffs, rentIncomeLines, servicesWithout } from '../public/js/household.js';
+import { fullName, initialsOf } from '../public/js/members.js';
 import { DISTRICTS, prepareCatalog, withPlaceCodes } from '../server/catalog.js';
 import { closingOf } from '../server/closing.js';
 import { migrate } from '../server/migrate.js';
@@ -185,9 +186,13 @@ test('the bills of a year come from the contracts valid in it, or from amounts a
   const house = { id: 'a', paysCondominium: true, from: '2030-03-10', to: null, residents: [] };
   const contract = (kind, provider, from, to = null) => ({ houseId: 'a', kind, provider, from, to });
   const contracts = [contract('water', 'B', '2030-05-01'), contract('water', 'A', '2029-01-01', '2030-04-30'), contract('gas', 'C', '2028-01-01', '2028-12-31')];
-  const slots = (year, ...data) => billSlots(year, { houses: [house], contracts }, ...data).map(({ key, providers, active }) => [key, providers.join(), active.filter(Boolean).length]);
+  const amounts = [{ houseId: 'a', kind: 'condominium', amount: 5, from: '2030-03-01', to: null }];
+  const slots = (year, ...data) => billSlots(year, { houses: [house], contracts, amounts }, ...data).map(({ key, providers, active }) => [key, providers.join(), active.filter(Boolean).length]);
   assert.deepEqual(slots(2030), [['water-a', 'A,B', 12], ['condominium-a', '', 10]]);
   assert.deepEqual(slots(2029), [['water-a', 'A', 12]]);
+  // To pay a condominium is not enough: it is there when its amount is defined, or when it has bills.
+  const withoutAmount = (...data) => billSlots(2030, { houses: [house], contracts: [] }, ...data).map(({ key }) => key);
+  assert.deepEqual([withoutAmount(), withoutAmount({ bills: { 'condominium-a': { months: [{ amount: 5 }] } } })], [[], ['condominium-a']]);
   assert.deepEqual(slots(2029, { bills: { 'gas-a': { months: [{ amount: 0 }] } } }), [['gas-a', 'C', 0], ['water-a', 'A', 12]]);
   assert.deepEqual(monthsBetween(2030, { from: '2030-11-30', to: null }).indexOf(true), 10);
 });
@@ -238,7 +243,7 @@ test('a folder of the earlier version is converted once, with a copy of everythi
   assert.deepEqual(await store.listYears(), [2029, 2030]);
   assert.deepEqual(await store.getYear(2030), dummyYear(2030));
   const config = await store.getConfig();
-  assert.deepEqual([config.members, config.owners, config.closedYears, config.preferences.language], [[{ id: 'm', name: 'Ana', nif: null, gender: null, taxRole: null, endedOn: null, endReason: null, occupations: [], socialSecurity: null, civilStatus: null, relatives: [] }], { 'revenues:x': 'm' }, [2029], 'en']);
+  assert.deepEqual([config.members, config.owners, config.closedYears, config.preferences.language], [[{ id: 'm', name: 'Ana', firstName: 'Ana', lastName: '', nickname: '', nif: null, gender: null, taxRole: null, endedOn: null, endReason: null, occupations: [], socialSecurity: null, civilStatus: null, relatives: [] }], { 'revenues:x': 'm' }, [2029], 'en']);
   assert.equal((await store.getCar()).refuels.length, 2);
   assert.equal((await store.getExpenses(2030)).food.entries[0].amount, 5);
   assert.equal((await migrate(storage)).backup, null);
@@ -280,12 +285,29 @@ test('a folder where the settings were together is converted, with its closed ye
   assert.equal(await migrate(storage), null);
 });
 
+test('a member is shown by the nickname or, without one, by the first and the last name', async () => {
+  const store = newStore();
+  const ana = await store.addMember({ firstName: ' Ana ', lastName: 'dos Exemplos', nickname: '' });
+  assert.deepEqual([ana.name, initialsOf(ana), fullName(ana)], ['Ana dos Exemplos', 'AE', 'Ana dos Exemplos']);
+  const other = { firstName: 'Ana', lastName: 'dos Exemplos' };
+  await assert.rejects(store.addMember(other), /duplicateName/); // a nickname tells them apart
+  const nina = await store.addMember({ ...other, nickname: 'Nina' });
+  assert.deepEqual([nina.name, initialsOf(nina), fullName(nina)], ['Nina', 'AE', 'Ana dos Exemplos (Nina)']);
+  assert.equal((await store.updateMember(nina.id, { ...nina, lastName: 'Teste', nickname: '' })).name, 'Ana Teste');
+  assert.deepEqual([{ firstName: 'Ana', lastName: '' }, { firstName: 'É' }, {}].map(initialsOf), ['AN', 'É', '']); // never more than two letters
+  // The last name is needed, except to change something else of who was saved without it.
+  for (const save of [() => store.addMember({ firstName: 'Eva', lastName: ' ' }), () => store.updateMember(nina.id, { ...nina, lastName: '' })]) await assert.rejects(save(), /invalidLastName/);
+  const old = await store.addMember({ name: 'Rui' });
+  assert.deepEqual((await store.updateMember(old.id, { ...old, occupations: ['inactive'] })).lastName, '');
+  for (const input of [{ firstName: ' ', lastName: 'Exemplo' }, { firstName: 'Eva', lastName: 'Exemplo', nickname: 'x'.repeat(41) }]) await assert.rejects(store.addMember(input), /invalidName/);
+});
+
 test('properties and members saved before the data of the tax office get it empty', async () => {
   const storage = createMemoryStorage();
-  await storage.write('household/members', { schemaVersion: 2, members: [{ id: 'm', name: 'Ana', gender: 'female', taxRole: null }] });
+  await storage.write('household/members', { schemaVersion: 2, members: [{ id: 'm', name: 'Ana Dias Exemplo', gender: 'female', taxRole: null }] });
   await storage.write('household/properties', { schemaVersion: 1, properties: [{ id: 'h', name: 'Casa', type: 'house' }] });
   assert.ok((await migrate(storage)).backup);
-  assert.deepEqual((await storage.read('household/members')).members, [{ id: 'm', name: 'Ana', nif: null, gender: 'female', taxRole: null, endedOn: null, endReason: null, occupations: [], socialSecurity: null, civilStatus: null, relatives: [] }]);
+  assert.deepEqual((await storage.read('household/members')).members, [{ id: 'm', name: 'Ana Dias Exemplo', firstName: 'Ana', lastName: 'Dias Exemplo', nickname: '', nif: null, gender: 'female', taxRole: null, endedOn: null, endReason: null, occupations: [], socialSecurity: null, civilStatus: null, relatives: [] }]);
   const [{ owners, mainHome, address, taxRecord }] = (await storage.read('household/properties')).properties;
   assert.deepEqual([owners, mainHome, address, taxRecord], [[], false, emptyAddress(), emptyTaxRecord()]);
   assert.equal(await migrate(storage), null);
@@ -509,11 +531,22 @@ test('a garage or a house rented to others needs no contracts, and is not the ma
   assert.deepEqual([of(homes), of(homes.slice(0, 1)), of([])], ['h', 'g', null]);
 });
 
+test('tariffs of an earlier version get the company of the contract when they started', async () => {
+  const storage = createMemoryStorage();
+  const contract = (kind, provider, from, to = null) => ({ id: provider, houseId: 'a', kind, provider, from, to });
+  await storage.write('household/contracts', { schemaVersion: 99, contracts: [contract('energy', 'A', '2029-01-01', '2029-12-31'), contract('electricity', 'B', '2030-01-01')] });
+  await storage.write('tariffs/electricity', { schemaVersion: 1, supply: 'electricity', tariffs: ['2028-05-01', '2029-05-01', '2030-05-01'].map((from) => ({ id: from, houseId: 'a', from, values: {} })) });
+  await migrate(storage);
+  assert.deepEqual((await storage.read('tariffs/electricity')).tariffs.map(({ provider }) => provider), [null, 'A', 'B']);
+  assert.equal(await migrate(storage), null);
+});
+
 test('after a sale there are no bills, and the next home gets the purchases', () => {
   const home = { type: 'house', ownership: 'owned', paysCondominium: true, from: null, to: null };
   const houses = [{ ...home, id: 'a', to: '2030-04-10' }, { ...home, id: 'b', from: '2030-04-01' }];
   const contracts = [{ houseId: 'a', kind: 'water', provider: 'A', from: '2020-01-01', to: null }];
-  const active = (year) => billSlots(year, { houses: houses.slice(0, 1), contracts }).map((slot) => [slot.kind, slot.active.filter(Boolean).length]);
+  const amounts = [{ houseId: 'a', kind: 'condominium', amount: 5, from: '2020-01-01', to: null }];
+  const active = (year) => billSlots(year, { houses: houses.slice(0, 1), contracts, amounts }).map((slot) => [slot.kind, slot.active.filter(Boolean).length]);
   assert.deepEqual([active(2030), active(2031)], [[['water', 4], ['condominium', 4]], []]);
   assert.deepEqual([[2, 2030], [4, 2030], [0, 2031]].map(([month, year]) => houseOf({ month }, houses, year)), ['a', 'b', 'b']);
   assert.equal(houseOf({ month: 4, houseId: 'a' }, houses, 2030), 'a');
@@ -549,6 +582,9 @@ test('what the bills depend on is checked in order, for rented and owned houses'
   const ready = { members: [{}], houses: [house], contracts: [contract], cars: [{}], tariffs: { ...none, water: [{ houseId: 'a', from: '2029-01-01' }] } };
   assert.deepEqual(check(ready), []);
   assert.deepEqual(check({ ...ready, tariffs: none }), ['tariffs']);
+  // Prices are of a company, so those of the one before do not count for the next. An old one may not say whose it is.
+  const priced = (...providers) => check({ ...ready, contracts: [{ ...contract, provider: 'B' }], tariffs: { ...none, water: providers.map((provider) => ({ houseId: 'a', from: '2029-01-01', provider })) } });
+  assert.deepEqual([priced('A'), priced('A', 'b '), priced(null)], [['tariffs'], [], []]);
   // A contract that ended is not enough. A house that was left needs nothing.
   assert.deepEqual(check({ ...ready, contracts: [{ ...contract, to: '2030-06-30' }] }), ['contracts']);
   assert.deepEqual(check({ ...ready, houses: [house, { id: 'b', to: '2030-01-31' }] }), []);

@@ -35,9 +35,9 @@ Data folder, with each kind of data in its own file:
 
 | File | Content |
 | --- | --- |
-| `household/<list>.json` | Who the family is and what it has: `members` (with their civil status and what each one is to the others), `properties`, `contracts`, `amounts` (rents, home loans and condominiums, with the date each started), `loans` (what is owed of the home loans), `vehicles`, `salaries` (what the company of each member pays, in gross amounts, with the discounts, the bonuses, the prize and the meal allowance), `absences` (their vacations in each year), `incomes` (what else each member receives, with the month each amount started) and `charges` (who pays each bill, and the refuels and the maintenance of each vehicle, with percentages and the date each started) |
+| `household/<list>.json` | Who the family is and what it has: `members` (with their first and last names, the nickname, their civil status and what each one is to the others), `properties`, `contracts`, `amounts` (rents, home loans and condominiums, with the date each started), `loans` (what is owed of the home loans), `vehicles`, `salaries` (what the company of each member pays, in gross amounts, with the discounts, the bonuses, the prize and the meal allowance), `absences` (their vacations in each year), `incomes` (what else each member receives, with the month each amount started) and `charges` (who pays each bill, and the refuels and the maintenance of each vehicle, with percentages and the date each started) |
 | `images/<list>/<id>_<version>.json` | The picture of a member, a property or a vehicle, made smaller |
-| `settings/budget.json` | How the budget is managed: line ownership, closed years, answers to the notices |
+| `settings/budget.json` | How the budget is managed: line ownership, closed years, years in the archive, answers to the notices |
 | `settings/application.json` | Language, look and order of the cards |
 | `catalog/<list>.json` | The companies and vehicle models offered in the forms, with those typed by hand |
 | `years/<year>/overview.json` | The overview of the year |
@@ -46,7 +46,7 @@ Data folder, with each kind of data in its own file:
 | `years/<year>/readings-<kind>.json` | The meter readings whose bill counts for the year |
 | `years/<year>/vehicle-refuels.json`, `vehicle-maintenance.json` | The costs of the vehicles that count for the year |
 | `years/<year>/closing.json` | What was calculated when the year was closed, which no longer changes |
-| `tariffs/<supply>.json` | The prices of water, electricity and gas of each property, with the date each started |
+| `tariffs/<supply>.json` | The prices of water, electricity and gas of each property, with their company and the date each started |
 | `backup/<date>/` | A copy of everything, made before a folder of an earlier version is converted |
 
 `server/store.js` holds what the application can do with the data. `server/storage/json-files.js` is the adapter that keeps it in files; a database needs another adapter with the same five functions. `server/history.js` remembers the last changes so that they can be undone, until the application stops. `server/migrate.js` converts folders of earlier versions when the application starts.

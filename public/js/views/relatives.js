@@ -39,10 +39,9 @@ export function relativeFields(member, members) {
   update();
   return {
     part: section(t('formSections.relatives'), [
-      others.length > 0 && h('p', { class: 'muted full' }, t('relativesHint')),
       field(t('civilStatus'), status),
       choices.map(({ other, select }) => field(t('whoIs', { name: other.name }), select)),
-    ], { icon: personIcon(20) }),
+    ], { icon: personIcon(20), info: others.length > 0 && t('relativesHint') }),
     read: () => ({
       civilStatus: status.value || null,
       relatives: choices.filter(({ select }) => select.value).map(({ other, select }) => ({ memberId: other.id, relation: select.value })),

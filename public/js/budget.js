@@ -33,9 +33,21 @@ export function summarise({ revenues, expenses }) {
   };
 }
 
-/** The years that can be chosen, from the newest: those with data, the current one, the one of the month being managed, and the one being shown. */
-export const yearsToChoose = ({ years, expenseYears, year }, now) =>
-  [...new Set([...years, ...expenseYears, now.getFullYear(), managedYear(now), year])].sort((a, b) => b - a);
+const YEARS_IN_SIGHT = 5; // how far back the choice of the year goes, even without data
+
+/**
+ * The years of the header, from the newest: [{ year, exists }]. They go back to the first one with a folder, and those in the
+ * middle without one are there too, but cannot be chosen. The current one, that of the month being managed and the one being
+ * shown can always be, because that is how a year starts.
+ */
+export function yearsToChoose({ folders, year }, now) {
+  const existing = [...folders, now.getFullYear(), managedYear(now), year];
+  const [last, first] = [Math.max(...existing), Math.min(...existing, now.getFullYear() - YEARS_IN_SIGHT)];
+  return Array.from({ length: last - first + 1 }, (_, index) => ({ year: last - index, exists: existing.includes(last - index) }));
+}
+
+/** The years whose data is only read when it is asked for are left out. */
+export const withoutArchive = (years, { archivedYears }) => years.filter((year) => !archivedYears.includes(year));
 
 const FIRST_DAY = 25; // from this day on, the family is already managing the next month
 
@@ -181,6 +193,12 @@ export function yearEnd({ years, expenseYears, config }, now) {
   if (now.getMonth() < 6 && hasData(year - 1) && !config.closedYears.includes(year - 1)) return { year: year - 1, canClose: true };
   if (now.getMonth() === 11 && now.getDate() > 31 - NOTICE_DAYS && hasData(year)) return { year, canClose: false };
   return null;
+}
+
+/** The years that can go to the archive, from the newest: those with data that are over, except the last one until it is closed. */
+export function archivableYears(state, now) {
+  const end = yearEnd(state, now);
+  return [...new Set([...state.years, ...state.expenseYears])].filter((year) => year < now.getFullYear() && !(end?.canClose && end.year === year)).sort((a, b) => b - a);
 }
 
 /** How many months of a year should be filled in: those before the month being managed, so December counts from the 25th. */

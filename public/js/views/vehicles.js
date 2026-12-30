@@ -257,6 +257,7 @@ export function carsCard(context, catalog) {
   return h('section', { class: 'card', id: 'cars' },
     h('h2', {}, t('cars')),
     h('p', { class: 'muted' }, t('carsHint')),
+    members.length > 0 && !cars.length && !state.config.preferences.noCar && h('p', { class: 'needs pending' }, t('carMissing')),
     inUse.length > 0 && list(inUse),
     members.length > 0 && !cars.length && h('label', { class: 'no-car' }, h('input', {
       type: 'checkbox', id: 'no-car', checked: state.config.preferences.noCar, onchange: ({ target }) => change(() => api.savePreferences({ noCar: target.checked })),

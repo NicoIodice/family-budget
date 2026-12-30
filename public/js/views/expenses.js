@@ -17,7 +17,7 @@ import { dateInput } from '../popups.js';
 import { amountCell } from './car.js';
 import { dateText } from './charges.js';
 import { button, field, itemForm, markSent, section } from './forms.js';
-import { openReceipt, searchCard } from './receipts.js';
+import { differenceText, openReceipt, searchPart, shoppingList } from './receipts.js';
 import { related, removedMessage, savedMessage } from './messages.js';
 
 // The two car lines are filled in on the Car page.
@@ -139,36 +139,58 @@ function foodCard(tools, context, data, previous, now) {
   const last = state.lastPurchase; // to add several in a row
   const defaultMonth = last?.year === year ? last.month : currentMonth;
 
+  let list = null; // the shopping list of a new purchase
   const { form, show, place } = itemForm({
     id: 'food',
+    wide: true,
     icon: actionIcon('basket', 22),
     addLabel: 'addPurchase',
     editTitle: 'editPurchase',
-    build: (entry) => [
-      section(t('formSections.purchase'), [field(t('amount'), h('input', { id: 'food-amount', name: 'amount', inputmode: 'text', autocomplete: 'off', required: true, value: entry ? formatNumber(entry.amount) : null })),
-      field(t('month'), h('select', { name: 'month' }, MONTHS.map((_, month) =>
-        h('option', { value: month, selected: month === (entry?.month ?? defaultMonth) }, monthName(month, 'long'))))),
-      field(t('date'), dateInput({ type: 'date', name: 'date', value: entry?.date })),
-      field(t('description'), h('input', { name: 'description', maxlength: 80, value: entry?.description }), 'wide'),
-        entry && button(entry.items.length ? 'seeReceipt' : 'addReceipt', ({ target }) => { target.closest('dialog').close(); receipt(entry); }),
-      ], { icon: actionIcon('basket', 20) }),
-      section(t('formSections.who'), [...(members.length > 0 ? [field(t('paidBy'), h('select', { name: 'payerId' },
-        entry && !entry.payerId && h('option', { value: '' }, t('nobody')),
-        members.filter((member) => isMemberIn(member, year) || member.id === entry?.payerId).map((member) => h('option', { value: member.id, selected: member.id === (entry ? entry.payerId : usualPayer(members)) }, member.name))))] : []),
-      ...(houses.length > 1 ? [field(t('house'), h('select', { name: 'houseId' }, houses.map((house) =>
-        h('option', { value: house.id, selected: house.id === (entry ? houseOf(entry, houses, tools.year) : state.houseId ?? mainHouseIn(houses, tools.year, tools.currentMonth ?? 11).id) }, house.name))))] : []),
-      ], { icon: personIcon(20) }),
-    ],
+    build: (entry) => {
+      const amount = h('input', { id: 'food-amount', name: 'amount', inputmode: 'text', autocomplete: 'off', required: true, value: entry ? formatNumber(entry.amount) : null, oninput: () => compare() });
+      const note = h('p', { class: 'status warning full', role: 'status', hidden: true });
+      // The amount can be left to the list. When both are there, the difference is shown.
+      const compare = () => {
+        const total = list?.total() ?? null;
+        amount.required = total === null;
+        amount.placeholder = total === null ? '' : formatNumber(total);
+        let text = null;
+        try {
+          const typed = parseAmount(amount.value);
+          text = total !== null && typed !== null ? differenceText(typed, total) : null;
+        } catch { /* it is still being typed */ }
+        note.textContent = text ?? '';
+        note.hidden = !text;
+      };
+      list = entry ? null : shoppingList(compare);
+      return [
+        section(t('formSections.purchase'), [field(t('amount'), amount),
+        field(t('month'), h('select', { name: 'month' }, MONTHS.map((_, month) =>
+          h('option', { value: month, selected: month === (entry?.month ?? defaultMonth) }, monthName(month, 'long'))))),
+        field(t('date'), dateInput({ type: 'date', name: 'date', value: entry?.date })),
+        field(t('description'), h('input', { name: 'description', maxlength: 80, value: entry?.description }), 'wide'),
+          entry && button('seeReceipt', ({ target }) => { target.closest('dialog').close(); receipt(entry); }), note,
+        ], { icon: actionIcon('basket', 20) }),
+        list?.part,
+        section(t('formSections.who'), [...(members.length > 0 ? [field(t('paidBy'), h('select', { name: 'payerId' },
+          entry && !entry.payerId && h('option', { value: '' }, t('nobody')),
+          members.filter((member) => isMemberIn(member, year) || member.id === entry?.payerId).map((member) => h('option', { value: member.id, selected: member.id === (entry ? entry.payerId : usualPayer(members)) }, member.name))))] : []),
+        ...(houses.length > 1 ? [field(t('house'), h('select', { name: 'houseId' }, houses.map((house) =>
+          h('option', { value: house.id, selected: house.id === (entry ? houseOf(entry, houses, tools.year) : state.houseId ?? mainHouseIn(houses, tools.year, tools.currentMonth ?? 11).id) }, house.name))))] : []),
+        ], { icon: personIcon(20) }),
+      ];
+    },
     save: (entry, { elements }) => change(() => {
-      const amount = parseAmount(elements.amount.value);
+      const items = list?.read() ?? [];
+      const amount = parseAmount(elements.amount.value) ?? (items.length ? sum(items.map((item) => item.amount)) : null);
       if (amount === null) throw new Error('invalidAmount');
       const input = { amount, month: Number(elements.month.value), date: elements.date.value || null, description: elements.description.value,
         houseId: elements.houseId?.value ?? entry?.houseId ?? mainHouseIn(houses, tools.year, Number(elements.month.value))?.id ?? null,
         payerId: elements.payerId?.value || null };
       state.lastPurchase = { year, month: input.month };
       markSent(form);
-      return entry ? api.updateFood(year, entry.id, input) : api.addFood(year, input);
-    }, savedMessage(entry, 'food', [elements.description.value, elements.amount.value].filter(Boolean).join(' · '),
+      return entry ? api.updateFood(year, entry.id, input) : api.addFood(year, { ...input, items });
+    }, savedMessage(entry, 'food', [elements.description.value, elements.amount.value || elements.amount.placeholder].filter(Boolean).join(' · '),
       related('paidBy', elements.payerId?.selectedOptions[0]?.textContent), related('house', elements.houseId?.selectedOptions[0]?.textContent))),
     remove: (entry) => change(() => api.removeFood(year, entry.id), removedMessage([entry.description, formatMoney(entry.amount)].filter(Boolean).join(' · '))),
   });
@@ -185,16 +207,20 @@ function foodCard(tools, context, data, previous, now) {
       if (closing && !lines) return h('span', about ? { class: 'has-tip', tabindex: '0', 'data-tip': about } : {}, formatNumber(entry.amount));
       return h('button', {
         type: 'button',
-        class: lines ? 'cell has-receipt' : 'cell',
-        'data-tip': [about, lines && t('seeReceipt')].filter(Boolean).join(' · ') || null,
-        onclick: () => (lines ? receipt(entry) : show(entry)),
+        class: lines ? 'cell opens-list has-receipt' : 'cell opens-list',
+        'data-tip': [about, t(lines ? 'seeReceipt' : 'addReceipt')].filter(Boolean).join(' · '),
+        onclick: () => receipt(entry),
       }, formatNumber(entry.amount));
     })));
 
   return h('section', { class: 'card', id: 'food' },
     h('h2', {}, tableName('food')),
     !closing && [h('p', { class: 'muted' }, t('foodHint')), place],
-    tools.table(tableName('food'), rows, tools.totals(t('allExpenses'), expenseTotals(data.food), expenseTotals(previous.food))));
+    tools.table(tableName('food'), rows, tools.totals(t('allExpenses'), expenseTotals(data.food), expenseTotals(previous.food))),
+    searchPart(context, async (entryYear, entry) => {
+      if (entryYear !== year) await context.selectYear(entryYear);
+      editPurchase(entry);
+    }));
 }
 
 /** The sums of the car, only to read. */
@@ -423,7 +449,7 @@ function forHouse(house, houses, { data, previous, car }) {
 }
 
 export async function expensesView(context) {
-  const { state, now, selectYear, show, closing } = context;
+  const { state, now, show, closing } = context;
   const { houses, contracts, amounts, loans } = closing ?? state.household;
   const { members } = closing ?? state.config;
   const house = houses.length > 1 ? houses.find((item) => item.id === state.houseId) : null;
@@ -458,10 +484,6 @@ export async function expensesView(context) {
       peopleCard(shown, car.cars, context),
       summaryCard(tools, lines, current, before, compareYear),
       foodCard(tools, context, data, previous, now),
-      searchCard(context, async (entryYear, entry) => {
-        if (entryYear !== year) await selectYear(entryYear);
-        editPurchase(entry);
-      }),
       hasCars && carCard(tools, lines, current, before),
       slots.map((slot) => billCard(slot, tools, context, data, previous, tariffs)),
     ]);

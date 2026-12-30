@@ -134,7 +134,9 @@ export function validateItems(input) {
     if (quantity !== null && !(Number.isFinite(quantity) && quantity > 0 && quantity <= 100_000)) throw new ValidationError('invalidItems');
     const unit = item.unit ?? 'un';
     if (!UNITS.includes(unit)) throw new ValidationError('invalidItems');
-    return { name, quantity, unit, price: optional(item.price) ? null : validateAmount(item.price), amount: validateAmount(item.amount) };
+    const vat = item.vat ?? null; // in percentage, and already in the price and in the amount
+    if (vat !== null && !(Number.isFinite(vat) && vat >= 0 && vat <= 100)) throw new ValidationError('invalidItems');
+    return { name, quantity, unit, price: optional(item.price) ? null : validateAmount(item.price), vat, amount: validateAmount(item.amount) };
   });
 }
 

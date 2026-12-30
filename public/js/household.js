@@ -266,20 +266,28 @@ const suppliesOf = (house, contracts, today) => [...new Set(contracts
 
 const tariffsFor = (tariffs, supply, house) => tariffs[supply].filter((tariff) => tariff.houseId === house.id);
 
+const notSold = (houses, today) => houses.filter(({ to }) => !to || to >= today);
+/** The homes without any contract today. */
+export const homesWithoutContracts = ({ houses, contracts }, today) =>
+  notSold(houses, today).filter((house) => isHome(house) && !contracts.some((contract) => contract.houseId === house.id && isCurrent(today)(contract)));
+/** The tariffs that the contracts of today need and do not exist: [{ houseId, supply }]. */
+export const missingTariffs = ({ houses, contracts, tariffs }, today) => notSold(houses, today).flatMap((house) =>
+  suppliesOf(house, contracts, today).filter((supply) => !tariffsFor(tariffs, supply, house).length).map((supply) => ({ houseId: house.id, supply })));
+
 /**
  * What must exist before the bills can be checked, in the order it is added: members, houses, cars, contracts and
  * tariffs. A family without a car says so ("noCar"), which needs members. Tariffs saved before there was a house wait for
  * the first one.
  */
 export function missingSetup({ members, houses, contracts, cars, tariffs, noCar }, today) {
-  const current = houses.filter(({ to }) => !to || to >= today);
+  const current = notSold(houses, today);
   const missing = {
     members: !members.length,
     houses: !current.length,
     cars: !cars.length && !(noCar && members.length),
-    contracts: current.filter(isHome).some((house) => !contracts.some((contract) => contract.houseId === house.id && isCurrent(today)(contract))),
+    contracts: homesWithoutContracts({ houses, contracts }, today).length > 0,
     tariffs: current.length
-      ? current.some((house) => suppliesOf(house, contracts, today).some((supply) => !tariffsFor(tariffs, supply, house).length))
+      ? missingTariffs({ houses, contracts, tariffs }, today).length > 0
       : Object.values(tariffs).every((list) => !list.length),
   };
   return Object.keys(missing).filter((name) => missing[name]);

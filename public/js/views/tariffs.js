@@ -2,7 +2,7 @@
 import { api } from '../api.js';
 import { compareAmounts } from '../budget.js';
 import { h } from '../dom.js';
-import { chosenHouse } from '../household.js';
+import { chosenHouse, missingTariffs } from '../household.js';
 import { formatPercent, formatRate, formatShortDate, t } from '../i18n.js';
 import { PERCENT_FIELDS, SUPPLIES, priceChange, tariffOn, withPeriods } from '../tariffs.js';
 import { actionIcon, billIcon } from '../icons.js';
@@ -24,7 +24,7 @@ function changeBadge(name, now, before) {
 }
 
 /** The tariffs of a supply in one house. Without a house, those that wait for the first one can only be read. */
-function supplyCard(supply, all, houseId, { change, state, now }) {
+function supplyCard(supply, all, houseId, isMissing, { change, state, now }) {
   const saved = all.filter((tariff) => (tariff.houseId ?? null) === houseId);
   const latest = withPeriods(saved.length ? saved : all).at(-1);
   const { fields, optional } = SUPPLIES[supply];
@@ -79,11 +79,12 @@ function supplyCard(supply, all, houseId, { change, state, now }) {
   return h('section', { class: 'card', id: `tariffs-${supply}` },
     h('div', { class: 'page-head' }, h('h2', { class: 'grow' }, name),
       sorted.length > 1 && iconButton('history', 'tariffHistory', openHistory)),
+    isMissing && h('p', { class: 'needs pending' }, t('tariffMissing')),
     houseId && place,
     current
       ? [table([current], { withChanges: state.tariffChanges }),
         next && h('p', { class: 'muted' }, t('nextTariff', { date: formatShortDate(next.from) }))]
-      : h('p', { class: 'muted' }, t('noTariffs')));
+      : !isMissing && h('p', { class: 'muted' }, t('noTariffs')));
 }
 
 export async function tariffsView(context) {
@@ -91,6 +92,7 @@ export async function tariffsView(context) {
   const { houses } = state.household;
   const tariffs = await api.tariffs();
   const house = chosenHouse(houses, state.tariffHouse ?? state.houseId);
+  const missing = missingTariffs({ ...state.household, tariffs }, dateText(context.now)).filter(({ houseId }) => houseId === house?.id).map(({ supply }) => supply);
   const waiting = Object.values(tariffs).some((list) => list.length > 0);
   return h('div', {},
     h('div', { class: 'page-head' }, h('h1', {}, t('tabs.tariffs')),
@@ -102,5 +104,5 @@ export async function tariffsView(context) {
     (house || waiting) && h('label', { class: 'switch' },
       h('input', { type: 'checkbox', id: 'tariff-changes', role: 'switch', checked: state.tariffChanges, onchange: ({ target }) => show({ tariffChanges: target.checked }) }),
       t('tariffChanges')),
-    (house || waiting) && h('div', { class: 'tariff-cards' }, Object.keys(SUPPLIES).map((supply) => supplyCard(supply, tariffs[supply], house?.id ?? null, context))));
+    (house || waiting) && h('div', { class: 'tariff-cards' }, Object.keys(SUPPLIES).map((supply) => supplyCard(supply, tariffs[supply], house?.id ?? null, missing.includes(supply), context))));
 }

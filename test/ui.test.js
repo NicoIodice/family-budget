@@ -62,15 +62,8 @@ test('the interface works from the landing page to the settings', async (t) => {
 
   await t.test('landing page in Portuguese, with every tab', () => {
     assert.equal(document.documentElement.lang, 'pt-PT');
-    assert.deepEqual(texts('nav a'), ['Início', 'Visão Geral', 'Despesas Mensais', 'Tarifas', 'Veículos', 'Despesas Anteriores']);
+    assert.deepEqual(texts('nav a'), ['Início', 'Visão Geral', 'Despesas Mensais', 'Tarifas', 'Veículos']);
     assert.equal(document.querySelectorAll('.stats dd').length, 3);
-  });
-
-  await t.test('tabs still to be built say so', async () => {
-    for (const page of ['previous']) {
-      await go(page);
-      assert.equal($('#view .badge').textContent, 'Em construção');
-    }
   });
 
   await t.test('overview opens on the current year with the trend and only the table of the family', async () => {
@@ -505,12 +498,17 @@ test('the expenses page', async (t) => {
 
   await t.test('shows every table of the current year, empty', () => {
     assert.equal($('#year').value, String(YEAR));
-    assert.deepEqual(texts('#view .card h2'), ['Imóvel', 'Resumo', 'Comida', 'Pesquisar nos talões', 'Luz e gás · Energia Exemplo', 'Água · Águas Exemplo', 'Tv/Net/Voz · Rede Exemplo', 'Condomínio']);
+    assert.deepEqual(texts('#view .card h2'), ['Imóvel', 'Resumo', 'Comida', 'Luz e gás · Energia Exemplo', 'Água · Águas Exemplo', 'Tv/Net/Voz · Rede Exemplo', 'Condomínio']);
     assert.equal(document.querySelectorAll('#food tbody tr').length, 1);
     assert.equal(foodTotal().at(-1), 'Sem dados');
   });
 
   await t.test('purchases have no limit, and can be changed and removed', async () => {
+    const editFirst = () => { // every value opens its shopping list, which leads to the purchase
+      $('#food button.cell').click();
+      assert.match($('dialog').textContent, /ainda não tem produtos/);
+      $('dialog .popup-head button').click();
+    };
     for (let count = 1; count <= 12; count += 1) {
       openForm('food');
       if (count === 2) assert.deepEqual([$('#food-form [name="payerId"]').selectedOptions[0].textContent, $('#food-form [name="month"]').value], ['Ana', '0']); // the month of the last one
@@ -523,13 +521,13 @@ test('the expenses page', async (t) => {
     assert.match($('.toast').textContent, /Nova compra registada.*Pago por: Ana/);
     assert.equal($('#food .status').className, 'status good');
 
-    $('#food button.cell').click();
+    editFirst();
     $('#food-form [name="amount"]').value = '100';
     fire($('#food-form'), 'submit');
     await until(() => foodTotal()[1] === '127,50' && !$('dialog'));
     assert.equal($('#food .status').className, 'status bad');
 
-    $('#food button.cell').click();
+    editFirst();
     pressRemove('food');
     await until(() => foodTotal()[1] === '27,50');
     assert.equal((await food()).length, 11);
@@ -594,7 +592,7 @@ test('tariffs and the estimated bills', async (t) => {
   const reading = (month, water) => store.addReading('water', { houseId, date: `${YEAR}-0${month}-20`, billMonth: `${YEAR}-0${month + 2}`, values: { water } });
 
   await t.test('a tariff is added, and the next one starts with its prices', async () => {
-    assert.match($('#tariffs-water').textContent, /Ainda não há tarifas/);
+    assert.match($('#tariffs-water .pending').textContent, /Faltam as tarifas/);
     openForm('tariff-water');
     const { from, values } = dummyTariff('water', `${YEAR}-01-01`);
     input('from').value = from;
@@ -745,32 +743,34 @@ test('full receipts and the search for an ingredient', async (t) => {
 
   await t.test('lines are optional, and can be added to a purchase', async () => {
     $('#food button.cell').click();
-    [...document.querySelectorAll('#food-form button')].find((item) => item.textContent === 'Adicionar linhas do talão').click();
-    await until(() => document.querySelectorAll('dialog').length === 1); // the popup of the purchase gives way to its receipt
+    $('dialog .popup-head button').click();
+    [...document.querySelectorAll('#food-form button')].find((item) => item.textContent === 'Ver a lista de compras').click();
+    await until(() => document.querySelectorAll('dialog').length === 1); // the popup of the purchase gives way to its list
     assert.equal($('dialog table'), null);
     assert.doesNotMatch($('dialog').textContent, /false|null/);
-    add({ name: 'Maçã <b>', quantity: '1.5', unit: 'kg', price: '2,00', amount: '' });
+    add({ itemName: 'Maçã <b>', itemQuantity: '1.5', itemUnit: 'kg', itemPrice: '2,00', itemVat: '6', itemAmount: '' });
     await until(() => document.querySelectorAll('dialog tbody tr').length === 2);
-    assert.equal((await entry()).items[0].amount, 3);
+    assert.deepEqual([(await entry()).items[0].amount, (await entry()).items[0].vat], [3, 6]);
+    assert.match($('dialog .vat-included').textContent, /6% 0,17/);
     assert.equal($('dialog b'), null);
     assert.match($('dialog .status').textContent, /7,00/);
-    add({ name: 'Pão', amount: '7' });
+    add({ itemName: 'Pão', itemAmount: '7' });
     await until(() => document.querySelectorAll('dialog tbody tr').length === 3);
     assert.equal($('dialog .status'), null);
   });
 
   await t.test('a mistake is explained inside the popup', async () => {
-    add({ name: 'Leite' });
+    add({ itemName: 'Leite' });
     assert.match($('dialog .problem').textContent, /quantidade e o preço/);
     await until(() => true);
-    add({ name: 'Leite', amount: 'x' });
+    add({ itemName: 'Leite', itemAmount: 'x' });
     assert.match($('dialog .problem').textContent, /12,50/);
     assert.equal((await entry()).items.length, 2);
   });
 
   await t.test('a line can be changed and removed', async () => {
     [...document.querySelectorAll('dialog tbody .link')].at(-1).click();
-    line('amount').value = '6';
+    line('itemAmount').value = '6';
     fire($('#receipt-item-form'), 'submit');
     await until(() => $('dialog .status'));
     [...document.querySelectorAll('dialog tbody .link')].at(-1).click();
@@ -799,6 +799,42 @@ test('full receipts and the search for an ingredient', async (t) => {
     await until(() => /Nada encontrado/.test($('#search-results').textContent));
   });
 
+  await t.test('a new purchase can have its shopping list, which gives its amount', async () => {
+    assert.equal($('#food #search').tagName, 'DETAILS'); // the search is in the card of the food
+    openForm('food');
+    const lines = () => [...document.querySelectorAll('#food-form .item-line')];
+    const press = () => [...document.querySelectorAll('#food-form button')].find((item) => item.textContent === 'Adicionar produto').click();
+    const fill = (index, values) => {
+      for (const [name, value] of Object.entries(values)) {
+        const control = lines()[index].querySelector(`[name="${name}"]`);
+        control.value = value;
+        fire(control, 'input');
+      }
+    };
+    const amount = $('#food-form [name="amount"]');
+    press();
+    fill(0, { itemName: 'Arroz', itemQuantity: '2', itemPrice: '1,50', itemVat: '6' });
+    press();
+    fill(1, { itemName: 'Detergente', itemVat: '23' });
+    press(); // an empty line does not count
+    assert.deepEqual([amount.placeholder, amount.required], ['3,00', false]);
+    fire($('#food-form'), 'submit');
+    await until(() => /quantidade e o preço/.test($('dialog .problem').textContent));
+    await until(() => true);
+    fill(1, { itemAmount: '4' });
+    amount.value = '8';
+    fire(amount, 'input');
+    assert.match($('#food-form .status').textContent, /1,00/);
+    amount.value = '';
+    fire(amount, 'input');
+    assert.equal($('#food-form .status').hidden, true);
+    fire($('#food-form'), 'submit');
+    await until(() => !$('dialog'));
+    const { food } = await store.getExpenses(YEAR);
+    assert.deepEqual([food.entries[1].amount, food.entries[1].items.map(({ name, vat, amount: value }) => [name, vat, value])], [7, [['Arroz', 6, 3], ['Detergente', 23, 4]]]);
+    await store.removeFood(YEAR, food.entries[1].id);
+  });
+
   await t.test('a result of another year opens its receipt and its purchase', async () => {
     searchFor({ text: 'maca', year: String(YEAR - 1), month: '', day: '' });
     await until(() => $('#search-results .link'));
@@ -821,6 +857,7 @@ test('the end of a year', async (t) => {
     water = `water-${(await dummyHouse(store)).id}`;
     await store.updateBill(YEAR, 'water', water.slice(6), 4, { amount: null });
     if (complete) {
+      for (const member of await store.getMembers()) await store.updateMember(member.id, { ...member, occupations: ['inactive'] });
       await store.updatePreferences({ noCar: true });
       for (const supply of ['water', 'electricity', 'gas']) await store.addTariff(supply, { houseId: water.slice(6), ...dummyTariff(supply, `${YEAR - 1}-01-01`) });
     }
@@ -842,14 +879,28 @@ test('the end of a year', async (t) => {
 
   await t.test('what the bills depend on comes first, and only the profile can say there is no vehicle', async () => {
     const store = await open(`${YEAR}-12-17`, { complete: false });
-    assert.deepEqual(texts('.notice.setup li'), ['Veículo', 'Tarifas']);
+    assert.deepEqual(texts('.notice.setup li'), ['Receitas dos membros', 'Veículo', 'Tarifas']);
     assert.equal(document.querySelectorAll('.notice').length, 2);
     assert.match(texts('.notice')[1], new RegExp(`${YEAR} está a acabar.*depois de completar`));
     assert.doesNotMatch(texts('.notice')[1], /Valores em falta/);
-    assert.deepEqual(texts('.notice.setup button'), ['Veículo', 'Tarifas']); // only links to what is missing
+    assert.deepEqual(texts('.notice.setup button'), ['Receitas dos membros', 'Veículo', 'Tarifas']); // only links to what is missing
     $('.notice.setup li:last-child .link').click();
     await until(() => $('h1').textContent === 'Tarifas');
-    await go('profile');
+    assert.match($(`#${window.scrolledTo} .pending`).textContent, /Faltam as tarifas/);
+    // The card of the members says, for each one, that it is not known where the revenues come from.
+    $('.notice.setup .link').click();
+    await until(() => window.scrolledTo === 'members');
+    const members = await store.getMembers();
+    assert.equal(document.querySelectorAll('.member .pending:not(button)').length, members.length);
+    assert.match($('.member .pending:not(button)').textContent, /de onde vêm as receitas/);
+    $('.member .pending .link').click();
+    assert.match($('dialog h2').textContent, /Trabalho e receitas/);
+    leaveDialog();
+    for (const member of members) await store.updateMember(member.id, { ...member, occupations: ['unemployed'] });
+    await main.start();
+    await until(() => texts('.notice.setup li').join() === 'Veículo,Tarifas');
+    assert.equal($('.member .pending:not(button)'), null);
+    assert.match($('#cars .pending').textContent, /Falta adicionar o veículo/);
     assert.equal($('#no-car').checked, false);
     $('#no-car').click();
     await until(() => texts('.notice.setup li').join() === 'Tarifas');
@@ -1007,12 +1058,12 @@ test('cards can be moved', async (t) => {
 
   await t.test('with the arrow keys, keeping what is typed in a form', async () => {
     await go('monthly');
-    assert.deepEqual(cards(), ['people', 'summary', 'food', 'search', energy, water, telecom, condominium]);
+    assert.deepEqual(cards(), ['people', 'summary', 'food', energy, water, telecom, condominium]);
     $('#search-text').value = 'pera';
     press(water, 'ArrowUp');
     press(water, 'ArrowUp');
-    assert.deepEqual(cards(), ['people', 'summary', 'food', water, 'search', energy, telecom, condominium]);
-    assert.match($(`#${water} .move`).getAttribute('aria-label'), /Água · Águas Exemplo, posição 4 de 8/);
+    assert.deepEqual(cards(), ['people', 'summary', water, 'food', energy, telecom, condominium]);
+    assert.match($(`#${water} .move`).getAttribute('aria-label'), /Água · Águas Exemplo, posição 3 de 7/);
     assert.equal($('#search-text').value, 'pera');
     await untilSaved('monthly', cards());
   });
@@ -1036,7 +1087,7 @@ test('cards can be moved', async (t) => {
 
   await t.test('and the original order can be restored', async () => {
     choose(water, 'Repor a ordem original');
-    assert.deepEqual(cards(), ['people', 'summary', 'food', 'search', energy, water, telecom, condominium]);
+    assert.deepEqual(cards(), ['people', 'summary', 'food', energy, water, telecom, condominium]);
     await untilSaved('monthly', undefined);
   });
 
@@ -1271,14 +1322,14 @@ test('the profile: members, houses, contracts and cars', async (t) => {
   await t.test('without members there are no houses and no cars to add', async () => {
     assert.equal($('#house-add'), null);
     assert.equal($('#vehicle-add'), null);
-    assert.deepEqual(texts('.needs'), Array(2).fill('Primeiro adicione um membro da família.'));
+    assert.deepEqual(texts('.needs:not(.pending)'), Array(2).fill('Primeiro adicione um membro da família.'));
     for (const name of ['Ana', 'Rui']) {
       open('member');
       $('#member-form input').value = name;
       fire($('#member-form'), 'submit');
       await until(() => texts('#members .member-name').includes(name) && !$('dialog'));
     }
-    assert.equal($('.needs'), null);
+    assert.equal($('.needs:not(.pending)'), null);
   });
 
   await t.test('a member has a gender and a place in the tax return, shown with the name', async () => {

@@ -10,7 +10,6 @@ import { closedNotice, closingView, notices } from './views/closing.js';
 import { expensesView } from './views/expenses.js';
 import { homeView } from './views/home.js';
 import { overviewView } from './views/overview.js';
-import { placeholderView } from './views/placeholder.js';
 import { profileView } from './views/profile.js';
 import { settingsView } from './views/settings.js';
 import { tariffsView } from './views/tariffs.js';
@@ -22,7 +21,6 @@ export const PAGES = {
   monthly: expensesView,
   tariffs: tariffsView,
   car: carView,
-  previous: placeholderView,
   profile: profileView,
   settings: settingsView,
   closing: closingView,

@@ -3,8 +3,7 @@ import { h } from '../dom.js';
 import { formatDate, formatMoney, t } from '../i18n.js';
 import { hasLines, readOverview } from './overview.js';
 
-const CARDS = ['overview', 'monthly', 'tariffs', 'car', 'previous', 'profile', 'settings'];
-const READY = ['overview', 'monthly', 'tariffs', 'car', 'profile', 'settings'];
+const CARDS = ['overview', 'monthly', 'tariffs', 'car', 'profile', 'settings'];
 
 export async function homeView(context) {
   const { state, now } = context;
@@ -20,6 +19,5 @@ export async function homeView(context) {
         h('dd', {}, formatMoney(total(summary[key]))))))),
     h('div', { class: 'tiles' }, CARDS.map((page) => h('section', { class: 'card tile', id: `tile-${page}` },
       h('h2', {}, h('a', { href: `#/${page}` }, t(`tabs.${page}`))),
-      h('p', { class: 'muted' }, t(`about.${page}`)),
-      !READY.includes(page) && h('span', { class: 'badge' }, t('soon'))))));
+      h('p', { class: 'muted' }, t(`about.${page}`))))));
 }

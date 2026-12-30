@@ -12,7 +12,7 @@ import { chargeTiles, openNewCharge, openTarget, unassignedNote, yearPart } from
 import { related, removedMessage, savedMessage } from './messages.js';
 import { pictureButton, pictureField } from './pictures.js';
 import { houseTile, isGone, linkTiles, vehicleTile } from './tiles.js';
-import { workButton, workFields } from './work.js';
+import { workButton, workFields, workNotice } from './work.js';
 
 /** The fields of a member. What is not known yet can be left for later. */
 const memberFields = (member, picture, work) => {
@@ -44,7 +44,7 @@ const memberPart = (key, tiles, extra) => h('section', { class: `member-part ${k
   h('h4', {}, t(key), extra), tiles.length ? h('div', { class: 'minis' }, tiles) : h('p', { class: 'muted' }, t(`nothingYet.${key}`)));
 
 /** Who the member is, what they have and what they are in charge of, kept apart. */
-function memberRow(member, { picture, edit, leave, addCharge, belongings, charges, part, work }) {
+function memberRow(member, { picture, edit, leave, addCharge, belongings, charges, part, work, notice }) {
   const about = [member.taxRole && t(`taxRoles.${member.taxRole}`), member.nif && `${t('nif')}: ${formatNif(member.nif)}`].filter(Boolean).join(' · ');
   return h('li', { class: 'item member', 'data-member': member.id },
     h('div', { class: 'member-head' },
@@ -52,6 +52,7 @@ function memberRow(member, { picture, edit, leave, addCharge, belongings, charge
       h('div', { class: 'grow' }, h('h3', {}, h('span', { class: 'member-name' }, member.name), genderSymbol(member)), about && h('p', { class: 'muted' }, about)),
       h('span', { class: 'actions' },
         work, iconButton('add', 'addCharge', addCharge), iconButton('edit', 'edit', () => edit(member)), iconButton('remove', 'removeMember', () => leave(member), 'danger'))),
+    notice,
     h('div', { class: 'member-parts' }, memberPart('belongings', belongings), memberPart('charges', charges, part)));
 }
 
@@ -139,9 +140,9 @@ export function membersCard(context, catalog) {
     current.length
       ? h('ul', { class: 'members' }, current.map((member) => memberRow(member, {
         edit: show, leave, picture: pictureFor(member), addCharge: () => openNewCharge(member, context, catalog),
-        belongings: belongingsOf(member), charges: chargeTiles(member, context, catalog), part: yearPart(member, context), work: workButton(member, context),
+        belongings: belongingsOf(member), charges: chargeTiles(member, context, catalog), part: yearPart(member, context), work: workButton(member, context), notice: workNotice(member, context),
       })))
-      : h('p', {}, t('noMembers')),
+      : h('p', { class: 'needs pending' }, t('noMembers')),
     place,
     former.length > 0 && fold('member-history', { id: 'member-history', icon: actionIcon('history', 22), title: t('memberHistory', { count: former.length }), level: 'h3' },
       h('p', { class: 'muted' }, t('memberHistoryHint')),

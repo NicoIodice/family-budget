@@ -5,7 +5,7 @@ import { errorText, t } from './i18n.js';
 /** The fields of each error. An error such as "invalidPrice" is of the field "price", without being here. */
 const FIELDS = {
   duplicateName: ['name'], invalidHouse: ['name'], duplicateHouse: ['name'], duplicateNif: ['nif'], duplicateTaxRole: ['taxRole'], propertyTypeMissing: ['type'], residentMissing: ['residents'],
-  invalidPropertyValue: ['initialValue', 'taxValue', 'purchasePrice'], invalidDebt: ['debt', 'repaid'], repaidTooMuch: ['repaid'], duplicateRepayment: ['date'], repaymentDate: ['date'], invalidAmount: ['amount', 'insuranceAmount', 'condominiumAmount', 'base', 'socialSecurityRate', 'deductions', 'mealRate', 'holidayBonus', 'christmasBonus', 'prize'], amountMissing: ['amount'],
+  invalidPropertyValue: ['initialValue', 'taxValue', 'purchasePrice'], invalidDebt: ['debt', 'repaid'], repaidTooMuch: ['repaid'], duplicateRepayment: ['date'], repaymentDate: ['date'], invalidAmount: ['amount', 'insuranceAmount', 'condominiumAmount', 'base', 'socialSecurityRate', 'deductions', 'mealRate', 'holidayBonus', 'christmasBonus', 'prize', 'itemPrice', 'itemAmount'], amountMissing: ['amount'],
   invalidDate: ['from', 'to', 'date', 'nextFrom', 'condominiumFrom', 'condominiumTo', 'chargesFrom', 'endedOn'], invalidMonth: ['month', 'billMonth', 'from', 'to', 'salaryFrom', 'salaryTo'],
   duplicateAmount: ['from'], duplicateIncome: ['from'], duplicateSalary: ['salaryFrom'], invalidMunicipalHoliday: ['municipalDay', 'municipalMonth'], loneOccupation: ['occupations'], salaryStillOpen: ['occupations'], duplicateCondominium: ['condominiumFrom'], invalidPeriod: ['to', 'condominiumTo', 'salaryTo'], invalidContract: ['provider', 'insurer'], duplicateContract: ['from', 'nextFrom'], separateBills: ['from', 'nextFrom'], holderMissing: ['holderId'], duplicatePhone: ['phone'], invalidLink: ['linkedTo'],
   invalidShares: ['payer', 'share-'], payerMissing: ['payer'], noCondominiumHouse: ['kind'], chargeBeforeLast: ['from'], duplicateCharge: ['from'], endDateMissing: ['to'], invalidEnd: ['to'], unpaidBills: ['to'],
@@ -14,7 +14,7 @@ const FIELDS = {
   invalidCar: ['make', 'model'], vehicleKindMissing: ['vehicleKind', 'electrification'], carOwnerMissing: ['ownerId'], invalidCarYear: ['year'],
   petrolAndDiesel: ['fuels'], hybridNeedsFuel: ['fuels'], gasNeedsFuel: ['fuels'], carFuelMissing: ['fuels'], fuelInUse: ['fuels', 'lpgSince'], electricTooOld: ['electrification', 'year'], invalidLpgYear: ['lpgSince'],
   plateTooOld: ['plate'], duplicatePlate: ['plate'], invalidRegistrationDate: ['registeredOn'], partsNeedKm: ['km'], invalidCostType: ['type'],
-  invalidItems: ['name', 'quantity', 'price', 'amount'], itemAmountMissing: ['amount'], duplicateReading: ['billMonth'], duplicateTariff: ['from'],
+  invalidItems: ['itemName', 'itemQuantity', 'itemPrice', 'itemAmount'], itemAmountMissing: ['itemAmount'], duplicateReading: ['billMonth'], duplicateTariff: ['from'],
 };
 /** Any number of the form can be the wrong one. */
 const NUMBERS = ['invalidReading', 'invalidTariff'];
@@ -35,7 +35,7 @@ function fieldsOf(dialog, code) {
   const found = NUMBERS.includes(code) ? shown.filter(({ type }) => ['text', 'number'].includes(type))
     : shown.filter(({ name }) => names.some((item) => item === name || (item.endsWith('-') && name.startsWith(item))));
   // With several, only those that are clearly wrong.
-  const wrong = found.filter((control) => (control.value === '' ? control.required || code.endsWith('Incomplete') : WITH_NUMBERS.includes(code) && control.type === 'text' && control.name !== 'name' && !isNumber(control.value)));
+  const wrong = found.filter((control) => (control.value === '' ? control.required || code.endsWith('Incomplete') : WITH_NUMBERS.includes(code) && control.type === 'text' && control.name !== 'itemName' && !isNumber(control.value)));
   return wrong.length || NUMBERS.includes(code) ? wrong : found;
 }
 

@@ -68,5 +68,5 @@ A bug fix starts with a test that fails. Layout and colours are not covered by t
 ## Adding a page
 
 1. Create the view in `public/js/views/`.
-2. Register it in `PAGES` in `public/js/main.js`, replacing `placeholderView`, and add it to `READY` in `public/js/views/home.js`.
+2. Register it in `PAGES` in `public/js/main.js`, and add it to `CARDS` in `public/js/views/home.js`.
 3. Add its texts and tests, and look at it with a narrow window.

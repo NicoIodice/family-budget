@@ -204,23 +204,28 @@ test('the lines of a receipt are saved with the purchase, and stay when it is ed
   const { url } = await startApp(t);
   const { id } = await (await send(`${url}/api/expenses/2030/food`, 'POST', { month: 0, amount: 5 })).json();
   assert.deepEqual(await (await fetch(`${url}/api/receipts`)).json(), []);
-  const items = [{ name: ' Arroz ', quantity: 2, unit: 'un', price: 3, amount: 6 }, { name: 'Desconto', amount: -1 }];
+  const items = [{ name: ' Arroz ', quantity: 2, unit: 'un', price: 3, vat: 6, amount: 6 }, { name: 'Desconto', amount: -1 }];
   const route = `${url}/api/expenses/2030/food/${id}/items`;
   assert.equal((await send(route, 'PUT', { items })).status, 200);
   await send(`${url}/api/expenses/2030/food/${id}`, 'PUT', { month: 1, amount: 5 });
   const [receipt] = await (await fetch(`${url}/api/receipts`)).json();
   assert.deepEqual([receipt.year, receipt.month], [2030, 1]);
   assert.deepEqual(receipt.items, [
-    { name: 'Arroz', quantity: 2, unit: 'un', price: 3, amount: 6 }, { name: 'Desconto', quantity: null, unit: 'un', price: null, amount: -1 },
+    { name: 'Arroz', quantity: 2, unit: 'un', price: 3, vat: 6, amount: 6 }, { name: 'Desconto', quantity: null, unit: 'un', price: null, vat: null, amount: -1 },
   ]);
   for (const [body, error] of [
     [{}, 'invalidItems'], [{ items: [{ amount: 1 }] }, 'invalidItems'], [{ items: [{ name: 'x' }] }, 'invalidAmount'],
-    [{ items: [{ name: 'x', amount: 1, unit: 'm' }] }, 'invalidItems'], [{ items: [{ name: 'x', amount: 1, quantity: 0 }] }, 'invalidItems'],
+    [{ items: [{ name: 'x', amount: 1, unit: 'm' }] }, 'invalidItems'], [{ items: [{ name: 'x', amount: 1, quantity: 0 }] }, 'invalidItems'], [{ items: [{ name: 'x', amount: 1, vat: 101 }] }, 'invalidItems'],
   ]) {
     const response = await send(route, 'PUT', body);
     assert.deepEqual([response.status, (await response.json()).error], [400, error]);
   }
   assert.equal((await send(`${url}/api/expenses/2030/food/other/items`, 'PUT', { items })).status, 404);
+  // A new purchase can come with its list, and nothing is saved when the list is wrong.
+  const added = await (await send(`${url}/api/expenses/2031/food`, 'POST', { month: 0, amount: 5, items })).json();
+  assert.deepEqual(added.items.map(({ name, vat }) => [name, vat]), [['Arroz', 6], ['Desconto', null]]);
+  assert.equal((await send(`${url}/api/expenses/2031/food`, 'POST', { month: 0, amount: 5, items: [{ amount: 1 }] })).status, 400);
+  assert.equal((await (await fetch(`${url}/api/expenses/2031`)).json()).food.entries.length, 1);
 });
 
 test('closing a year opens the next one with the same lines and values', async (t) => {

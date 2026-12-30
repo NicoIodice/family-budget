@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import {
   average, billMonth, compareAverages, expenseTotals, itemTotals, missingData, monthlyTotals, yearsToChoose,
   budgetMonth, managedMonth, managedYear, monthsSoFar, monthsToCheck, parseAmount, searchItems,
-  sum, summarise, withConsumption, yearEnd,
+  sum, summarise, vatOfItems, withConsumption, yearEnd,
 } from '../public/js/budget.js';
 import { axisTicks, trendTicks } from '../public/js/chart.js';
 import { dummyYear } from './helpers/dummy.js';
@@ -116,6 +116,11 @@ test('ingredients are found by word and by date of purchase', () => {
   assert.deepEqual(names({ month: 3, day: 5 }).length, 3);
   assert.deepEqual(names({ text: 'maçã', day: 6 }), []);
   assert.deepEqual(itemTotals(searchItems(receipts, { text: 'maçã' })), { amount: 12.5, quantities: { kg: 4.5, un: 1 }, purchases: 3 });
+});
+
+test('the VAT of a shopping list is taken out of the amounts, by rate', () => {
+  assert.deepEqual(vatOfItems([{ amount: 12.3, vat: 23 }, { amount: 5, vat: 6 }, { amount: 5.6, vat: 6 }, { amount: 4, vat: 0 }, { amount: 9, vat: null }]), [{ rate: 6, amount: 0.6 }, { rate: 23, amount: 2.3 }]);
+  assert.deepEqual(vatOfItems([]), []);
 });
 
 test('a year can be closed once it is over, and is checked in its last 15 days', () => {

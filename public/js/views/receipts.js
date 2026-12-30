@@ -1,19 +1,94 @@
-// The full receipt of a purchase in a popup, and the search for an ingredient in every receipt.
+// The shopping list of a purchase (the lines of its receipt), to see in a popup or to type with a new purchase, and the search for an ingredient in every receipt.
 import { api } from '../api.js';
-import { MONTHS, UNITS, itemTotals, parseAmount, searchItems, sum } from '../budget.js';
+import { MONTHS, UNITS, VAT_RATES, itemTotals, parseAmount, searchItems, sum, vatOfItems } from '../budget.js';
 import { h } from '../dom.js';
 import { errorText, formatCount, formatMoney, formatNumber, formatShortDate, monthName, t } from '../i18n.js';
 import { actionIcon } from '../icons.js';
 import { showProblem } from '../problems.js';
-import { asList, button, field, itemForm } from './forms.js';
+import { asList, button, field, fold, iconButton, itemForm, section } from './forms.js';
 import { openFrame } from './popup.js';
 
 const about = (entry) => [entry.date && formatShortDate(entry.date), entry.description].filter(Boolean).join(' · ');
 const quantity = (item) => (item.quantity === null ? '–' : `${formatCount(item.quantity)} ${t(`itemUnits.${item.unit}`)}`);
 const unitPrice = (item) => item.price ?? (item.quantity ? item.amount / item.quantity : null);
 
+const percent = (rate) => `${formatCount(rate)}%`;
+
+/** The fields of a line. Their names are not those of the purchase, because both can be in the same form. */
+const itemFields = (item, { required = false } = {}) => [
+  field(t('product'), h('input', { name: 'itemName', required, maxlength: 120, autocomplete: 'off', value: item?.name }), 'wide'),
+  field(t('quantity'), h('input', { type: 'number', name: 'itemQuantity', min: 0, step: 'any', value: item?.quantity })),
+  field(t('unit'), h('select', { name: 'itemUnit' }, UNITS.map((unit) =>
+    h('option', { value: unit, selected: unit === (item?.unit ?? 'un') }, t(`itemUnits.${unit}`))))),
+  field(t('unitPrice'), h('input', { name: 'itemPrice', autocomplete: 'off', value: item && item.price !== null ? formatNumber(item.price) : null })),
+  field(t('vat'), h('select', { name: 'itemVat' }, h('option', { value: '' }, '–'), [...new Set([...VAT_RATES, item?.vat ?? VAT_RATES[0]])].map((rate) =>
+    h('option', { value: rate, selected: rate === item?.vat }, percent(rate))))),
+  field(t('amount'), h('input', { name: 'itemAmount', autocomplete: 'off', placeholder: t('calculated'), value: item ? formatNumber(item.amount) : null })),
+];
+
+/** The line typed in the fields inside an element. The amount can come from the quantity and the price. */
+function readItem(element) {
+  const value = (name) => element.querySelector(`[name="${name}"]`).value.trim();
+  const count = value('itemQuantity') === '' ? null : Number(value('itemQuantity'));
+  const price = parseAmount(value('itemPrice'));
+  const amount = parseAmount(value('itemAmount')) ?? (count !== null && price !== null ? sum([count * price]) : null);
+  if (amount === null) throw new Error('itemAmountMissing');
+  return { name: value('itemName'), quantity: count, unit: value('itemUnit'), price, vat: value('itemVat') === '' ? null : Number(value('itemVat')), amount };
+}
+
 /**
- * Opens the receipt of a purchase. editPurchase is called with the purchase to change its amount or date. In a closed
+ * The shopping list of a purchase that is being typed: { part, read, total }. Lines left empty do not count. onchange() is
+ * called when the list changes, and total() is null while there is nothing in it.
+ */
+export function shoppingList(onchange) {
+  const lines = h('div', { class: 'item-lines' });
+  const typed = () => [...lines.children].filter((line) => [...line.querySelectorAll('input')].some(({ value }) => value.trim() !== ''));
+  const add = () => {
+    const line = h('div', { class: 'item-line', role: 'group', 'aria-label': t('product') }, h('div', { class: 'fields' }, itemFields()),
+      iconButton('remove', 'removeItem', () => { line.remove(); onchange(); }));
+    lines.append(line);
+    line.querySelector('input').focus();
+  };
+  lines.addEventListener('input', ({ target }) => {
+    const line = target.closest('.item-line');
+    const [quantity, price, amount] = ['itemQuantity', 'itemPrice', 'itemAmount'].map((name) => line.querySelector(`[name="${name}"]`));
+    let result = null;
+    try {
+      result = quantity.value && price.value ? sum([Number(quantity.value) * parseAmount(price.value)]) : null;
+    } catch { /* it is still being typed */ }
+    amount.placeholder = result === null ? t('calculated') : formatNumber(result);
+    onchange();
+  });
+  lines.addEventListener('keydown', (event) => { // the whole purchase is not saved in the middle of its list
+    if (event.key !== 'Enter' || !event.target.matches('input')) return;
+    event.preventDefault();
+    add();
+  });
+  return {
+    part: section(t('receipt'), [h('p', { class: 'muted full' }, t('shoppingHint')), h('div', { class: 'full' }, lines, button('addItem', add))], { icon: actionIcon('document', 20) }),
+    read: () => typed().map((line) => {
+      const item = readItem(line);
+      if (!item.name) throw new Error('invalidItems');
+      return item;
+    }),
+    total() {
+      const amounts = typed().flatMap((line) => {
+        try {
+          return [readItem(line).amount];
+        } catch {
+          return []; // it is still being typed
+        }
+      });
+      return amounts.length ? sum(amounts) : null;
+    },
+  };
+}
+
+/** What is wrong between a purchase and its list, or nothing. */
+export const differenceText = (amount, total) => (sum([amount, -total]) === 0 ? null : t('receiptDifference', { amount: formatMoney(sum([amount, -total])) }));
+
+/**
+ * Opens the shopping list of a purchase. editPurchase is called with the purchase to change its amount or date. In a closed
  * year it can only be read.
  */
 export function openReceipt(year, purchase, { change, state }, editPurchase) {
@@ -21,7 +96,7 @@ export function openReceipt(year, purchase, { change, state }, editPurchase) {
   const closed = state.config.closedYears.includes(year);
   const { dialog, body, close } = openFrame({
     id: 'receipt', title: t('receipt'), about: [about(entry), formatMoney(entry.amount)].filter(Boolean).join(' · '), icon: actionIcon('basket', 22), size: 'wide',
-    tools: !closed && button('editPurchase', () => { close(); editPurchase(entry); }),
+    tools: !closed && iconButton('edit', 'editPurchase', () => { close(); editPurchase(entry); }),
   });
 
   const save = (items) => change(async () => { entry = await api.saveReceipt(year, entry.id, items); }).then((saved) => saved && draw());
@@ -32,21 +107,10 @@ export function openReceipt(year, purchase, { change, state }, editPurchase) {
       id: 'receipt-item',
       addLabel: 'addItem',
       alwaysOpen: true,
-      build: (item) => [
-        field(t('product'), h('input', { name: 'name', required: true, maxlength: 120, autocomplete: 'off', value: item?.name }), 'wide'),
-        field(t('quantity'), h('input', { type: 'number', name: 'quantity', min: 0, step: 'any', value: item?.quantity })),
-        field(t('unit'), h('select', { name: 'unit' }, UNITS.map((unit) =>
-          h('option', { value: unit, selected: unit === (item?.unit ?? 'un') }, t(`itemUnits.${unit}`))))),
-        field(t('unitPrice'), h('input', { name: 'price', autocomplete: 'off', value: item && item.price !== null ? formatNumber(item.price) : null })),
-        field(t('amount'), h('input', { name: 'amount', autocomplete: 'off', placeholder: t('calculated'), value: item ? formatNumber(item.amount) : null })),
-      ],
-      save: (item, { elements }) => {
+      build: (item) => itemFields(item, { required: true }),
+      save: (item, form) => {
         try {
-          const count = elements.quantity.value === '' ? null : Number(elements.quantity.value);
-          const price = parseAmount(elements.price.value);
-          const amount = parseAmount(elements.amount.value) ?? (count !== null && price !== null ? sum([count * price]) : null);
-          if (amount === null) throw new Error('itemAmountMissing');
-          const next = { name: elements.name.value, quantity: count, unit: elements.unit.value, price, amount };
+          const next = readItem(form);
           return save(item ? items.map((other) => (other === item ? next : other)) : [...items, next])
             .then(() => dialog.querySelector('form input')?.focus());
         } catch (error) {
@@ -58,18 +122,21 @@ export function openReceipt(year, purchase, { change, state }, editPurchase) {
     });
 
     const total = sum(items.map((item) => item.amount));
-    const difference = sum([entry.amount, -total]);
+    const difference = items.length > 0 && differenceText(entry.amount, total);
+    const vat = vatOfItems(items);
     body.replaceChildren(...[
-      items.length > 0 && difference !== 0 && h('p', { class: 'status warning' }, t('receiptDifference', { amount: formatMoney(difference) })),
+      difference && h('p', { class: 'status warning' }, difference),
+      !items.length && h('p', { class: 'muted' }, t('noItems')),
       items.length > 0 && asList(h('div', { class: 'table-scroll', tabindex: '0', role: 'region', 'aria-label': t('receipt') },
         h('table', {},
-          h('thead', {}, h('tr', {}, ['product', 'quantity', 'unitPrice', 'amount'].map((key) => h('th', { scope: 'col' }, t(key))))),
+          h('thead', {}, h('tr', {}, ['product', 'quantity', 'unitPrice', 'vat', 'amount'].map((key) => h('th', { scope: 'col' }, t(key))))),
           h('tbody', {},
             items.map((item) => h('tr', {},
               h('th', { scope: 'row' }, closed ? item.name : h('button', { type: 'button', class: 'link', 'data-tip': t('edit'), onclick: ({ target }) => show(item, target.closest('tr')) }, item.name)),
-              h('td', {}, quantity(item)), h('td', {}, formatNumber(unitPrice(item))),
+              h('td', {}, quantity(item)), h('td', {}, formatNumber(unitPrice(item))), h('td', {}, (item.vat ?? null) === null ? '–' : percent(item.vat)),
               h('td', { class: item.amount < 0 && 'negative' }, formatNumber(item.amount)))),
-            h('tr', { class: 'result' }, h('th', { scope: 'row' }, t('allExpenses')), h('td', { colspan: 2 }), h('td', {}, formatNumber(total))))))),
+            h('tr', { class: 'result' }, h('th', { scope: 'row' }, t('allExpenses')), h('td', { colspan: 3 }), h('td', {}, formatNumber(total))))))),
+      vat.length > 0 && h('p', { class: 'muted vat-included' }, `${t('vatIncluded')}: `, vat.map(({ rate, amount }) => `${percent(rate)} ${formatMoney(amount)}`).join(' · ')),
       !closed && place,
     ].filter(Boolean));
   }
@@ -81,7 +148,7 @@ const SHOWN = 300;
 let search = null; // the last search, so that it is still there after a change
 
 /** Finds an ingredient in every receipt, for a year, a month or a day. */
-export function searchCard(context, editPurchase) {
+export function searchPart(context, editPurchase) {
   const results = h('div', { id: 'search-results' });
 
   async function run() {
@@ -126,8 +193,7 @@ export function searchCard(context, editPurchase) {
       button('clear', () => { search = null; context.show({}); })));
   if (search) run().catch(() => {});
 
-  return h('section', { class: 'card', id: 'search' },
-    h('h2', {}, t('searchReceipts')),
+  return fold('search', { id: 'search', icon: actionIcon('search', 22), title: t('searchReceipts'), level: 'h3' },
     h('p', { class: 'muted' }, t('searchHint')),
     form, results);
 }

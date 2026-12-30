@@ -2,13 +2,13 @@
 import { api } from '../api.js';
 import { parseAmount } from '../budget.js';
 import { h } from '../dom.js';
-import { ADDRESS_TEXTS, BUILDING_TYPES, OLDEST_MATRIX_YEAR, OWNERSHIPS, PLACES, PROPERTY_TYPES, TAX_TEXTS, TAX_VALUES, houseStatus, isHome, isInPortugal, placeOptions } from '../household.js';
+import { ADDRESS_TEXTS, BUILDING_TYPES, OLDEST_MATRIX_YEAR, OWNERSHIPS, PLACES, PROPERTY_TYPES, TAX_TEXTS, TAX_VALUES, homesWithoutContracts, houseStatus, isHome, isInPortugal, placeOptions } from '../household.js';
 import { formatMoney, formatNumber, formatShortDate, t } from '../i18n.js';
 import { actionIcon, billIcon, houseIcon } from '../icons.js';
 import { currentMembers } from '../members.js';
 import { comboInput, dateInput } from '../popups.js';
 import { amountKindsShown, amountsOf } from './amounts.js';
-import { contractsOf, period } from './charges.js';
+import { contractsOf, dateText, period } from './charges.js';
 import { condominiumFields, condominiumNotice, condominiumOf } from './condominium.js';
 import { checkbox, checked, factList, field, fold, iconButton, itemForm, markSent, needs, options, section, star } from './forms.js';
 import { related, savedMessage } from './messages.js';
@@ -187,14 +187,18 @@ export function housesCard(context, catalog, districts) {
     }, savedMessage(house, 'house', elements.name.value.trim(), elements.ownership.value !== 'rented' && related('houseOwners', namesIn(form, 'owners')),
       elements.ownership.value !== 'letOut' && related(isHome({ type: elements.type.value, ownership: elements.ownership.value }) ? 'residents' : 'users', namesIn(form, 'residents')))),
   });
+  const today = dateText(context.now);
+  const withoutContracts = homesWithoutContracts(state.household, today);
   return h('section', { class: 'card', id: 'houses' },
     h('h2', {}, t('houses')),
     h('p', { class: 'muted' }, t('housesHint')),
+    members.length > 0 && !houses.some(({ to }) => !to || to >= today) && h('p', { class: 'needs pending' }, t('houseMissing')),
     houses.map((house) => h('article', { class: `item house ${houseClass(house, context.now)}`, id: `house-${house.id}`, 'data-house': house.id, tabindex: '-1' },
       h('div', { class: 'about' },
         h('div', { class: 'item-head' }, pictureButton('houses', house, houseIcon(houseStatus(house), 30), context), h('h3', { class: 'grow' }, house.name),
           h('span', { class: 'status house-status' }, t(`houseStatuses.${houseStatus(house)}`)),
           iconButton('edit', 'edit', ({ target }) => show(house, target.closest('.about')))),
+        withoutContracts.includes(house) && h('p', { class: 'needs pending' }, t('contractsMissing')),
         condominiumNotice(house, context),
         house.description && h('p', {}, house.description),
         h('p', { class: 'muted' }, houseDetails(house)),

@@ -64,12 +64,12 @@ The lists of companies and vehicle models are in `server/catalog/`. After changi
 ```json
 [{
   "source": "gmail:<message id>", "date": "2030-01-05", "description": "Shop", "amount": 3.5,
-  "items": [{ "name": "Rice", "quantity": 2, "unit": "un", "price": 2, "amount": 4 }, { "name": "Discount", "amount": -0.5 }]
+  "items": [{ "name": "Rice", "quantity": 2, "unit": "un", "price": 2, "vat": 6, "amount": 4 }, { "name": "Discount", "amount": -0.5 }]
 }]
 ```
 
 - `source` identifies the receipt, so the same one is never added twice.
-- `unit` is `un`, `kg` or `l`. `quantity`, `unit` and `price` are optional, and discounts are negative lines.
+- `unit` is `un`, `kg` or `l`. `quantity`, `unit`, `price` and `vat` (the rate in percentage, already in the price) are optional, and discounts are negative lines.
 - Add `year` and `month` (1 to 12) when the purchase counts for another month than its date.
 - Add `payerId` (the id of a member) when it was not paid by taxpayer A.
 - A purchase typed before, with the same amount and day and no lines, gets the lines instead of being repeated.

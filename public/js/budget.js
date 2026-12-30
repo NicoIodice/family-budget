@@ -75,6 +75,15 @@ export function expenseTotals({ entries, months }) {
 
 /** Units of the lines of a receipt. */
 export const UNITS = ['un', 'kg', 'l'];
+/** The rates of VAT in mainland Portugal. A line can have another one. */
+export const VAT_RATES = [6, 13, 23, 0];
+
+/** The VAT that is already in the amounts of the lines of a receipt, by rate: [{ rate, amount }]. Lines without a rate are left out. */
+export function vatOfItems(items) {
+  const rates = Object.groupBy(items.filter(({ vat }) => vat), ({ vat }) => vat);
+  return Object.entries(rates).map(([rate, own]) => ({ rate: Number(rate), amount: sum([sum(own.map(({ amount }) => amount)) * rate / (100 + Number(rate))]) }))
+    .toSorted((a, b) => a.rate - b.rate);
+}
 
 /** A text without accents and capitals, to compare it with what was typed. */
 export const plain = (text) => text.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();

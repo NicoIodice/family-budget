@@ -116,6 +116,13 @@ function openWork({ id, name }, context) {
   });
 }
 
+/** What is missing about the revenues of a member, with the way to define it. */
+export function workNotice(member, context) {
+  const missing = missingOf(member, context);
+  return missing && h('p', { class: 'needs pending' }, t(missing === 'work' ? 'originMissing' : `${missing}Missing`), ' ',
+    h('button', { type: 'button', class: 'link', onclick: () => openWork(member, context) }, t('complete')));
+}
+
 /** The drawing that opens what a member lives on. It is marked while that is not known. */
 export function workButton(member, context) {
   const isMissing = Boolean(missingOf(member, context));

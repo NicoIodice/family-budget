@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { METERS, sum } from '../public/js/budget.js';
+import { METERS, archivableYears, sum } from '../public/js/budget.js';
 import { contributions, pendingBills } from '../public/js/charges.js';
 import { BILL_KINDS, MEMBER_CONTRACTS, emptyBills, placeOf, slotKey } from '../public/js/household.js';
 import { usualPayer } from '../public/js/members.js';
@@ -26,7 +26,7 @@ function upgradeFood(saved) {
  * Each document is kept apart, and what belongs to a year is in the folder of that year:
  *   household/<list>                     what the family has: members, properties, contracts, amounts, vehicles, charges, incomes, salaries and vacations
  *   images/<list>/<id>_<version>         the picture of a member, a property or a vehicle
- *   settings/budget                      line ownership, closed years and answers to the notices
+ *   settings/budget                      line ownership, closed years, years in the archive and answers to the notices
  *   settings/application                 language, look and order of the cards
  *   catalog/<list>                       the companies and vehicles offered in the forms
  *   tariffs/<supply>                     the prices of water, electricity or gas, with the date each started
@@ -147,9 +147,9 @@ export function createStore(adapter) {
   /** The settings of the budget and of the application, with the members of the household. */
   async function getConfig() {
     const [budget, application, members] = await Promise.all([storage.read('settings/budget'), storage.read('settings/application'), household.getMembers()]);
-    const { owners, closedYears, noCar, tariffsChecked } = budgetOf(budget);
+    const { owners, closedYears, archivedYears, noCar, tariffsChecked } = budgetOf(budget);
     const { language, theme, accent, messageTime, cards } = applicationOf(application);
-    return { members, owners, closedYears, preferences: { language, theme, accent, messageTime, cards, noCar, tariffsChecked } };
+    return { members, owners, closedYears, archivedYears, preferences: { language, theme, accent, messageTime, cards, noCar, tariffsChecked } };
   }
 
   const updateFood = async (year, change) => {
@@ -162,9 +162,9 @@ export function createStore(adapter) {
   /** The years with purchases, bills or costs of a car. */
   const listExpenseYears = () => yearsWith(storage, /^(food|bills-[a-z]+|vehicle-[a-z]+)$/);
 
-  /** Every purchase of every year, with the budget year it belongs to. */
-  async function listFood() {
-    const years = await yearsWith(storage, /^food$/);
+  /** Every purchase of every year, or without some years, with the budget year it belongs to. */
+  async function listFood(without = []) {
+    const years = (await yearsWith(storage, /^food$/)).filter((year) => !without.includes(year));
     const tables = await Promise.all(years.map(readFood));
     return tables.flatMap((table, index) => table.entries.map((entry) => ({ year: years[index], ...entry })));
   }
@@ -269,12 +269,29 @@ export function createStore(adapter) {
       return result;
     }),
 
+    /**
+     * Says which years are in the archive. It is only a mark: nothing is moved, so what is calculated with every year, such as
+     * the parts of a vehicle to change, stays the same. Those years are left out of the comparisons and of the searches.
+     */
+    archiveYears: (input, now) => exclusive(async () => {
+      const [config, years, expenseYears] = await Promise.all([getConfig(), yearsWith(storage, /^overview$/), listExpenseYears()]);
+      const allowed = archivableYears({ config, years, expenseYears }, now);
+      if (!Array.isArray(input) || !input.every((year) => allowed.includes(year))) throw new ValidationError('cannotArchive', 409);
+      return updateBudget((data) => {
+        data.archivedYears = [...new Set(input)].sort();
+        return { archivedYears: data.archivedYears };
+      });
+    }),
+
     getClosing: (year) => storage.read(`years/${year}/closing`),
 
     listExpenseYears,
 
-    /** The purchases that have the lines of their receipt. */
-    listReceipts: async () => (await listFood()).filter((entry) => entry.items.length > 0),
+    /** The years with a folder, whatever it has. */
+    listFolders: () => yearsWith(storage, /./),
+
+    /** The purchases that have the lines of their receipt. Those in the archive are only read when they are asked for. */
+    listReceipts: async ({ archive = false } = {}) => (await listFood(archive ? [] : (await getConfig()).archivedYears)).filter((entry) => entry.items.length > 0),
 
     /**
      * The purchases and bills of a year, and the readings of every year because consumption continues. Bills and

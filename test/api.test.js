@@ -16,6 +16,21 @@ test('an empty data folder gives the defaults', async (t) => {
   assert.equal(state.config.preferences.language, 'pt-PT');
 });
 
+test('years go to the archive without moving anything, and their receipts are only read when asked for', async (t) => {
+  const { url, store } = await startApp(t, { members: ['Ana'], today: '2030-09-15' });
+  const receipt = (year) => store.addFood(year, { month: 0, amount: 1, description: '', items: [{ name: 'Arroz', amount: 1 }] });
+  for (const year of [2028, 2029, 2030]) await receipt(year);
+  const years = async (query = '') => (await (await fetch(`${url}/api/receipts${query}`)).json()).map(({ year }) => year);
+  const archived = await send(`${url}/api/archive`, 'PUT', { years: [2029, 2028] });
+  assert.deepEqual(await archived.json(), { archivedYears: [2028, 2029] });
+  assert.deepEqual([await years(), await years('?archive')], [[2030], [2028, 2029, 2030]]);
+  assert.equal((await store.getExpenses(2028)).food.entries.length, 1);
+  assert.deepEqual((await (await fetch(`${url}/api/state`)).json()).folders, [2028, 2029, 2030]);
+  for (const list of [[2030], [2027], ['2028'], 'all', null]) assert.equal((await send(`${url}/api/archive`, 'PUT', { years: list })).status, 409);
+  await send(`${url}/api/undo/${archived.headers.get('X-Undo')}`, 'POST', {});
+  assert.deepEqual(await years(), [2028, 2029, 2030]);
+});
+
 test('years are listed in order and can be read', async (t) => {
   const { url } = await startApp(t, { years: [dummyYear(2031), dummyYear(2030)] });
   assert.deepEqual((await (await fetch(`${url}/api/state`)).json()).years, [2030, 2031]);

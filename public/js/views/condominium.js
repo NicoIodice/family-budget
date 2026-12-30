@@ -7,7 +7,7 @@ import { formatMoney, formatNumber, formatShortDate, t } from '../i18n.js';
 import { actionIcon, billIcon } from '../icons.js';
 import { amountForm, amountRows, dueDayField, isOn, periodFields } from './amounts.js';
 import { chosenShares, dateText, payerFields, payersOf, peopleOf, period } from './charges.js';
-import { factList, field, fold, iconButton } from './forms.js';
+import { alertMark, factList, field, fold, iconButton, todo } from './forms.js';
 import { openPopup } from './popup.js';
 
 const KIND = 'condominium';
@@ -88,9 +88,10 @@ export function condominiumOf(house, context) {
   const isValid = Boolean(shown) && isOn(today)(shown);
   const payers = chargePeriods(state.household.charges, { kind: KIND, placeId: house.id }).find(isOn(today));
   const to = [shown?.to, house.to].filter(Boolean).sort()[0];
+  const missing = missingText(house, context);
   return fold(`${KIND}-of-${house.id}`, {
-    class: missingCondominium(house, state.household, today).length > 0 && 'incomplete', 'data-amounts': KIND, icon: billIcon(KIND, 22), title: t(`amounts.${KIND}`),
-    end: [payers && peopleOf(payers.shares, state), isValid ? h('strong', {}, formatMoney(shown.amount)) : h('span', { class: 'muted' }, t('nobody'))],
+    'data-amounts': KIND, icon: billIcon(KIND, 22), title: t(`amounts.${KIND}`),
+    end: [missing && alertMark(missing), payers && peopleOf(payers.shares, state), isValid ? h('strong', {}, formatMoney(shown.amount)) : h('span', { class: 'muted' }, t('nobody'))],
   },
     shown && !isValid && shown.to < today && h('p', { class: 'needs' }, t('condominiumEnded', { date: formatShortDate(shown.to) })),
     !shown && h('p', { class: 'muted' }, t('noAmounts')),
@@ -103,9 +104,14 @@ export function condominiumOf(house, context) {
         shown && iconButton('edit', 'edit', () => show(shown.item)), place, iconButton('history', 'condominiumHistory', () => openCondominium(house, context)))));
 }
 
+/** What is missing in the condominium of a property, or nothing. */
+function missingText(house, context) {
+  const missing = missingCondominium(house, context.state.household, dateText(context.now));
+  return missing.length > 0 && t('condominiumMissing', { what: missing.map((name) => t(`condominiumParts.${name}`)).join(', ') });
+}
+
 /** Says at the top of a property what is missing in its condominium, with a way to complete it. */
 export function condominiumNotice(house, context) {
-  const missing = missingCondominium(house, context.state.household, dateText(context.now));
-  return missing.length > 0 && h('p', { class: 'needs condominium-missing' }, t('condominiumMissing', { what: missing.map((name) => t(`condominiumParts.${name}`)).join(', ') }), ' ',
-    h('button', { type: 'button', class: 'link', onclick: () => openCondominium(house, context) }, t('complete')));
+  const missing = missingText(house, context);
+  return missing && todo(missing, { action: h('button', { type: 'button', class: 'link', onclick: () => openCondominium(house, context) }, t('complete')) });
 }

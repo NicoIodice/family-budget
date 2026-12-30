@@ -8,7 +8,7 @@ import { formatCount, formatMoney, formatMonth, formatNumber, formatPlain, forma
 import { actionIcon, billIcon, personIcon } from '../icons.js';
 import { currentMembers } from '../members.js';
 import { comboInput, dateInput } from '../popups.js';
-import { field, fold, iconButton, itemForm, markSent, options, section, star } from './forms.js';
+import { field, fold, iconButton, info, itemForm, markSent, options, section, star, todo } from './forms.js';
 import { related, removedMessage, savedMessage } from './messages.js';
 import { pictureOf } from './pictures.js';
 
@@ -81,8 +81,8 @@ export function payerFields(state, shares, { label = 'whoPays', several = shares
 
 /** Who pays, as a part of a form. The title says what it is, so the fields do not repeat it. */
 export const payerSection = (payers, label = 'whoPays') => payers && section(t(label), payers.fields, { icon: actionIcon('share', 20), class: 'who-pays', required: payers.required });
-/** The dates of something, as a part of a form. */
-export const periodSection = (...fields) => section(t('formSections.period'), fields, { icon: actionIcon('calendar', 20) });
+/** The dates of something, as a part of a form, with what explains them. */
+export const periodSection = (fields, explanation) => section(t('formSections.period'), fields, { info: explanation, icon: actionIcon('calendar', 20) });
 
 export function readShares({ elements }, members) {
   if (elements.payer.value !== SEVERAL) return [{ memberId: elements.payer.value, percent: 100 }];
@@ -120,7 +120,7 @@ export function namesOfShares(form, members) {
 
 /** What is paid every month, when it is always the same. */
 export const amountField = (amount, name = 'amount') =>
-  field(t('monthlyAmount'), h('input', { name, autocomplete: 'off', inputmode: 'decimal', placeholder: t('optional'), value: amount ? formatNumber(amount) : null }));
+  field([t('monthlyAmount'), info(t('amountHint'))], h('input', { name, autocomplete: 'off', inputmode: 'decimal', placeholder: t('optional'), value: amount ? formatNumber(amount) : null }));
 
 /** The contracts of a house that the contract of a member can be related to: one of the same company, or none. */
 export function relatedField({ state, now }, linkedTo, onchoose) {
@@ -160,8 +160,7 @@ export function payersOf(target, context, periods = chargePeriods(context.state.
     about,
     build: (charge) => [
       payerSection(payerFields(state, (charge ?? periods.at(-1))?.shares, { label, ...(!charge && several && { several }) }), label),
-      periodSection(field(t('startDate'), dateInput({ type: 'date', name: 'from', required: true, value: charge?.from }))),
-      h('p', { class: 'muted form-hint' }, t(hint)),
+      periodSection(field(t('startDate'), dateInput({ type: 'date', name: 'from', required: true, value: charge?.from })), t(hint)),
     ],
     save: (charge, { elements }) => change(() => {
       const input = { ...target, from: elements.from.value || null, shares: readShares(form, members) };
@@ -216,7 +215,7 @@ export function costPayers(target, context) {
     build: (member) => [
       h('p', { class: 'full' }, h('strong', {}, t('inChargeNow', { member: member.name, name }))),
       field(t('startDate'), dateInput({ type: 'date', name: 'from', required: true, value: today })),
-      h('p', { class: 'muted form-hint' }, [current && t('inChargeBefore', { names: sharesText(current.shares, members) }), t('inChargeHint')].filter(Boolean).join(' ')),
+      h('p', { class: 'muted form-hint' }, current && t('inChargeBefore', { names: sharesText(current.shares, members) }), info(t('inChargeHint'))),
     ],
     save: (member, { elements }) => change(() => giveCharge(target, periods, { from: elements.from.value, shares: [{ memberId: member.id, percent: 100 }] }),
       savedMessage(null, 'inCharge', name, related('inCharge', member.name), elements.from.value && related('startDate', formatShortDate(elements.from.value)),
@@ -257,7 +256,7 @@ function endForm(place, context, catalog) {
     const monthsOf = (list) => list.map(({ year, month }) => ({ year, text: `${year}-${String(month + 1).padStart(2, '0')}` }))
       .filter(({ text }) => text <= (to.querySelector('input').value || dateText(now)).slice(0, 7) && text <= dateText(now).slice(0, 7));
     const listOf = (key, rows) => rows.length > 0 && h('div', { class: key },
-      h('p', {}, t(key)),
+      key === 'billsToPay' ? todo(t(key)) : h('p', {}, t(key)),
       h('ul', {}, rows.map(({ year, text }) => h('li', {}, h('button', { type: 'button', class: 'link', onclick: () => openExpenses(year, slotKey(target.kind, target.placeId)) }, formatMonth(text))))));
     const update = () => {
       const end = to.querySelector('input').value;
@@ -350,8 +349,7 @@ export function contractsOf(place, context, catalog) {
       if (!contract) payers.set(sharesNow());
       const provider = providerInput(catalog, () => kind.value, contract?.provider);
       const amount = amountField(contract?.amount);
-      const amountHint = h('p', { class: 'muted form-hint' }, t('amountHint'));
-      const showAmount = () => { amount.hidden = amountHint.hidden = !FIXED_CONTRACTS.includes(kind.value); };
+      const showAmount = () => { amount.hidden = !FIXED_CONTRACTS.includes(kind.value); };
       showAmount();
       const joint = h('p', { class: 'joint full', role: 'status', hidden: true });
       form.oninput = form.onchange = () => {
@@ -364,15 +362,14 @@ export function contractsOf(place, context, catalog) {
       });
       return [
         joint, section(t('formSections.contract'), [place.houseId && field(t('service'), kind, 'wide'),
-        place.kind === 'mobile' && field(t('phoneName'), h('input', { name: 'phone', maxlength: 40, autocomplete: 'off', value: contract?.phone, placeholder: t('phoneExample') }), 'wide'),
+        place.kind === 'mobile' && field([t('phoneName'), info(t('phoneHint'))], h('input', { name: 'phone', maxlength: 40, autocomplete: 'off', value: contract?.phone, placeholder: t('phoneExample') }), 'wide'),
         field(t('provider'), provider, 'wide'),
         amount,
         place.memberId && relatedField(context, contract?.linkedTo, (name) => { provider.querySelector('input').value = name; }),
         field(t('holder'), holder, 'wide')]),
         payerSection(payers),
-        periodSection(field(t('startDate'), dateInput({ type: 'date', name: 'from', required: true, value: contract?.from })),
-          (!contract || contract.to) && field(t('endDate'), dateInput({ type: 'date', name: 'to', value: contract?.to }))),
-        amountHint, h('p', { class: 'muted form-hint' }, t('contractHint')),
+        periodSection([field(t('startDate'), dateInput({ type: 'date', name: 'from', required: true, value: contract?.from })),
+          (!contract || contract.to) && field(t('endDate'), dateInput({ type: 'date', name: 'to', value: contract?.to }))], t('contractHint')),
       ].flat();
     },
     save: (contract, { elements }) => change(() => {

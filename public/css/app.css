@@ -11,6 +11,8 @@
   --good: light-dark(#176b3a, #6fdc9a);
   --warning: light-dark(#7a5200, #f5cd62);
   --warning-soft: light-dark(#ffec9e, #4d3f0f);
+  --alert: #f5c518;
+  --on-alert: #2b2100;
   --compared: light-dark(#8a979c, #66767c);
   --on-accent: light-dark(#ffffff, #0e1315);
   --teal: light-dark(#0f766e, #2dd4bf);
@@ -56,7 +58,10 @@ main:focus { outline: none; }
 .menu { width: max-content; padding: 5px; }
 .menu button { display: block; width: 100%; padding: 0 12px; border-color: transparent; border-radius: 6px; text-align: left; }
 .menu button:hover:enabled { background: var(--raised); }
-.menu button:disabled { color: var(--muted); opacity: 0.6; cursor: default; }
+.menu button:is(:disabled, [aria-disabled='true']) { background: none; color: var(--muted); opacity: 0.6; cursor: default; }
+.menu button[aria-checked='true'] { color: var(--accent); font-weight: 600; }
+.year-menu { min-width: 150px; max-height: min(420px, 70vh); overflow-y: auto; overscroll-behavior: contain; }
+.year-menu .muted { float: right; margin-left: 20px; font-weight: 400; }
 .options { max-width: calc(100vw - 12px); max-height: 300px; overflow-y: auto; overscroll-behavior: contain; }
 .options [role='option'] { padding: 6px 12px; border-radius: 6px; cursor: pointer; overflow-wrap: anywhere; }
 .options [role='option']:hover, .options [aria-selected='true'] { background: var(--raised); }
@@ -118,7 +123,8 @@ nav a[aria-current] { color: var(--accent); background: var(--soft); font-weight
 nav a:focus-visible { outline-offset: -2px; }
 .tools { display: flex; gap: 8px; }
 .year { display: flex; align-items: center; gap: 8px; color: var(--muted); }
-.year select { color: var(--text); font-weight: 600; white-space: nowrap; }
+#year { color: var(--text); font-weight: 600; white-space: nowrap; }
+#year::after { margin-left: 8px; font-size: 0.7em; content: '▼'; }
 main { max-width: 1560px; margin: 0 auto; padding: 32px 28px 64px; }
 main > div { display: grid; grid-template-columns: minmax(0, 1fr); gap: 20px; }
 .narrow { max-width: 760px; margin: 0 auto; }
@@ -311,8 +317,6 @@ select:disabled::picker-icon { display: none; }
 .grid { stroke: var(--line); }
 .zero { stroke: var(--muted); }
 .planned { color: var(--muted); font-style: italic; }
-.sources ul { margin: 4px 0 0; padding-left: 20px; }
-.sources p { margin: 0; }
 .tick { fill: var(--muted); font-size: 12px; }
 .tick.now { fill: var(--text); font-weight: 700; }
 .month-now { fill: var(--soft); }
@@ -347,7 +351,24 @@ select:disabled::picker-icon { display: none; }
 .item h3 { margin: 0; font-size: 1.05rem; }
 .item h4 { margin: 14px 0 0; font-size: 0.95rem; }
 .needs { margin-top: 14px; padding: 10px 14px; border-radius: 10px; background: var(--raised); }
-.condominium-missing { margin-bottom: 10px; background: var(--warning-soft); }
+/* Round marks: what explains something, and what is missing */
+.mark { display: inline-grid; flex: none; place-items: center; width: 20px; height: 20px; border-radius: 50%; margin-left: 7px; vertical-align: -4px; cursor: help; }
+.mark .drawing { stroke-width: 2.6; }
+.mark.info { border: 1px solid var(--line); background: var(--surface); color: var(--muted); }
+.mark.info:hover { border-color: var(--accent); color: var(--accent); }
+.mark.alert { background: var(--alert); color: var(--on-alert); }
+.mark.alert .drawing { stroke-width: 3.4; }
+.mark[aria-hidden] { cursor: inherit; }
+:is(.todo, .fold) .mark { margin-left: 0; }
+.todo .mark + span { min-width: 0; }
+.todo { display: flex; align-items: center; gap: 8px; margin-top: 12px; }
+.work-button { position: relative; }
+.work-button > .mark { position: absolute; margin: 0; top: -7px; right: -7px; width: 18px; height: 18px; border: 2px solid var(--surface); box-sizing: content-box; }
+.sources { display: flex; flex-wrap: wrap; gap: 4px 28px; margin-top: 8px; list-style: none; }
+.archive-until { display: flex; flex-wrap: wrap; align-items: end; gap: 12px; margin-top: 14px; }
+.archive-years { display: grid; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); gap: 10px; margin-top: 16px; list-style: none; }
+.archive-years li { display: flex; align-items: center; gap: 6px; padding: 8px 8px 8px 14px; border: 1px solid var(--line); border-radius: 12px; }
+.archive-years .archived { border-style: dashed; background: var(--raised); }
 .car-type { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; }
 .car-type .status { white-space: normal; }
 
@@ -399,7 +420,6 @@ select:disabled::picker-icon { display: none; }
 .person-shown > .person-picture { width: 26px; height: 26px; }
 /* The services of a property, and what it costs every month */
 .joint { padding: 8px 12px; border-radius: 10px; background: var(--soft); font-size: 0.92rem; }
-.contracts-title { margin-top: 16px; }
 .services { display: flex; flex-wrap: wrap; gap: 10px; margin: 8px 0; }
 .service-tile { display: grid; flex: 1 1 100px; justify-items: center; gap: 6px; max-width: 150px; padding: 12px 8px; border: 1px solid color-mix(in srgb, var(--service) 45%, var(--line)); border-radius: 12px; background: color-mix(in srgb, var(--service) 9%, var(--surface)); font-size: 0.86rem; }
 .service-tile:hover { border-color: var(--service); background: color-mix(in srgb, var(--service) 16%, var(--surface)); }
@@ -426,9 +446,6 @@ select:disabled::picker-icon { display: none; }
 .loan { margin-top: 14px; padding-top: 10px; border-top: 1px solid var(--line); }
 .loan > .form-place { margin-top: 6px; }
 .fold.paid-off { --service: var(--good); border-color: color-mix(in srgb, var(--good) 45%, var(--line)); background: color-mix(in srgb, var(--good) 7%, var(--surface)); }
-/* Something that has to be filled in is missing. */
-.fold.incomplete { --service: var(--warning); border-color: var(--warning); background: var(--warning-soft); }
-.fold.incomplete .muted { color: var(--text); }
 .fold-icon { display: grid; flex: none; place-items: center; color: var(--service, var(--accent)); }
 .person { display: flex; align-items: center; gap: 8px; min-height: 44px; padding: 4px 14px 4px 5px; border-radius: 999px; }
 .person[aria-pressed='true'] { border-color: var(--accent); background: var(--soft); color: var(--accent); font-weight: 600; }
@@ -440,7 +457,6 @@ select:disabled::picker-icon { display: none; }
 .check { display: flex; align-items: center; gap: 8px; }
 .pending-bills > div { padding: 10px 14px; border-radius: 10px; background: var(--raised); }
 .pending-bills > div + div { margin-top: 8px; }
-.pending-bills > .billsToPay { background: var(--warning-soft); }
 .pending-bills ul { display: flex; flex-wrap: wrap; gap: 4px 14px; list-style: none; }
 /* The members: who they are, what they have (filled cards) and what they are in charge of (cards with a border) */
 .member-head { display: flex; align-items: flex-start; gap: 12px; }
@@ -455,7 +471,6 @@ select:disabled::picker-icon { display: none; }
 .choices { display: flex; flex-wrap: wrap; gap: 8px 18px; margin: 0; }
 .choices legend { margin-bottom: 6px; }
 .choices label { display: flex; flex-direction: row; align-items: center; gap: 8px; width: auto; }
-#without-revenues { margin-bottom: 14px; }
 .benefit { display: grid; gap: 8px; padding-top: 10px; border-top: 1px solid var(--line); }
 .benefit:first-child { padding-top: 0; border-top: 0; }
 .benefit > .check { font-weight: 600; }
@@ -486,7 +501,6 @@ select:disabled::picker-icon { display: none; }
 .calendar-legend { display: flex; flex-wrap: wrap; gap: 4px 14px; font-size: 0.86rem; }
 .calendar-legend i { display: inline-block; width: 12px; height: 12px; margin-right: 6px; border-radius: 3px; vertical-align: -1px; }
 .calendar-legend .weekend { border: 1px solid var(--line); }
-.pending { background: var(--warning-soft); color: var(--text); }
 .member-group > * { padding-top: 12px; font-weight: 650; }
 .of-member > th:first-child { padding-left: 24px; }
 .part-end { display: flex; align-items: center; gap: 10px; }
@@ -494,7 +508,11 @@ select:disabled::picker-icon { display: none; }
 .income-chip { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 8px; padding: 8px 12px; text-align: left; font-weight: 400; }
 .income-chip svg { flex: none; color: var(--good); }
 .income-chip.ended { border-style: dashed; color: var(--muted); }
-.member-part h4 { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0 12px; margin: 0; font-size: 0.86rem; }
+.part-title { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; min-height: 32px; }
+.part-title h4 { margin: 0; font-size: 0.86rem; }
+.part-title .year-part { margin-left: auto; font-size: 0.86rem; }
+.part-title .add-charge { display: grid; place-items: center; width: 32px; min-width: 32px; height: 32px; min-height: 32px; padding: 0; }
+.part-title .mark { margin: 0; }
 .year-part { font-weight: 400; }
 .minis { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
 .mini { display: grid; place-content: center; width: 46px; height: 46px; padding: 0; border: 1px solid transparent; border-radius: 12px; background: var(--soft); color: var(--accent); }
@@ -507,9 +525,11 @@ select:disabled::picker-icon { display: none; }
 .mini.related, .mini.charge-tile.related { border-color: currentColor; box-shadow: 0 0 0 2px var(--surface), 0 0 0 4px currentColor; }
 .mini.ended, .mini.charge-tile.ended { border-style: dashed; border-color: var(--line); background: var(--raised); color: var(--muted); }
 .insurance, .condominium { margin: 0; }
-.unassigned { margin: 12px 0 16px; padding: 10px 14px; border-radius: 10px; background: var(--warning-soft); font-size: 0.92rem; }
-.unassigned ul { display: flex; flex-wrap: wrap; gap: 4px 18px; margin-top: 4px; list-style: none; }
-.unassigned .link { color: var(--text); text-align: left; }
+button.mark { min-width: 0; min-height: 0; padding: 0; border: 0; cursor: pointer; }
+button.mark::before { position: absolute; width: 36px; height: 36px; content: ''; } /* easier to touch */
+.unassigned-list { display: grid; gap: 10px; list-style: none; }
+.unassigned-list li { display: flex; justify-content: space-between; gap: 12px; }
+.unassigned-list .link { text-align: left; }
 .rows .pending-bills li { padding: 0; border: 0; }
 .found-here { animation: found-here 2s ease-out; }
 @keyframes found-here { 0%, 50% { border-color: var(--accent); box-shadow: 0 0 0 3px var(--soft); } }

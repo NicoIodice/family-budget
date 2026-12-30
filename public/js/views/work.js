@@ -6,7 +6,7 @@ import { formatMoney, t } from '../i18n.js';
 import { actionIcon } from '../icons.js';
 import { LONE_OCCUPATIONS, OCCUPATIONS, mainOccupation, missingRevenue, salaryLines } from '../work.js';
 import { dateText } from './charges.js';
-import { checkbox, checked, field, iconButton, itemForm, markSent, options, section } from './forms.js';
+import { checkbox, checked, field, iconButton, itemForm, markSent, options, section, todo } from './forms.js';
 import { incomePart, receiptsPart } from './incomes.js';
 import { savedMessage } from './messages.js';
 import { openPopup } from './popup.js';
@@ -45,7 +45,7 @@ const readOccupations = (form) => ({ occupations: checked(form, 'occupations'), 
  * then a notice says that nothing of this member goes to the overview.
  */
 export function workFields(member, context) {
-  const notice = h('p', { class: 'needs pending full', role: 'status' });
+  const notice = h('div', { class: 'full', role: 'status' });
   const salary = h('fieldset', { class: 'cards' }, !member && salaryFields(null, null, context, { required: false }));
   const update = (occupations) => {
     const isEmployee = occupations.includes('employee');
@@ -53,7 +53,7 @@ export function workFields(member, context) {
     salary.disabled = salary.hidden;
     const isFreelancer = occupations.includes('freelancer') && !(member && context.state.household.incomes.some(({ memberId, kind }) => memberId === member.id && kind === 'freelance'));
     const key = !occupations.length ? 'workMissing' : isEmployee && !member && !salary.querySelector('[name="base"]').value.trim() ? 'salaryMissing' : isFreelancer ? 'receiptsLater' : null;
-    notice.textContent = key ? t(key) : '';
+    notice.replaceChildren(...(key ? [todo(t(key), { detail: t('untilThen') })] : []));
     notice.hidden = !key;
   };
   const { fields, update: start } = occupationFields(member, update);
@@ -104,7 +104,7 @@ function openWork({ id, name }, context) {
       const hasSalary = state.household.salaries.some(({ memberId }) => memberId === id);
       const missing = missingOf(member, inside);
       return [
-        missing && h('p', { class: 'needs pending' }, t(`${missing}Missing`)),
+        missing && todo(t(`${missing}Missing`), { detail: t('untilThen') }),
         occupationPart(member, inside),
         (member.occupations.includes('employee') || hasSalary) && salaryPart(member, inside),
         hasSalary && total > 0 && h('p', { class: 'muted' }, t('paidInYear', { amount: formatMoney(total), year })),
@@ -116,15 +116,15 @@ function openWork({ id, name }, context) {
   });
 }
 
-/** What is missing about the revenues of a member, with the way to define it. */
-export function workNotice(member, context) {
-  const missing = missingOf(member, context);
-  return missing && h('p', { class: 'needs pending' }, t(missing === 'work' ? 'originMissing' : `${missing}Missing`), ' ',
-    h('button', { type: 'button', class: 'link', onclick: () => openWork(member, context) }, t('complete')));
-}
-
 /** The drawing that opens what a member lives on. It is marked while that is not known. */
 export function workButton(member, context) {
-  const isMissing = Boolean(missingOf(member, context));
-  return iconButton('money', isMissing ? 'workAndRevenuesMissing' : 'workAndRevenues', () => openWork(member, context), `work-button${isMissing ? ' pending' : ''}`);
+  const missing = missingOf(member, context);
+  const work = iconButton('money', 'workAndRevenues', () => openWork(member, context), `work-button${missing ? ' pending' : ''}`);
+  if (missing) {
+    const text = `${t('workAndRevenues')}: ${t(`${missing}Missing`)}`;
+    work.setAttribute('aria-label', text);
+    work.dataset.tip = text;
+    work.append(h('span', { class: 'mark alert', 'aria-hidden': 'true' }, actionIcon('alert', 12)));
+  }
+  return work;
 }

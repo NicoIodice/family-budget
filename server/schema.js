@@ -14,8 +14,8 @@ import { LONE_OCCUPATIONS, OCCUPATIONS } from '../public/js/work.js';
 import { CIVIL_STATUSES, COUPLE_STATUS, GENDERS, INVERSE_RELATIONS, MEMBER_END_REASONS, TAX_ROLES, UNIQUE_TAX_ROLES, coupleOf, isNif, savedNif } from '../public/js/members.js';
 import { PERCENT_FIELDS, SUPPLIES } from '../public/js/tariffs.js';
 
-/** How the budget is managed: who each line belongs to, the closed years, and what was answered to the notices. */
-export const DEFAULT_BUDGET = Object.freeze({ schemaVersion: 1, owners: {}, closedYears: [], noCar: false, tariffsChecked: null });
+/** How the budget is managed: who each line belongs to, the closed years, those in the archive, and what was answered to the notices. */
+export const DEFAULT_BUDGET = Object.freeze({ schemaVersion: 1, owners: {}, closedYears: [], archivedYears: [], noCar: false, tariffsChecked: null });
 /** How the application looks. */
 export const DEFAULT_APPLICATION = Object.freeze({ schemaVersion: 1, language: 'pt-PT', theme: 'system', accent: 'teal', messageTime: 5, cards: {} });
 

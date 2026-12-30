@@ -54,7 +54,7 @@ function isLocal({ headers }) {
   return !headers.origin || headers.origin === `http://${headers.host}`;
 }
 
-async function handleApi(store, today, request, response, pathname) {
+async function handleApi(store, today, request, response, { pathname, query }) {
   const route = `${request.method} ${pathname}`;
   const year = /^GET \/api\/years\/(\d{4})$/.exec(route);
   const close = /^POST \/api\/years\/(\d{4})\/(close|reopen)$/.exec(route);
@@ -75,8 +75,8 @@ async function handleApi(store, today, request, response, pathname) {
   const member = /^(PUT|DELETE) \/api\/members\/([\w-]+)$/.exec(route);
 
   if (route === 'GET /api/state') {
-    const [config, household, pictures, years, expenseYears] = await Promise.all([store.getConfig(), store.getHousehold(), store.getPictures(), store.listYears(), store.listExpenseYears()]);
-    return send(response, 200, { config, household, pictures, years, expenseYears, today });
+    const [config, household, pictures, years, expenseYears, folders] = await Promise.all([store.getConfig(), store.getHousehold(), store.getPictures(), store.listYears(), store.listExpenseYears(), store.listFolders()]);
+    return send(response, 200, { config, household, pictures, years, expenseYears, folders, today });
   }
   if (year) {
     const data = await store.getYear(Number(year[1]));
@@ -90,6 +90,10 @@ async function handleApi(store, today, request, response, pathname) {
     if (Number(close[1]) >= currentYear) throw new ValidationError('yearNotOver', 409);
     return send(response, 200, await store.closeYear(Number(close[1])));
   }
+  if (route === 'PUT /api/archive') {
+    const now = today ? new Date(`${today}T12:00:00`) : new Date();
+    return send(response, 200, await store.archiveYears((await readBody(request))?.years, now));
+  }
   if (closing) {
     return send(response, 200, await store.getClosing(Number(closing[1])));
   }
@@ -102,7 +106,7 @@ async function handleApi(store, today, request, response, pathname) {
     return send(response, 200, await store.getExpenses(Number(expenses[1])));
   }
   if (route === 'GET /api/receipts') {
-    return send(response, 200, await store.listReceipts());
+    return send(response, 200, await store.listReceipts({ archive: query.has('archive') }));
   }
   if (receipt) {
     return send(response, 200, await store.saveReceipt(Number(receipt[1]), receipt[2], (await readBody(request))?.items));
@@ -231,12 +235,15 @@ export function createApp(store, { today = null } = {}) {
     try {
       if (!isLocal(request)) throw new ValidationError('forbidden', 403);
       let pathname;
+      let query;
       try {
-        pathname = decodeURIComponent(new URL(request.url, 'http://localhost').pathname);
+        const address = new URL(request.url, 'http://localhost');
+        pathname = decodeURIComponent(address.pathname);
+        query = address.searchParams;
       } catch {
         throw new ValidationError('invalidRequest');
       }
-      const api = () => handleApi(store, today, request, response, pathname);
+      const api = () => handleApi(store, today, request, response, { pathname, query });
       if (/^\/api\/(undo|preferences|years)/.test(pathname) || (pathname.startsWith('/api/') && request.method === 'GET')) await api();
       else if (pathname.startsWith('/api/')) {
         await store.recordChange((keep) => {

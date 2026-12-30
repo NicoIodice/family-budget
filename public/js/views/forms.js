@@ -6,6 +6,19 @@ import { clearProblem } from '../problems.js';
 import { askConfirm, forgetChanges, openFrame, watchForm } from './popup.js';
 
 export const button = (key, onclick, className) => h('button', { type: 'button', class: className, onclick }, t(key));
+/** A round mark next to a name: its text appears as a hint, and is read aloud. A click in it does not reach the label or the section it is in. */
+const mark = (icon, text) => h('span', { class: `mark ${icon}`, role: 'img', tabindex: '0', 'aria-label': text, 'data-tip': text, onclick: (event) => event.preventDefault() }, actionIcon(icon, 14));
+/** Explains something that does not need to be always in sight. */
+export const info = (text) => mark('info', text);
+/** Something is missing here. */
+export const alertMark = (text) => mark('alert', text);
+/** A title, with what explains it and what is missing in its part of the page. */
+export const heading = (level, title, { info: explanation, missing, ...attributes } = {}) =>
+  h(level, attributes, title, explanation && [info(explanation)], missing && alertMark(missing));
+/** What is still to be done, in a few words. "detail" is the hint of its mark, and "action" is a link that does it. */
+export const todo = (text, { detail, action, ...attributes } = {}) => h('p', { ...attributes, class: 'todo' },
+  detail ? alertMark(detail) : h('span', { class: 'mark alert', 'aria-hidden': 'true' }, actionIcon('alert', 14)), h('span', {}, text), action);
+
 /** The mark of what has to be filled in. The browser says it to who cannot see it. */
 export const star = () => h('span', { class: 'star', 'aria-hidden': 'true' }, ' *');
 const requiredNote = () => h('p', { class: 'muted required-note' }, t('requiredNote'));
@@ -29,15 +42,15 @@ export function fold(id, { icon, title, end, level = 'h4', class: className = ''
 
 /**
  * Part of a form, in a card with a drawing and a title. A part that is seldom needed can start closed, and "required" puts
- * the mark in the title. Nothing when it has no fields.
+ * the mark in the title, and "info" explains it. Nothing when it has no fields.
  */
-export function section(title, fields, { closed = false, icon = actionIcon('document', 20), required = false, class: className = '', ...attributes } = {}) {
+export function section(title, fields, { closed = false, icon = actionIcon('document', 20), required = false, info: explanation, class: className = '', ...attributes } = {}) {
   const shown = [fields].flat(Infinity).filter(Boolean);
   if (!shown.length) return null;
   const content = h('div', { class: 'fields' }, shown);
   if (closed) return fold(null, { ...attributes, class: className, icon, title, level: 'h3' }, content);
   return h('div', { ...attributes, class: `section ${className}`.trim(), ...(title && { role: 'group', 'aria-label': title }) },
-    title && h('h3', {}, h('span', { class: 'fold-icon' }, icon), title, required && star()), content);
+    title && h('h3', {}, h('span', { class: 'fold-icon' }, icon), title, required && star(), explanation && info(explanation)), content);
 }
 
 /** The parts of a form in cards. Fields that are in none go together in one without a title, and notes stay between them. */
@@ -63,6 +76,11 @@ export const factList = (items) => h('dl', { class: 'facts' }, items.filter(([, 
 export const checkbox = (label, attributes) => h('label', {}, h('input', { type: 'checkbox', ...attributes }), label);
 /** The values of the boxes with a name that are ticked. */
 export const checked = (form, name) => [...form.querySelectorAll(`[name="${name}"]:checked`)].map((input) => input.value);
+
+/** The box that says if a search looks in the archive too. onchange() runs after a change. */
+export const archiveBox = (id, onchange, isOn = false) => h('input', { type: 'checkbox', id, name: 'archive', checked: isOn, onchange });
+/** After nothing was found: looks in the archive too. Nothing when it was already in the search, or is empty. */
+export const searchArchive = (box, { archivedYears }) => archivedYears.length > 0 && !box.checked && [' ', button('searchArchive', () => box.click(), 'link')];
 
 /** What must exist first is explained, instead of a form that would be refused. */
 export const needs = (key) => h('p', { class: 'needs' }, t(key));

@@ -47,11 +47,14 @@ export function installPopups() {
   document.addEventListener('pointerover', showFor);
   document.addEventListener('click', ({ target }) => {
     const owner = target.closest?.('[data-tip]');
-    if (owner && !owner.closest('button, a, input, select')) showTip(owner, owner.dataset.tip);
+    if (owner && !owner.closest('button:not([aria-disabled="true"]), a, input, select')) showTip(owner, owner.dataset.tip);
   });
   document.addEventListener('focusin', ({ target }) => { if (target.matches('[data-tip]:focus-visible')) showTip(target, target.dataset.tip); });
   for (const event of ['focusout', 'pointerdown', 'input']) document.addEventListener(event, hideTip);
-  document.addEventListener('scroll', () => { hideTip(); closeMenu(); }, true);
+  document.addEventListener('scroll', ({ target }) => {
+    hideTip();
+    if (target !== menu?.root) closeMenu(); // a long list scrolls inside
+  }, true);
   document.addEventListener('keydown', ({ key }) => { if (key === 'Escape') hideTip(); });
   for (const event of ['input', 'change']) document.addEventListener(event, ({ target }) => unmarkField(target));
   document.addEventListener('invalid', (event) => {
@@ -75,14 +78,22 @@ function closeMenu() {
   menu = null;
 }
 
-/** A list of actions next to a button: [{ text, action, disabled }]. */
-export function openMenu(anchor, items) {
+/**
+ * A list of actions next to a button: [{ text, action, disabled }]. In a list of choices "current" is the one chosen, "detail" a
+ * word at the end, and "blocked" says, as a hint, why one cannot be chosen.
+ */
+export function openMenu(anchor, items, className = '') {
   hideTip();
   // The click that closes the menu by being outside of it must not open it again.
-  if (menu?.anchor === anchor || (menuClosed.anchor === anchor && Date.now() - menuClosed.at < 200)) return closeMenu();
+  if (menuClosed.anchor === anchor && Date.now() - menuClosed.at < 200) return;
+  if (menu?.anchor === anchor) {
+    closeMenu();
+    menuClosed.at = 0;
+    return;
+  }
   closeMenu();
   const root = h('div', {
-    class: 'menu', role: 'menu', popover: 'auto',
+    class: `menu ${className}`.trim(), role: 'menu', popover: 'auto',
     onkeydown: (event) => {
       const step = { ArrowUp: -1, ArrowDown: 1 }[event.key];
       if (!step) return;
@@ -90,14 +101,17 @@ export function openMenu(anchor, items) {
       const options = [...root.querySelectorAll('button:not(:disabled)')];
       options.at((options.indexOf(document.activeElement) + step) % options.length).focus();
     },
-  }, items.map(({ text, action, disabled }) => h('button', { type: 'button', role: 'menuitem', disabled, onclick: () => { closeMenu(); action(); } }, text)));
+  }, items.map(({ text, action, disabled, current, detail, blocked }) => h('button', {
+    type: 'button', role: current === undefined ? 'menuitem' : 'menuitemradio', 'aria-checked': current !== undefined && String(current), disabled, 'aria-disabled': blocked && 'true', 'data-tip': blocked,
+    onclick: () => { if (!blocked) { closeMenu(); action(); } },
+  }, text, detail && h('span', { class: 'muted' }, detail))));
   anchor.after(root);
   anchor.setAttribute('aria-expanded', 'true');
   menu = { root, anchor };
   root.addEventListener('toggle', ({ newState }) => { if (newState === 'closed' && menu?.root === root) closeMenu(); });
   root.showPopover?.();
   place(root, anchor, 'below');
-  root.querySelector('button:not(:disabled)')?.focus();
+  (root.querySelector('[aria-checked="true"]') ?? root.querySelector('button:not(:disabled)'))?.focus();
 }
 
 const plain = (text) => text.normalize('NFD').replace(/\p{M}/gu, '').trim().toLowerCase();

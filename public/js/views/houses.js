@@ -10,7 +10,7 @@ import { comboInput, dateInput } from '../popups.js';
 import { amountKindsShown, amountsOf } from './amounts.js';
 import { contractsOf, dateText, period } from './charges.js';
 import { condominiumFields, condominiumNotice, condominiumOf } from './condominium.js';
-import { checkbox, checked, factList, field, fold, iconButton, itemForm, markSent, needs, options, section, star } from './forms.js';
+import { alertMark, checkbox, checked, factList, field, fold, heading, iconButton, itemForm, markSent, needs, options, section, star, todo } from './forms.js';
 import { related, savedMessage } from './messages.js';
 import { pictureButton, pictureField } from './pictures.js';
 import { houseClass } from './tiles.js';
@@ -189,16 +189,15 @@ export function housesCard(context, catalog, districts) {
   });
   const today = dateText(context.now);
   const withoutContracts = homesWithoutContracts(state.household, today);
+  const contractsNow = ({ id }) => state.household.contracts.filter(({ houseId, to }) => houseId === id && (!to || to >= today));
   return h('section', { class: 'card', id: 'houses' },
-    h('h2', {}, t('houses')),
-    h('p', { class: 'muted' }, t('housesHint')),
-    members.length > 0 && !houses.some(({ to }) => !to || to >= today) && h('p', { class: 'needs pending' }, t('houseMissing')),
+    heading('h2', t('houses'), { info: t('housesHint') }),
+    members.length > 0 && !houses.some(({ to }) => !to || to >= today) && todo(t('houseMissing')),
     houses.map((house) => h('article', { class: `item house ${houseClass(house, context.now)}`, id: `house-${house.id}`, 'data-house': house.id, tabindex: '-1' },
       h('div', { class: 'about' },
         h('div', { class: 'item-head' }, pictureButton('houses', house, houseIcon(houseStatus(house), 30), context), h('h3', { class: 'grow' }, house.name),
           h('span', { class: 'status house-status' }, t(`houseStatuses.${houseStatus(house)}`)),
           iconButton('edit', 'edit', ({ target }) => show(house, target.closest('.about')))),
-        withoutContracts.includes(house) && h('p', { class: 'needs pending' }, t('contractsMissing')),
         condominiumNotice(house, context),
         house.description && h('p', {}, house.description),
         h('p', { class: 'muted' }, houseDetails(house)),
@@ -209,7 +208,9 @@ export function housesCard(context, catalog, districts) {
           currentMembers(members).filter(({ id }) => house.residents.includes(id)).map((member) => member.name).join(', ')),
         taxFacts(house)),
       amountKindsShown(house, context).map((kind) => (kind === 'condominium' ? condominiumOf(house, context) : amountsOf(house, kind, context))),
-      h('h4', { class: 'contracts-title' }, t('contracts')),
-      contractsOf({ houseId: house.id }, context, catalog))),
+      fold(`contracts-of-${house.id}`, {
+        class: 'contracts', icon: actionIcon('document', 22), title: t('contracts'),
+        end: [withoutContracts.includes(house) && alertMark(t('contractsMissing')), h('strong', {}, String(contractsNow(house).length))],
+      }, contractsOf({ houseId: house.id }, context, catalog)))),
     members.length ? place : needs('errors.needMember'));
 }

@@ -57,7 +57,9 @@ A bug fix starts with a test that fails. Layout and colours are not covered by t
 - A charge has the colour of the property or vehicle it is about, and `data-place` marks them together (`public/js/views/tiles.js`).
 - What is added or edited opens in a popup, with `itemForm()` from `public/js/views/forms.js`. The message after saving says what was created and what it was related to (`public/js/views/messages.js`).
 - A section that closes uses `fold()` from `public/js/views/forms.js`, with its drawing, title and what matters most at the end.
-- A notice about something that is missing goes at the top of its card or popup, below the title, never at the end.
+- A notice about something that is missing goes at the top of its card or popup, below the title, never at the end. It has few words and a round yellow mark: `todo()` or, next to a title or a button, `alertMark()`, whose text is a hint. Only the notices at the top of the page have a yellow background.
+- Texts are short. What explains a card or a field, and is not needed every time, is the hint of an `info()` mark next to its name.
+- A year in the archive is only marked in `settings/budget.json`. It leaves the lists to compare and the searches, which have a box to include it. Calculations that need the past keep reading it.
 - A mistake is explained at the top of the popup and its field gets a red border, with `public/js/problems.js`. A new error key that does not have the name of its field goes in `FIELDS`.
 - A property is never removed. A member or a vehicle that left the family goes to the history, with the reason and the date.
 - Cards need an `id`: `public/js/cards.js` uses it to keep the order chosen by the user.

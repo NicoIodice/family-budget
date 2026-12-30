@@ -8,7 +8,7 @@ import { PERCENT_FIELDS, SUPPLIES, priceChange, tariffOn, withPeriods } from '..
 import { actionIcon, billIcon } from '../icons.js';
 import { dateInput } from '../popups.js';
 import { dateText, periodSection } from './charges.js';
-import { field, iconButton, itemForm, markSent, section } from './forms.js';
+import { field, heading, iconButton, itemForm, markSent, section, todo } from './forms.js';
 import { related, removedMessage, savedMessage } from './messages.js';
 import { openFrame } from './popup.js';
 
@@ -79,7 +79,7 @@ function supplyCard(supply, all, houseId, isMissing, { change, state, now }) {
   return h('section', { class: 'card', id: `tariffs-${supply}` },
     h('div', { class: 'page-head' }, h('h2', { class: 'grow' }, name),
       sorted.length > 1 && iconButton('history', 'tariffHistory', openHistory)),
-    isMissing && h('p', { class: 'needs pending' }, t('tariffMissing')),
+    isMissing && todo(t('tariffMissing')),
     houseId && place,
     current
       ? [table([current], { withChanges: state.tariffChanges }),
@@ -95,11 +95,10 @@ export async function tariffsView(context) {
   const missing = missingTariffs({ ...state.household, tariffs }, dateText(context.now)).filter(({ houseId }) => houseId === house?.id).map(({ supply }) => supply);
   const waiting = Object.values(tariffs).some((list) => list.length > 0);
   return h('div', {},
-    h('div', { class: 'page-head' }, h('h1', {}, t('tabs.tariffs')),
+    h('div', { class: 'page-head' }, heading('h1', t('tabs.tariffs'), { info: house && t('tariffsHint') }),
       house && field(t('house'), h('select', { id: 'tariff-house', onchange: ({ target }) => show({ tariffHouse: target.value }) },
         houses.map((item) => h('option', { value: item.id, selected: item === house }, item.name))))),
-    house ? h('p', { class: 'muted' }, t('tariffsHint'))
-      : h('section', { class: 'card', id: 'tariffs-need-house' }, h('h2', {}, t('firstHouse')),
+    !house && h('section', { class: 'card', id: 'tariffs-need-house' }, h('h2', {}, t('firstHouse')),
         h('p', { class: 'muted' }, t(waiting ? 'tariffsWaiting' : 'tariffsNeedHouse'), ' ', h('a', { href: '#/profile' }, t('openProfile')))),
     (house || waiting) && h('label', { class: 'switch' },
       h('input', { type: 'checkbox', id: 'tariff-changes', role: 'switch', checked: state.tariffChanges, onchange: ({ target }) => show({ tariffChanges: target.checked }) }),

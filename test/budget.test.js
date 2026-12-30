@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import {
-  average, billMonth, compareAverages, expenseTotals, itemTotals, missingData, monthlyTotals, yearsToChoose,
+  archivableYears, average, billMonth, compareAverages, expenseTotals, itemTotals, missingData, monthlyTotals, yearsToChoose,
   budgetMonth, managedMonth, managedYear, monthsSoFar, monthsToCheck, parseAmount, searchItems,
   sum, summarise, vatOfItems, withConsumption, yearEnd,
 } from '../public/js/budget.js';
@@ -35,9 +35,16 @@ test('available money is empty when revenues or expenses are missing', () => {
 
 test('the years to choose have data, are the current one, or are being shown', () => {
   const now = new Date('2030-05-01T12:00:00');
-  assert.deepEqual(yearsToChoose({ years: [2028, 2029], expenseYears: [2029, 2031], year: 2027 }, now), [2031, 2030, 2029, 2028, 2027]);
-  assert.deepEqual(yearsToChoose({ years: [], expenseYears: [], year: 2030 }, now), [2030]);
-  assert.deepEqual(yearsToChoose({ years: [], expenseYears: [], year: 2030 }, new Date(2030, 11, 25)), [2031, 2030]);
+  const list = (folders, year, date = now) => yearsToChoose({ folders, year }, date).map((item) => (item.exists ? item.year : -item.year));
+  assert.deepEqual(list([2022, 2028, 2031], 2027), [2031, 2030, -2029, 2028, 2027, -2026, -2025, -2024, -2023, 2022]);
+  assert.deepEqual(list([], 2030), [2030, -2029, -2028, -2027, -2026, -2025]);
+  assert.deepEqual(list([], 2030, new Date(2030, 11, 25)).slice(0, 3), [2031, 2030, -2029]);
+});
+
+test('only years that are over go to the archive, and the last one after it is closed', () => {
+  const state = (closedYears) => ({ years: [2028, 2031], expenseYears: [2029, 2030], config: { closedYears } });
+  assert.deepEqual(archivableYears(state([]), new Date(2031, 0, 10)), [2029, 2028]);
+  assert.deepEqual(archivableYears(state([2030]), new Date(2031, 0, 10)), [2030, 2029, 2028]);
 });
 
 test('the axis of the trend is the same above and below zero', () => {

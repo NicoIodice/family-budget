@@ -7,13 +7,13 @@ import { actionIcon, personIcon } from '../icons.js';
 import { GENDERS, GENDER_SYMBOLS, MEMBER_END_REASONS, TAX_ROLES, currentMembers, formatNif, savedNif } from '../members.js';
 import { dateInput } from '../popups.js';
 import { dateText, targetName } from './charges.js';
-import { field, fold, iconButton, itemForm, markSent, options, section } from './forms.js';
-import { chargeTiles, openNewCharge, openTarget, unassignedNote, yearPart } from './member-charges.js';
+import { field, fold, heading, iconButton, itemForm, markSent, options, section, todo } from './forms.js';
+import { chargeTiles, openNewCharge, openTarget, unassignedMark, yearPart } from './member-charges.js';
 import { related, removedMessage, savedMessage } from './messages.js';
 import { pictureButton, pictureField } from './pictures.js';
 import { relativeFields, relativesText } from './relatives.js';
 import { houseTile, isGone, linkTiles, vehicleTile } from './tiles.js';
-import { workButton, workFields, workNotice } from './work.js';
+import { workButton, workFields } from './work.js';
 
 /** The fields of a member. What is not known yet can be left for later. */
 const memberFields = (member, picture, relatives, work) => {
@@ -43,19 +43,18 @@ const genderSymbol = ({ gender }) => gender
 
 /** A part of the row of a member, with small cards, or a text when there are none. */
 const memberPart = (key, tiles, extra) => h('section', { class: `member-part ${key}` },
-  h('h4', {}, t(key), extra), tiles.length ? h('div', { class: 'minis' }, tiles) : h('p', { class: 'muted' }, t(`nothingYet.${key}`)));
+  h('div', { class: 'part-title' }, h('h4', {}, t(key)), extra), tiles.length ? h('div', { class: 'minis' }, tiles) : h('p', { class: 'muted' }, t(`nothingYet.${key}`)));
 
 /** Who the member is, what they have and what they are in charge of, kept apart. */
-function memberRow(member, { picture, edit, leave, addCharge, relatives, belongings, charges, part, work, notice }) {
+function memberRow(member, { picture, edit, leave, addCharge, relatives, belongings, charges, part, missing, work }) {
   const about = [member.taxRole && t(`taxRoles.${member.taxRole}`), member.nif && `${t('nif')}: ${formatNif(member.nif)}`].filter(Boolean).join(' · ');
   return h('li', { class: 'item member', 'data-member': member.id },
     h('div', { class: 'member-head' },
       picture,
       h('div', { class: 'grow' }, h('h3', {}, h('span', { class: 'member-name' }, member.name), genderSymbol(member)), about && h('p', { class: 'muted' }, about), relatives && h('p', { class: 'muted relatives' }, relatives)),
       h('span', { class: 'actions' },
-        work, iconButton('add', 'addCharge', addCharge), iconButton('edit', 'edit', () => edit(member)), iconButton('remove', 'removeMember', () => leave(member), 'danger'))),
-    notice,
-    h('div', { class: 'member-parts' }, memberPart('belongings', belongings), memberPart('charges', charges, part)));
+        work, iconButton('edit', 'edit', () => edit(member)), iconButton('remove', 'removeMember', () => leave(member), 'danger'))),
+    h('div', { class: 'member-parts' }, memberPart('belongings', belongings), memberPart('charges', charges, [missing, iconButton('add', 'addCharge', addCharge, 'add-charge'), part])));
 }
 
 /** Who left the family: why, when, and how much they paid in each year. */
@@ -85,7 +84,7 @@ function leaveForm(context, catalog) {
       const update = () => {
         const left = chargesAfter(member.id, date.querySelector('input').value || dateText(now), state.household);
         notes.replaceChildren(...(left.length ? [h('div', { class: 'billsToPay' },
-          h('p', {}, t('chargesToGive')),
+          todo(t('chargesToGive')),
           h('ul', {}, left.map((target) => h('li', {}, h('button', { type: 'button', class: 'link', onclick: ({ currentTarget }) => {
             currentTarget.closest('dialog').close();
             openTarget(target, context, catalog);
@@ -137,15 +136,13 @@ export function membersCard(context, catalog) {
     }, savedMessage(member, 'member', form.elements.name.value.trim(), form.elements.taxRole.value && related('taxRole', t(`taxRoles.${form.elements.taxRole.value}`)))),
   });
   return linkTiles(h('section', { class: 'card', id: 'members' },
-    h('h2', {}, t('members')),
-    h('p', { class: 'muted' }, t('membersHint')),
-    members.length > 0 && unassignedNote(context, catalog),
+    heading('h2', t('members'), { info: t('membersHint') }),
     current.length
       ? h('ul', { class: 'members' }, current.map((member) => memberRow(member, {
         edit: show, leave, picture: pictureFor(member), addCharge: () => openNewCharge(member, context, catalog),
-        relatives: relativesText(member, members), belongings: belongingsOf(member), charges: chargeTiles(member, context, catalog), part: yearPart(member, context), work: workButton(member, context), notice: workNotice(member, context),
+        relatives: relativesText(member, members), belongings: belongingsOf(member), charges: chargeTiles(member, context, catalog), part: yearPart(member, context), missing: unassignedMark(member, context, catalog), work: workButton(member, context),
       })))
-      : h('p', { class: 'needs pending' }, t('noMembers')),
+      : todo(t('noMembers')),
     place,
     former.length > 0 && fold('member-history', { id: 'member-history', icon: actionIcon('history', 22), title: t('memberHistory', { count: former.length }), level: 'h3' },
       h('p', { class: 'muted' }, t('memberHistoryHint')),

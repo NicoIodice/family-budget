@@ -94,9 +94,8 @@ export function amountForm(house, kind, context, periods, options = {}) {
         field(t('monthlyAmount'), h('input', { name: 'amount', required: true, autocomplete: 'off', inputmode: 'decimal', value: item ? formatNumber(item.amount) : null })),
         kind === 'condominium' && dueDayField((item ?? periods[0]?.item)?.dueDay),
       ], { icon: actionIcon('money', 20) }),
-      periodSection(...periodFields(['from', 'to'], item?.from, item?.to, kind === 'condominium' && !item)),
+      periodSection(periodFields(['from', 'to'], item?.from, item?.to, kind === 'condominium' && !item), t(`amountHints.${kind}`)),
       kind !== 'rentIncome' && payerSection(payersFor(target, item, context, { required: false })),
-      h('p', { class: 'muted form-hint' }, t(`amountHints.${kind}`)),
     ],
     save: (item, { elements }) => change(() => {
       const input = { houseId: house.id, kind, amount: parseAmount(elements.amount.value), ...(elements.dueDay && { dueDay: Number(elements.dueDay.value) }), from: elements.from.value || null, to: elements.to.value || null, shares: chosenShares(form, members) };

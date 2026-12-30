@@ -43,6 +43,21 @@ export function relativesToUpdate(member, others) {
   });
 }
 
+/** The first and the last name of who only had one text: the first word, and the others. */
+export function splitName(name) {
+  const [firstName = '', ...others] = (typeof name === 'string' ? name : '').trim().split(/\s+/);
+  return { firstName, lastName: others.join(' ') };
+}
+/** What a member is called in the pages: the nickname or, without one, the first and the last name. */
+export const shownName = ({ firstName, lastName, nickname }) => nickname || [firstName, lastName].filter(Boolean).join(' ');
+/** Everything about the name, for a hint: "First Last (Nickname)". */
+export function fullName({ name, firstName, lastName, nickname }) {
+  const full = [firstName, lastName].filter(Boolean).join(' ') || name;
+  return nickname && nickname !== full ? `${full} (${nickname})` : full;
+}
+/** The first letters of the first and of the last name. A last name of several words counts by its last one. */
+export const initialsOf = ({ firstName, lastName }) => [firstName, lastName?.split(/\s+/).at(-1)].map((word) => [...(word ?? '')][0] ?? '').join('').toLocaleUpperCase();
+
 /** Who can be chosen now, and those with these ids, who were chosen before. */
 export const currentMembers = (members, ids = []) => members.filter(({ id, endedOn }) => !endedOn || ids.includes(id));
 /** Whether someone was in the family in a year. */

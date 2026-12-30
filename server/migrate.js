@@ -6,6 +6,7 @@ import { AMOUNTS_VERSION, CHARGES_VERSION, CONTRACTS_VERSION, MEMBERS_VERSION, P
 import { COSTS_VERSION, TARIFFS_VERSION } from './store.js';
 import { emptyRegistration } from '../public/js/car.js';
 import { emptyAddress, emptyTaxRecord, supplierOf } from '../public/js/household.js';
+import { splitName } from '../public/js/members.js';
 
 const COPIED = [
   [/^years\/(\d{4})$/, (year) => `years/${year}/overview`],
@@ -28,7 +29,8 @@ function convertVehicle({ plugIn, ...car }) {
   return { ...car, kind: 'car', electrification, fuels: electrification === 'hev' ? burned : car.fuels };
 }
 
-const completeMember = (member) => ({ nif: null, endedOn: null, endReason: null, occupations: [], socialSecurity: null, civilStatus: null, relatives: [], ...convertMember(member) });
+/** Before there was only one name, which is still what the pages show. */
+const completeMember = (member) => ({ ...splitName(member.name), nickname: '', nif: null, endedOn: null, endReason: null, occupations: [], socialSecurity: null, civilStatus: null, relatives: [], ...convertMember(member) });
 const completeProperty = (house) => ({
   owners: [], mainHome: false, purchasePrice: null, taxRecord: emptyTaxRecord(), ...convertProperty(house), address: withPlaceCodes(house.address ?? emptyAddress()),
 });

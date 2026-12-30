@@ -5,6 +5,7 @@ import path from 'node:path';
 import { test } from 'node:test';
 import { monthsInUse } from '../public/js/car.js';
 import { amountKindsOf, ADDRESS_TEXTS, amountNow, amountPeriods, billSlots, carsOf, emptyAddress, emptyTaxRecord, expectedAmounts, houseOf, houseStatus, loanOf, placeOptions, kindsClash, missingSetup, monthsBetween, oldTariffs, rentIncomeLines, servicesWithout } from '../public/js/household.js';
+import { fullName, initialsOf } from '../public/js/members.js';
 import { DISTRICTS, prepareCatalog, withPlaceCodes } from '../server/catalog.js';
 import { closingOf } from '../server/closing.js';
 import { migrate } from '../server/migrate.js';
@@ -242,7 +243,7 @@ test('a folder of the earlier version is converted once, with a copy of everythi
   assert.deepEqual(await store.listYears(), [2029, 2030]);
   assert.deepEqual(await store.getYear(2030), dummyYear(2030));
   const config = await store.getConfig();
-  assert.deepEqual([config.members, config.owners, config.closedYears, config.preferences.language], [[{ id: 'm', name: 'Ana', nif: null, gender: null, taxRole: null, endedOn: null, endReason: null, occupations: [], socialSecurity: null, civilStatus: null, relatives: [] }], { 'revenues:x': 'm' }, [2029], 'en']);
+  assert.deepEqual([config.members, config.owners, config.closedYears, config.preferences.language], [[{ id: 'm', name: 'Ana', firstName: 'Ana', lastName: '', nickname: '', nif: null, gender: null, taxRole: null, endedOn: null, endReason: null, occupations: [], socialSecurity: null, civilStatus: null, relatives: [] }], { 'revenues:x': 'm' }, [2029], 'en']);
   assert.equal((await store.getCar()).refuels.length, 2);
   assert.equal((await store.getExpenses(2030)).food.entries[0].amount, 5);
   assert.equal((await migrate(storage)).backup, null);
@@ -284,12 +285,25 @@ test('a folder where the settings were together is converted, with its closed ye
   assert.equal(await migrate(storage), null);
 });
 
+test('a member is shown by the nickname or, without one, by the first and the last name', async () => {
+  const store = newStore();
+  const ana = await store.addMember({ firstName: ' Ana ', lastName: 'dos Exemplos', nickname: '' });
+  assert.deepEqual([ana.name, initialsOf(ana), fullName(ana)], ['Ana dos Exemplos', 'AE', 'Ana dos Exemplos']);
+  const other = { firstName: 'Ana', lastName: 'dos Exemplos' };
+  await assert.rejects(store.addMember(other), /duplicateName/); // a nickname tells them apart
+  const nina = await store.addMember({ ...other, nickname: 'Nina' });
+  assert.deepEqual([nina.name, initialsOf(nina), fullName(nina)], ['Nina', 'AE', 'Ana dos Exemplos (Nina)']);
+  assert.equal((await store.updateMember(nina.id, { ...nina, lastName: '', nickname: '' })).name, 'Ana');
+  assert.equal(initialsOf({ firstName: 'Ana', lastName: '' }), 'A');
+  for (const input of [{ firstName: ' ', lastName: 'Exemplo' }, { firstName: 'Eva', nickname: 'x'.repeat(41) }]) await assert.rejects(store.addMember(input), /invalidName/);
+});
+
 test('properties and members saved before the data of the tax office get it empty', async () => {
   const storage = createMemoryStorage();
-  await storage.write('household/members', { schemaVersion: 2, members: [{ id: 'm', name: 'Ana', gender: 'female', taxRole: null }] });
+  await storage.write('household/members', { schemaVersion: 2, members: [{ id: 'm', name: 'Ana Dias Exemplo', gender: 'female', taxRole: null }] });
   await storage.write('household/properties', { schemaVersion: 1, properties: [{ id: 'h', name: 'Casa', type: 'house' }] });
   assert.ok((await migrate(storage)).backup);
-  assert.deepEqual((await storage.read('household/members')).members, [{ id: 'm', name: 'Ana', nif: null, gender: 'female', taxRole: null, endedOn: null, endReason: null, occupations: [], socialSecurity: null, civilStatus: null, relatives: [] }]);
+  assert.deepEqual((await storage.read('household/members')).members, [{ id: 'm', name: 'Ana Dias Exemplo', firstName: 'Ana', lastName: 'Dias Exemplo', nickname: '', nif: null, gender: 'female', taxRole: null, endedOn: null, endReason: null, occupations: [], socialSecurity: null, civilStatus: null, relatives: [] }]);
   const [{ owners, mainHome, address, taxRecord }] = (await storage.read('household/properties')).properties;
   assert.deepEqual([owners, mainHome, address, taxRecord], [[], false, emptyAddress(), emptyTaxRecord()]);
   assert.equal(await migrate(storage), null);

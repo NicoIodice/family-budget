@@ -11,7 +11,7 @@ import {
 import { INCOME_KINDS, isSameIncome } from '../public/js/incomes.js';
 import { TAX_SITUATIONS } from '../public/js/irs.js';
 import { LONE_OCCUPATIONS, OCCUPATIONS } from '../public/js/work.js';
-import { CIVIL_STATUSES, COUPLE_STATUS, GENDERS, INVERSE_RELATIONS, MEMBER_END_REASONS, TAX_ROLES, UNIQUE_TAX_ROLES, coupleOf, isNif, savedNif } from '../public/js/members.js';
+import { CIVIL_STATUSES, COUPLE_STATUS, GENDERS, INVERSE_RELATIONS, MEMBER_END_REASONS, TAX_ROLES, UNIQUE_TAX_ROLES, coupleOf, isNif, savedNif, shownName, splitName } from '../public/js/members.js';
 import { PERCENT_FIELDS, SUPPLIES } from '../public/js/tariffs.js';
 
 /** How the budget is managed: who each line belongs to, the closed years, those in the archive, and what was answered to the notices. */
@@ -53,8 +53,11 @@ function validateRelatives({ civilStatus = null, relatives = [] }, endedOn, othe
 }
 
 export function validateMember(input, others = [], id = null) {
-  const name = typeof input?.name === 'string' ? input.name.trim() : '';
-  if (!name || name.length > 40) throw new ValidationError('invalidName');
+  // Who sends only one name, such as the import of a workbook, has it divided.
+  const given = input?.firstName === undefined ? splitName(input?.name) : input;
+  const [firstName, lastName, nickname] = [given.firstName, given.lastName, input?.nickname].map((text) => (typeof text === 'string' ? text.trim() : ''));
+  if (!firstName || [firstName, lastName, nickname].some((text) => text.length > 40)) throw new ValidationError('invalidName');
+  const name = shownName({ firstName, lastName, nickname });
   if (others.some((other) => other.name.toLowerCase() === name.toLowerCase())) {
     throw new ValidationError('duplicateName', 409);
   }
@@ -72,7 +75,7 @@ export function validateMember(input, others = [], id = null) {
   if (!Array.isArray(occupations) || !occupations.every((item) => OCCUPATIONS.includes(item)) || ![null, true, false].includes(socialSecurity)) throw new ValidationError('invalidRequest');
   if (occupations.length > 1 && occupations.some((item) => LONE_OCCUPATIONS.includes(item))) throw new ValidationError('loneOccupation');
   // The main one is always the first.
-  return { name, nif, gender, taxRole, occupations: OCCUPATIONS.filter((item) => occupations.includes(item)), socialSecurity, ...validateRelatives(input, endedOn, others, id), endedOn, endReason };
+  return { name, firstName, lastName, nickname, nif, gender, taxRole, occupations: OCCUPATIONS.filter((item) => occupations.includes(item)), socialSecurity, ...validateRelatives(input, endedOn, others, id), endedOn, endReason };
 }
 
 /** The order of the cards of each page: { page: [card, ...] }. */

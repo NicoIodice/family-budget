@@ -8,12 +8,13 @@ import { formatMoney, formatShortDate, t } from '../i18n.js';
 import { actionIcon, billIcon, phoneIcon } from '../icons.js';
 import { dateInput } from '../popups.js';
 import {
-  amountField, contractName, contractsOf, costPayers, currentCharges, dateText, giveCharge, goTo, holderSelect, nameOf, namesOfShares, payerFields, payerSection, percentText, periodSection, providerInput, readShares, relatedField, sharesText, targetName,
+  amountField, contractName, contractsOf, costPayers, currentCharges, dateText, giveCharge, goTo, holderSelect, nameOf, namesOfShares, payerSection, percentText, periodSection, providerInput, readShares, relatedField, sharesText, targetName,
 } from './charges.js';
 import { currentMembers } from '../members.js';
 import { condominiumFields, openCondominium } from './condominium.js';
 import { related, savedMessage } from './messages.js';
 import { field, info, itemForm, markSent, options, section } from './forms.js';
+import { payerFields } from './people.js';
 import { openPopup } from './popup.js';
 import { houseClass, isGone, tile } from './tiles.js';
 

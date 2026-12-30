@@ -6,8 +6,9 @@ import { amountNow, amountPeriods, dayBefore, yearAfter } from '../household.js'
 import { formatMoney, formatNumber, formatShortDate, t } from '../i18n.js';
 import { actionIcon, billIcon } from '../icons.js';
 import { amountForm, amountRows, dueDayField, isOn, periodFields } from './amounts.js';
-import { chosenShares, dateText, payerFields, payersOf, peopleOf, period } from './charges.js';
+import { chosenShares, dateText, payersOf, period } from './charges.js';
 import { button, factList, field, fold, iconButton, todo } from './forms.js';
+import { payerFields, peopleOf } from './people.js';
 import { openPopup } from './popup.js';
 
 const KIND = 'condominium';

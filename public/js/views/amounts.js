@@ -7,9 +7,10 @@ import { AMOUNT_KINDS, amountKindsOf, amountPeriods, loanOf, yearAfter } from '.
 import { formatMoney, formatNumber, formatShortDate, t } from '../i18n.js';
 import { actionIcon, billIcon } from '../icons.js';
 import { dateInput } from '../popups.js';
-import { chosenShares, dateText, namesOfShares, payerSection, payersFor, payersOf, peopleOf, period, periodSection } from './charges.js';
+import { chosenShares, dateText, namesOfShares, payerSection, payersFor, payersOf, period, periodSection } from './charges.js';
 import { field, fold, iconButton, itemForm, markSent, options, section } from './forms.js';
 import { related, removedMessage, savedMessage } from './messages.js';
+import { peopleOf } from './people.js';
 
 const DAYS = Array.from({ length: 31 }, (_, index) => index + 1);
 /** The last day of each month to pay the condominium, chosen from a list. */

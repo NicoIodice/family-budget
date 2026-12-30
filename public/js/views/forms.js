@@ -132,11 +132,11 @@ export const iconButton = (icon, key, onclick, className = '') =>
  * A form in a popup, that adds an item or edits the one passed to show(item, target). "place" goes in the page, with the
  * button that adds or, without "addLabel", empty. When the page is already a popup, the form opens inside it: where the
  * button is or, to edit, in the place of the target, such as a row of a list. "alwaysOpen" shows it there without a button,
- * and "addIcon" makes the button a drawing.
+ * and "addIcon" makes the button a drawing, or "addButton(onclick)" gives another one.
  * "about" says in the popup what the item is for, "icon" is its drawing, and nameOf(item) says which one is edited. "leave"
  * closes the popup of a form that is all there is in it. save(item, form) gives a promise that is true when it was saved.
  */
-export function itemForm({ id, build, save, remove, addLabel, addIcon, saveLabel = 'save', removeLabel = 'remove', editTitle = 'edit', nameOf = (item) => item.name, about, icon, wide = false, alwaysOpen = false, leave: leavePopup }) {
+export function itemForm({ id, build, save, remove, addLabel, addIcon, addButton = (onclick) => iconButton(addIcon, addLabel, onclick), saveLabel = 'save', removeLabel = 'remove', editTitle = 'edit', nameOf = (item) => item.name, about, icon, wide = false, alwaysOpen = false, leave: leavePopup }) {
   const form = h('form', { class: 'entry-form', id: `${id}-form` });
   const place = h('div', { class: 'form-place' });
   let leave = null; // takes the form out of where it is open
@@ -151,7 +151,7 @@ export function itemForm({ id, build, save, remove, addLabel, addIcon, saveLabel
     undo?.();
     if (alwaysOpen) open(undefined);
     else if (addIcon && addLabel) {
-      place.replaceChildren(iconButton(addIcon, addLabel, () => show()));
+      place.replaceChildren(addButton(() => show()));
       place.firstChild.id = `${id}-add`;
     } else place.replaceChildren(...(addLabel ? [h('button', { type: 'button', id: `${id}-add`, onclick: () => show() }, t(addLabel))] : []));
   }

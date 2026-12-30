@@ -186,7 +186,7 @@ test('the interface works from the overview to the settings', async (t) => {
 
   const rename = async (name) => {
     $(`[data-member="${ana.id}"] [aria-label="Editar"]`).click();
-    $('#member-form input[name="name"]').value = name;
+    $('#member-form input[name="firstName"]').value = name;
     fire($('#member-form'), 'submit');
     await until(() => $('.toast') && !$('dialog'));
   };
@@ -493,7 +493,7 @@ test('a new member can come with the salary, and a notice says when nothing is d
   $('#member-form [value="employee"]').click();
   assert.equal(input('base').closest('fieldset').hidden, false);
   assert.match(notice().textContent, /Falta o vencimento/);
-  input('name').value = 'Eva';
+  input('firstName').value = 'Eva';
   input('base').value = '1200';
   fire(input('base'), 'input');
   assert.equal(notice().hidden, true);
@@ -1736,12 +1736,12 @@ test('the profile: members, houses, contracts and cars', async (t) => {
     assert.equal(input(form, 'nextFrom').value, `${YEAR}-04-01`);
     assert.equal(input(form, 'payer').value, ana.id);
     type(form, { provider: 'Outra Água', payer: 'several' });
-    assert.equal($('.next-contract .shares').hidden, false);
+    assert.equal($('.next-contract .divide').getAttribute('aria-pressed'), 'true');
     type(form, { [`share-${ana.id}`]: '25', [`share-${rui.id}`]: '75' });
     submit(form);
     await until(() => document.querySelectorAll('[data-service="water"] [data-contract]').length === 2);
     assert.match(row().textContent, /^Outra Água/);
-    assert.deepEqual(texts('[data-service="water"] [data-charge] .grow').map((text) => text.split(' desde')[0]), ['Ana 25%Rui 75%', 'Ana']);
+    assert.deepEqual(texts('[data-service="water"] [data-charge] .grow').map((text) => text.split(' desde')[0]), ['A25%R75%', 'A']);
     assert.match(texts('[data-service="water"] [data-charge]')[1], /Contas até agora: 20,00/);
     // Each member has what they own and what they are in charge of, apart from each other.
     const charges = $(`[data-member="${ana.id}"] .member-part.charges`);
@@ -1893,7 +1893,7 @@ test('the profile: members, houses, contracts and cars', async (t) => {
 
   await t.test('what is edited opens in a popup, with what it has', () => {
     for (const [form, item, title, name, value] of [
-      ['member', '#members .member', 'Editar · Ana', 'name', 'Ana'], ['vehicle', '[data-car]', 'Editar · Renault Clio', 'model', 'Clio'],
+      ['member', '#members .member', 'Editar · Ana', 'firstName', 'Ana'], ['vehicle', '[data-car]', 'Editar · Renault Clio', 'model', 'Clio'],
       ['house', '#houses .about', 'Editar · Casa <b>', 'name', 'Casa <b>'],
       [`contract-${house.id}`, '#houses [data-service="water"] [data-contract]', 'Editar · Água · Outra Água', 'provider', 'Outra Água'],
       [`rent-${house.id}`, '[data-amount]', 'Editar', 'amount', '520,50'],
@@ -1927,7 +1927,7 @@ test('the profile: members, houses, contracts and cars', async (t) => {
   await t.test('each member has a badge for every vehicle, which leads to its card', () => {
     const badges = [...document.querySelectorAll('#members .vehicle-badge')];
     assert.deepEqual(badges.map((badge) => badge.dataset.tip), ['Renault Clio']);
-    assert.match(badges[0].closest('.member').textContent, /^Ana/);
+    assert.match(badges[0].closest('.member').textContent, /^AAna/);
     assert.equal(badges[0].querySelector('svg').dataset.kind, 'car');
     badges[0].click();
     assert.equal(document.activeElement, $('[data-car]'));
@@ -1993,11 +1993,11 @@ test('the profile: members, houses, contracts and cars', async (t) => {
 
     // It is also in the popup that edits, where what was typed stays.
     $('#members .member [aria-label="Editar"]').click();
-    input('member', 'name').value = 'Ana Maria';
+    input('member', 'firstName').value = 'Ana Maria';
     $('#member-form .item-picture').click();
     choose('image/png');
     await until(() => $('#member-form .item-picture img') && picture().querySelector('img'));
-    assert.deepEqual([document.querySelectorAll('dialog').length, input('member', 'name').value], [1, 'Ana Maria']);
+    assert.deepEqual([document.querySelectorAll('dialog').length, input('member', 'firstName').value], [1, 'Ana Maria']);
     $('#member-form .item-picture').click();
     [...document.querySelectorAll('dialog')].at(-1).querySelector('.danger').click();
     await until(() => !$('#member-form .item-picture img') && !picture().querySelector('img'));
@@ -2009,7 +2009,7 @@ test('the profile: members, houses, contracts and cars', async (t) => {
     choose('image/png');
     await until(() => $('#member-form .item-picture img'));
     assert.deepEqual(Object.keys((await store.getPictures()).members), []);
-    type('member', { name: 'Eva' });
+    type('member', { firstName: 'Eva' });
     submit('member');
     await until(() => texts('#members .member-name').includes('Eva') && !$('dialog'));
     const eva = (await store.getMembers()).find(({ name }) => name === 'Eva');
@@ -2025,7 +2025,7 @@ test('the profile: members, houses, contracts and cars', async (t) => {
     const tiles = (id) => [...document.querySelectorAll(`[data-member="${id}"] .charge-tile`)].filter((tile) => /Clio/.test(tile.dataset.tip));
     const names = (id) => tiles(id).map((tile) => tile.dataset.tip);
     const people = () => [...document.querySelectorAll('dialog .person')];
-    const chosen = () => people().filter((person) => person.getAttribute('aria-pressed') === 'true').map((person) => person.textContent);
+    const chosen = () => people().filter((person) => person.getAttribute('aria-pressed') === 'true').map((person) => person.getAttribute('aria-label'));
     const saved = async (kind) => (await store.getHousehold()).charges.filter((charge) => charge.kind === kind).map(({ from, shares }) => [from, shares.map(({ memberId, percent }) => (memberId === ownerId ? `ana ${percent}` : `rui ${percent}`)).join()]);
     assert.equal($('[data-car] .payers'), null); // it is not in the vehicle
     assert.deepEqual([names(ownerId), names(rui.id)], [['Abastecimentos · Renault Clio', 'Manutenções · Renault Clio'], []]);
@@ -2034,8 +2034,8 @@ test('the profile: members, houses, contracts and cars', async (t) => {
     const id = `in-charge-refuels-${placeId}`;
     tiles(ownerId)[0].click();
     assert.deepEqual([$('dialog h2').textContent, chosen()], ['Abastecimentos · Renault Clio', ['Ana']]);
-    assert.equal($('dialog [aria-label="Dividir por várias pessoas"]').textContent, ''); // only a drawing, with a hint
-    people().find((person) => person.textContent === 'Rui').click();
+    assert.equal($('dialog .divide').textContent, 'Dividir'); // it does not look like a person
+    people().find((person) => person.getAttribute('aria-label') === 'Rui').click();
     assert.match($('dialog').textContent, /Rui passa a ser responsável.*Ana fica no histórico/);
     const today = input(id, 'from').value;
     submit(id);
@@ -2046,8 +2046,8 @@ test('the profile: members, houses, contracts and cars', async (t) => {
 
     // The date cannot be before the last change, and going back on the same day leaves nothing.
     tiles(rui.id)[0].click();
-    assert.match(texts('dialog .payers li')[1], /^Ana .*até/);
-    people().find((person) => person.textContent === 'Ana').click();
+    assert.match(texts('dialog .payers li')[1], /^A .*até/);
+    people().find((person) => person.getAttribute('aria-label') === 'Ana').click();
     type(id, { from: '2001-01-01' });
     submit(id);
     await until(() => /última mudança/.test($('dialog .problem').textContent));
@@ -2166,6 +2166,28 @@ test('the profile: members, houses, contracts and cars', async (t) => {
     await choose('');
   });
 
+  await t.test('a member has a first name, a last name and a nickname, and a circle with the initials', async () => {
+    const [, rui] = await store.getMembers();
+    await main.start();
+    await go('profile');
+    const row = () => $(`[data-member="${rui.id}"]`);
+    const edit = () => row().querySelector('[aria-label="Editar"]').click();
+    edit();
+    type('member', { lastName: 'Exemplo' });
+    assert.equal($('#member-form .item-picture .initials').textContent, 'RE'); // before it is saved
+    submit('member');
+    await until(() => !$('dialog') && row().querySelector('.member-name').textContent === 'Rui Exemplo');
+    assert.equal(row().querySelector('.item-picture .initials').textContent, 'RE');
+    edit();
+    type('member', { nickname: 'Ruca' });
+    submit('member');
+    await until(() => !$('dialog') && row().querySelector('.member-name').textContent === 'Ruca');
+    const saved = (await store.getMembers()).find(({ id }) => id === rui.id);
+    assert.deepEqual([saved.name, saved.firstName, saved.lastName, saved.nickname], ['Ruca', 'Rui', 'Exemplo', 'Ruca']);
+    await store.updateMember(rui.id, { ...saved, lastName: '', nickname: '' });
+    await main.start();
+  });
+
   await t.test('what a property costs each month is in sections that close, and who pays is chosen by picture', async () => {
     const [ana, rui] = await store.getMembers();
     const garage = await store.addHouseholdItem('houses', { name: 'Garagem X', type: 'garage', ownership: 'owned', paysCondominium: true });
@@ -2178,17 +2200,42 @@ test('the profile: members, houses, contracts and cars', async (t) => {
 
     const form = `condominium-${garage.id}`;
     open(form);
-    assert.deepEqual(people(form).map((person) => person.textContent), ['Ana', 'Rui', 'Várias pessoas']);
+    assert.deepEqual(people(form).map((person) => [person.getAttribute('aria-label'), person.querySelector('.initials').textContent]), [['Ana', 'A'], ['Rui', 'R']]);
     type(form, { amount: '12', dueDay: '8', from: `${YEAR}-01-01` });
     assert.equal(input(form, 'to').value, `${YEAR}-12-31`); // 12 months
+    // Dividing is a button of its own, with a small popup that starts with half for each one.
+    const divide = () => $(`#${form}-form .divide`);
+    const division = () => $('dialog .share-form');
+    const parts = () => [...division().querySelectorAll('input')].map(({ value }) => value);
+    const write = (index, value) => { const field = division().querySelectorAll('input')[index]; field.value = value; fire(field, 'input'); };
     people(form)[1].click();
-    assert.deepEqual(people(form).map((person) => person.getAttribute('aria-pressed')), ['false', 'true', 'false']);
+    assert.deepEqual([people(form).map((person) => person.getAttribute('aria-pressed')), divide().getAttribute('aria-pressed'), $(`#${form}-form .chosen-people`).textContent], [['false', 'true'], 'false', 'Rui']);
+    divide().click();
+    assert.deepEqual([parts(), division().querySelector('[role="status"]').textContent], [['50', '50'], 'Total: 100%']);
+    write(0, '70');
+    assert.deepEqual(parts(), ['70', '30']); // one gets what the other leaves
+    write(0, '170');
+    assert.match(division().querySelector('[role="status"]').textContent, /a mais$/);
+    fire(division(), 'submit');
+    assert.match(division().closest('dialog').querySelector('.problem').textContent, /somar 100/);
+    write(0, '70');
+    fire(division(), 'submit');
+    assert.deepEqual([division(), readChosen()], [null, ['70%', '30%', 'Ana 70% · Rui 30%', 'true']]);
+    divide().click();
+    assert.deepEqual(parts(), ['70', '30']);
+    write(1, '100'); // it is no longer divided
+    fire(division(), 'submit');
+    assert.deepEqual([people(form).map((person) => person.getAttribute('aria-pressed')), input(form, 'payer').value], [['false', 'true'], rui.id]);
+    function readChosen() {
+      return [...people(form).map((person) => person.querySelector('.person-mark').textContent), $(`#${form}-form .chosen-people`).textContent, divide().getAttribute('aria-pressed')];
+    }
     submit(form);
-    await until(() => !$('dialog') && /Rui.*12,00/.test(section('condominium').querySelector('summary').textContent));
+    const summary = () => section('condominium').querySelector('summary');
+    await until(() => !$('dialog') && summary().querySelector('[aria-label="Rui"]') && /12,00/.test(summary().textContent));
     assert.match($('.toast').textContent, /Pagar até ao dia: 8Quem paga: Rui/);
     assert.deepEqual(await saved(), [['condominium', `${YEAR}-01-01`, 'rui']]);
     assert.equal(section('condominium').querySelector('button.person'), null); // only to be seen
-    assert.ok(section('condominium').querySelector('.person-shown .person-picture svg'));
+    assert.ok(section('condominium').querySelector('.person-shown [data-tip="Rui"] .initials'));
 
     // The next one starts with the same day, and a correction can change who pays.
     open(form);
@@ -2199,7 +2246,7 @@ test('the profile: members, houses, contracts and cars', async (t) => {
     people(form)[0].click();
     type(form, { from: `${YEAR}-02-01` });
     submit(form);
-    await until(() => !$('dialog') && /Ana/.test(section('condominium').querySelector('summary').textContent));
+    await until(() => !$('dialog') && section('condominium').querySelector('summary [aria-label="Ana"]'));
     assert.deepEqual(await saved(), [['condominium', `${YEAR}-02-01`, 'ana']]);
 
     const loan = `mortgage-${garage.id}`;
@@ -2248,7 +2295,7 @@ test('the profile: members, houses, contracts and cars', async (t) => {
     assert.equal(input('house', 'condominiumTo').value, `${YEAR}-12-31`);
     $(`#house-form [data-person="${ana.id}"]`).click();
     submit('house');
-    await until(() => !$('dialog') && /Ana.*22,00/.test(section().querySelector('summary').textContent));
+    await until(() => !$('dialog') && /A22,00/.test(section().querySelector('summary').textContent));
     assert.deepEqual(await amounts(), [[20, `${YEAR - 1}-01-01`, `${YEAR - 1}-12-31`], [22, `${YEAR}-01-01`, `${YEAR}-12-31`]]);
     assert.doesNotMatch(section().textContent, /20,00/); // only what is paid now
 
@@ -2271,7 +2318,7 @@ test('the profile: members, houses, contracts and cars', async (t) => {
     assert.match($('#charge-form').textContent, /22,00.*Agora paga: Ana/);
     type('charge', { from: `${YEAR}-01-02` });
     submit('charge');
-    await until(() => !$('dialog') && /Rui/.test(section().querySelector('summary').textContent));
+    await until(() => !$('dialog') && section().querySelector('summary [aria-label="Rui"]'));
     assert.equal((await amounts()).length, 2);
     // Who pays changed after the amount started, so the form of the property does not change it.
     edit();
@@ -2294,7 +2341,7 @@ test('the profile: members, houses, contracts and cars', async (t) => {
     type('charge', { houseId: flat.id });
     type('charge', { condominiumAmount: '9', dueDay: '3' });
     submit('charge');
-    await until(() => !$('dialog') && /Rui.*9,00/.test($(`[data-house="${flat.id}"] [data-amounts="condominium"] summary`)?.textContent));
+    await until(() => !$('dialog') && /^CondomínioR9,00/.test($(`[data-house="${flat.id}"] [data-amounts="condominium"] summary`)?.textContent));
     assert.equal(missing(), undefined);
     assert.equal(isIncomplete(), false);
 

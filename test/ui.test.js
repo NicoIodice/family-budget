@@ -1817,7 +1817,8 @@ test('the profile: members, houses, contracts and cars', async (t) => {
     const marks = () => [...document.querySelectorAll('.member-part.charges .unassigned')];
     const rent = () => marks().find((item) => /^Falta dizer quem paga: .*Renda/.test(item.dataset.tip));
     assert.ok(rent(), marks().map((item) => item.dataset.tip).join());
-    assert.ok($('.member-part.charges .add-charge')); // it is added where the charges are
+    // It is added in the last card of the charges, also when there are none.
+    for (const part of document.querySelectorAll('.member-part.charges')) assert.ok(part.querySelector('.minis').lastElementChild.matches('.add-charge'));
     assert.ok($('#houses .without-contract').compareDocumentPosition($('#houses .services')) & window.Node.DOCUMENT_POSITION_FOLLOWING);
     rent().click();
     [...document.querySelectorAll('dialog .unassigned-list button')].find((item) => item.textContent.startsWith('Renda'))?.click();

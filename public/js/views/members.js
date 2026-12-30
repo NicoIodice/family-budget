@@ -44,9 +44,10 @@ const readMember = ({ elements }) => ({
 const genderSymbol = ({ gender }) => gender
   && h('span', { class: `gender ${gender}`, role: 'img', tabindex: '0', 'aria-label': t(`genders.${gender}`), 'data-tip': t(`genders.${gender}`) }, `${GENDER_SYMBOLS[gender]}\uFE0E`);
 
-/** A part of the row of a member, with small cards, or a text when there are none. */
-const memberPart = (key, tiles, extra) => h('section', { class: `member-part ${key}` },
-  h('div', { class: 'part-title' }, h('h4', {}, t(key)), extra), tiles.length ? h('div', { class: 'minis' }, tiles) : h('p', { class: 'muted' }, t(`nothingYet.${key}`)));
+/** A part of the row of a member, with small cards, or a text when there are none. The card that adds another one is the last. */
+const memberPart = (key, tiles, extra, add) => h('section', { class: `member-part ${key}` },
+  h('div', { class: 'part-title' }, h('h4', {}, t(key)), extra),
+  !tiles.length && h('p', { class: 'muted' }, t(`nothingYet.${key}`)), (tiles.length > 0 || add) && h('div', { class: 'minis' }, tiles, add));
 
 /** Who the member is, what they have and what they are in charge of, kept apart. */
 function memberRow(member, { picture, edit, leave, addCharge, relatives, belongings, charges, part, missing, work }) {
@@ -57,7 +58,7 @@ function memberRow(member, { picture, edit, leave, addCharge, relatives, belongi
       h('div', { class: 'grow' }, h('h3', {}, h('span', { class: 'member-name' }, member.name), genderSymbol(member)), about && h('p', { class: 'muted' }, about), relatives && h('p', { class: 'muted relatives' }, relatives)),
       h('span', { class: 'actions' },
         work, iconButton('edit', 'edit', () => edit(member)), iconButton('remove', 'removeMember', () => leave(member), 'danger'))),
-    h('div', { class: 'member-parts' }, memberPart('belongings', belongings), memberPart('charges', charges, [missing, iconButton('add', 'addCharge', addCharge, 'add-charge'), part])));
+    h('div', { class: 'member-parts' }, memberPart('belongings', belongings), memberPart('charges', charges, [missing, part], iconButton('add', 'addCharge', addCharge, 'add-charge'))));
 }
 
 /** Who left the family: why, when, and how much they paid in each year. */

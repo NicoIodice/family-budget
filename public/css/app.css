@@ -533,11 +533,13 @@ select:disabled::picker-icon { display: none; }
 .part-title { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; min-height: 32px; }
 .part-title h4 { margin: 0; font-size: 0.86rem; }
 .part-title .year-part { margin-left: auto; font-size: 0.86rem; }
-.part-title .add-charge { display: grid; place-items: center; width: 32px; min-width: 32px; height: 32px; min-height: 32px; padding: 0; }
 .part-title .mark { margin: 0; }
 .year-part { font-weight: 400; }
 .minis { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
 .mini { display: grid; place-content: center; width: 46px; height: 46px; padding: 0; border: 1px solid transparent; border-radius: 12px; background: var(--soft); color: var(--accent); }
+/* The card that adds has the size of the others, without a background */
+.minis > .add-charge { width: 46px; height: 46px; border: 1px dashed var(--accent); border-radius: 12px; background: none; color: var(--accent); }
+.minis > .add-charge:hover { border-style: solid; background: var(--soft); }
 .mini:hover { border-color: currentColor; background: var(--soft); }
 .mini.charge-tile { border-color: var(--line); background: var(--surface); color: var(--text); }
 .mini.charge-tile:hover { border-color: var(--accent); color: var(--accent); }

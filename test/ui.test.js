@@ -21,7 +21,7 @@ async function until(check) {
     if (check()) return;
     await new Promise((resolve) => { setTimeout(resolve, 10); });
   }
-  assert.fail(`Timed out waiting for: ${check}`);
+  assert.fail(`Timed out waiting for: ${check}. The page says: ${$('#message')?.textContent || '–'}`);
 }
 
 /** Opens the popup of the form that adds something. */

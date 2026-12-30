@@ -109,6 +109,8 @@ export async function dummyStore({ years = [], members = [] } = {}) {
 export async function startApp(test, { today = `${new Date().getFullYear()}-09-15`, ...options } = {}) {
   const { store, dataDir } = await dummyStore(options);
   const server = createApp(store, { today });
+  // After 5 seconds without requests it would close the connection, which on a slow disk can be when a test sends a change.
+  server.keepAliveTimeout = 120_000;
   await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
   test.after(() => new Promise((resolve) => {
     server.close(resolve);

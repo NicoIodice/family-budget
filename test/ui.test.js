@@ -78,6 +78,7 @@ test('the interface works from the overview to the settings', async (t) => {
   await t.test('it opens on the overview, in Portuguese, with every tab', async () => {
     assert.equal(document.documentElement.lang, 'pt-PT');
     assert.deepEqual(texts('nav a'), ['Visão Geral', 'Despesas Mensais', 'Tarifas', 'Veículos']);
+    assert.deepEqual([...document.querySelectorAll('nav a')].map((link) => [Boolean(link.querySelector('svg')), link.querySelector('span').dataset.short]), ['Visão Geral', 'Despesas', 'Tarifas', 'Veículos'].map((name) => [true, name]));
     const isOverview = () => $('nav [aria-current]').textContent === 'Visão Geral' && $('#trend') && $('#family');
     assert.ok(isOverview());
     assert.equal($('.brand').getAttribute('href'), '#/overview');
@@ -331,7 +332,7 @@ test('what a member lives on and receives is added in the profile, and is in the
   const [ana, rui] = await store.getMembers();
   await main.start();
   await go('overview');
-  assert.ok(texts('.notice.setup .badge').includes('Receitas dos membros')); // said once, at the top
+  assert.ok(texts('.notice.setup .chip').includes('Receitas dos membros')); // said once, at the top
   assert.equal($('#family .todo'), null);
   await go('profile');
   const input = (form, name) => $(`#${form}-form [name="${name}"]`);
@@ -427,7 +428,7 @@ test('what a member lives on and receives is added in the profile, and is in the
   leaveDialog();
 
   await go('overview');
-  assert.ok(!texts('.notice.setup .badge').includes('Receitas dos membros'));
+  assert.ok(!texts('.notice.setup .chip').includes('Receitas dos membros'));
   const line = (name) => [...document.querySelectorAll('#family tbody tr')].find((row) => row.firstChild.textContent === name);
   // The payslip of a month is paid on the 26th, so it counts in the next one.
   assert.deepEqual([line('Vencimento').children[1].textContent, line('Vencimento').children[2].textContent], ['–', '865,00']);
@@ -1045,11 +1046,11 @@ test('the end of a year', async (t) => {
     assert.match(texts('.notice')[1], new RegExp(`${YEAR} está a acabar.*depois de completar`));
     assert.doesNotMatch(texts('.notice')[1], /Valores em falta/);
     assert.deepEqual(texts('.notice.setup button'), ['Receitas dos membros', 'Veículo', 'Condomínio do imóvel', 'Tarifas']); // only what is missing
-    $('.notice.setup li:last-child .badge').click();
+    $('.notice.setup li:last-child .chip').click();
     await until(() => $('h1').textContent === 'Tarifas');
     assert.match($(`#${window.scrolledTo} .todo`).textContent, /Faltam as tarifas/);
     // The card of the members says, for each one, that it is not known where the revenues come from.
-    $('.notice.setup .badge').click();
+    $('.notice.setup .chip').click();
     await until(() => window.scrolledTo === 'members');
     const members = await store.getMembers();
     const marked = () => [...document.querySelectorAll('.member .work-button.pending')];
@@ -1072,7 +1073,7 @@ test('the end of a year', async (t) => {
     $('#no-car').click();
     await until(() => texts('.notice.setup li').length === 3);
     // A condominium without an amount, or that nobody pays, is missing until it has both.
-    [...document.querySelectorAll('.notice.setup .badge')].find((link) => link.textContent === 'Condomínio do imóvel').click();
+    [...document.querySelectorAll('.notice.setup .chip')].find((link) => link.textContent === 'Condomínio do imóvel').click();
     await until(() => window.scrolledTo === `house-${water.slice(6)}`);
     assert.match($(`#house-${water.slice(6)} .todo`).textContent, /Falta no condomínio/);
     await payCondominium(store, water.slice(6));

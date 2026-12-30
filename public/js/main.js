@@ -8,6 +8,7 @@ import { showProblem } from './problems.js';
 import { carView } from './views/car.js';
 import { closedNotice, closingView, notices } from './views/closing.js';
 import { expensesView } from './views/expenses.js';
+import { actionIcon, billIcon, vehicleIcon } from './icons.js';
 import { markMissing } from './views/missing.js';
 import { overviewView } from './views/overview.js';
 import { profileView } from './views/profile.js';
@@ -118,8 +119,14 @@ const chooseYear = (anchor) => openMenu(anchor, yearsToChoose(state, currentDate
   text: String(year), detail: yearState(year), current: year === state.year, blocked: !exists && t('noFolder', { year }), action: () => selectYear(year),
 })), 'year-menu');
 
+const TAB_ICONS = {
+  overview: () => actionIcon('overview', 22), monthly: () => actionIcon('calendar', 22), tariffs: () => billIcon('electricity', 22), car: () => vehicleIcon('car', 22),
+};
+
 function header(page) {
-  const link = (name) => h('a', { href: `#/${name}`, 'aria-current': name === page ? 'page' : null }, t(`tabs.${name}`));
+  // On a phone these are at the bottom of the screen, each one with its drawing above a short name.
+  const link = (name) => h('a', { href: `#/${name}`, 'aria-current': name === page ? 'page' : null, 'aria-label': t(`tabs.${name}`) },
+    TAB_ICONS[name](), h('span', { 'data-short': t(`shortTabs.${name}`) }, t(`tabs.${name}`)));
   return [
     h('a', { class: 'brand', href: '#/overview' }, h('img', { src: '/icon.svg', alt: '', width: 30, height: 30 }), h('span', {}, t('appName'))),
     h('nav', { 'aria-label': t('navigation') }, Object.keys(PAGES).filter((name) => !NOT_IN_MENU.includes(name)).map(link)),

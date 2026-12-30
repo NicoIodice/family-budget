@@ -121,6 +121,7 @@ nav a { padding: 8px 12px; border-radius: 10px; color: var(--muted); text-decora
 nav a:hover { color: var(--text); background: var(--raised); }
 nav a[aria-current] { color: var(--accent); background: var(--soft); font-weight: 600; }
 nav a:focus-visible { outline-offset: -2px; }
+nav .drawing { display: none; }
 .tools { display: flex; gap: 8px; }
 .year { display: flex; align-items: center; gap: 8px; color: var(--muted); }
 #year { color: var(--text); font-weight: 600; white-space: nowrap; }
@@ -180,9 +181,9 @@ thead th.now { border-radius: 8px 8px 0 0; background: var(--accent); color: var
 .notice ul { display: flex; flex-wrap: wrap; gap: 4px 18px; list-style: none; }
 .to-complete { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin: 8px 0 4px; }
 .to-complete ul { gap: 8px; }
-.badge { display: inline-flex; align-items: center; gap: 7px; min-height: 32px; padding: 4px 13px 4px 10px; border: 1px solid color-mix(in srgb, var(--warning) 28%, transparent); border-radius: 999px; background: var(--surface); color: var(--text); font-size: 0.86rem; font-weight: 600; }
-.badge .drawing { flex: none; color: var(--warning); }
-.badge:hover { border-color: var(--warning); box-shadow: 0 2px 6px rgb(0 0 0 / 0.12); }
+.chip { display: inline-flex; align-items: center; gap: 7px; min-height: 32px; padding: 4px 13px 4px 10px; border: 1px solid color-mix(in srgb, var(--warning) 28%, transparent); border-radius: 999px; background: var(--surface); color: var(--text); font-size: 0.86rem; font-weight: 600; }
+.chip .drawing { flex: none; color: var(--warning); }
+.chip:hover { border-color: var(--warning); box-shadow: 0 2px 6px rgb(0 0 0 / 0.12); }
 .notice .link { color: var(--text); }
 .no-car { display: flex; align-items: center; gap: 8px; margin-block: 10px; }
 .missing-list { display: grid; gap: 6px; margin-top: 8px; list-style: none; }
@@ -610,14 +611,25 @@ input[type='radio'] { accent-color: var(--accent); margin: 0; }
 
 /* Phones */
 @media (max-width: 640px) {
-  header { gap: 8px; padding: 8px 12px; }
+  header { grid-template-columns: minmax(0, 1fr) auto auto; gap: 8px; padding: 8px 12px; }
+  .brand { grid-column: 1; }
+  .year { grid-area: 1 / 2; }
+  /* The pages are at the bottom, within reach of the thumb. */
+  nav { position: fixed; z-index: 10; right: 0; bottom: 0; left: 0; gap: 0; padding: 4px 4px calc(4px + env(safe-area-inset-bottom)); border-top: 1px solid var(--line); background: var(--surface); }
+  nav a { display: flex; flex: 1 1 0; flex-direction: column; align-items: center; justify-content: center; gap: 2px; min-width: 0; min-height: 52px; padding: 4px 2px; }
+  nav a:is(:hover, [aria-current]) { background: none; }
+  nav .drawing { display: block; box-sizing: content-box; padding: 2px 14px; border-radius: 99px; }
+  nav [aria-current] .drawing { background: var(--soft); }
+  nav a span { font-size: 0; }
+  nav a span::after { font-size: 0.72rem; line-height: 1.2; content: attr(data-short); }
+  html { scroll-padding-bottom: 76px; }
   .brand { min-width: 0; font-size: 0.95rem; }
   .brand span { line-height: 1.15; white-space: normal; }
   .tools { gap: 4px; }
   .segmented button { padding: 0 8px; }
-  main { padding: 16px 10px 40px; }
+  main { padding: 16px 10px calc(84px + env(safe-area-inset-bottom)); }
   main > div { gap: 14px; }
-  .card { padding: 14px; }
+  .card { scroll-margin-top: 72px; padding: 14px; }
   h1 { font-size: 1.5rem; }
   .page-head { gap: 10px 14px; }
   .page-head h1 { flex-basis: 100%; }
@@ -671,4 +683,9 @@ input[type='radio'] { accent-color: var(--accent); margin: 0; }
 @media (max-height: 480px) {
   header { position: static; }
   .card { scroll-margin-top: 12px; }
+}
+
+/* With the year there is no room for the name of the application. */
+@media (max-width: 420px) {
+  header:has(.year) .brand span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 }

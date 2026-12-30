@@ -68,7 +68,7 @@ function setupNotice(missing, all, context) {
   return h('section', { class: 'notice setup', 'aria-label': t('setupTitle') },
     h('div', {},
       h('p', {}, h('strong', {}, t('setupTitle'))),
-      h('div', { class: 'to-complete' }, h('span', {}, t('setupHint')), h('ul', {}, missing.map((name) => h('li', {}, h('button', { type: 'button', class: 'badge', onclick: () => openMissing(name, all, context) }, SETUP_ICONS[name](), t(`setup.${name}`))))))));
+      h('div', { class: 'to-complete' }, h('span', {}, t('setupHint')), h('ul', {}, missing.map((name) => h('li', {}, h('button', { type: 'button', class: 'chip', onclick: () => openMissing(name, all, context) }, SETUP_ICONS[name](), t(`setup.${name}`))))))));
 }
 
 /** After a year is closed, the prices of the new one are confirmed or updated, until the summer. */

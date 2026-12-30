@@ -1,6 +1,7 @@
 export const translations = {
   'pt-PT': {
     appName: 'Orçamento Familiar',
+    shortTabs: { overview: 'Visão Geral', monthly: 'Despesas', tariffs: 'Tarifas', car: 'Veículos' },
     tabs: {
       overview: 'Visão Geral',
       monthly: 'Despesas Mensais',
@@ -811,6 +812,7 @@ export const translations = {
   },
   en: {
     appName: 'Family Budget',
+    shortTabs: { overview: 'Overview', monthly: 'Expenses', tariffs: 'Tariffs', car: 'Vehicles' },
     tabs: {
       overview: 'Overview',
       monthly: 'Monthly Expenses',

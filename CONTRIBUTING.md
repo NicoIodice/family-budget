@@ -70,5 +70,5 @@ A bug fix starts with a test that fails. Layout and colours are not covered by t
 ## Adding a page
 
 1. Create the view in `public/js/views/`.
-2. Register it in `PAGES` in `public/js/main.js`.
+2. Register it in `PAGES` in `public/js/main.js`. If it is in the menu, give it a drawing in `TAB_ICONS` and a short name in `shortTabs`: on a phone the menu is a bar at the bottom.
 3. Add its texts and tests, and look at it with a narrow window.

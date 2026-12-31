@@ -548,7 +548,7 @@ export function validateMaintenance(input, cars) {
   if (parts.length && km === null) throw new ValidationError('partsNeedKm');
   return {
     ...entry, type: input.type, km, title: validateText(input.title, 120, 'invalidText'),
-    notes: validateText(input.notes, 500, 'invalidText'), parts: [...new Set(parts)],
+    notes: validateText(input.notes, 1000, 'invalidText'), parts: [...new Set(parts)],
   };
 }
 

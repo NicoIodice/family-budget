@@ -20,6 +20,7 @@ import { dateText, sharesText } from './charges.js';
 import { button, field, heading, iconButton, info, itemForm, markSent, section, todo } from './forms.js';
 import { differenceText, openReceipt, openSearch, shoppingList } from './receipts.js';
 import { related, removedMessage, savedMessage } from './messages.js';
+import { askConfirm } from './popup.js';
 
 // The two car lines are filled in on the Car page.
 const CAR_LINES = ['fuel', 'carCosts'];
@@ -373,14 +374,18 @@ function billRows(slot, name, tools, context, data) {
   const isLate = (month) => Boolean(slot.due?.[month]) && slot.due[month] < dateText(context.now) && !months[month].paid;
   const dueCell = (date, month) => date && h('span', { class: isLate(month) && 'negative' }, formatShortDate(date));
   const paidText = (bill, month) => t(bill.paid ? 'paid' : isLate(month) ? 'late' : 'unpaid');
-  const paidCell = (bill, month) => bill.amount !== null && (closing ? h('span', { class: `status ${bill.paid ? 'good' : 'bad'}` }, paidText(bill, month)) : h('button', {
-    type: 'button',
-    id: `${key}-paid-${month}`,
-    class: `status ${bill.paid ? 'good' : 'bad'}`,
-    'aria-pressed': String(bill.paid),
-    'aria-label': `${t('paid')}: ${name}, ${monthName(month, 'long')}`,
-    onclick: () => change(() => api.updateBill(tools.year, kind, placeId, month, { paid: !bill.paid })),
-  }, paidText(bill, month)));
+  /** Taking the mark away can be a mistake, so it is asked first. */
+  const setPaid = async (box, month) => {
+    const paid = box.checked;
+    box.checked = true; // it stays until the answer
+    if (!paid && !await askConfirm({ title: t('confirmUnpaid'), about: `${name} · ${monthName(month, 'long')}`, text: t('confirmUnpaidHint'), action: t('markUnpaid'), icon: 'warning' })) return;
+    if (!await change(() => api.updateBill(tools.year, kind, placeId, month, { paid }))) box.checked = !paid;
+  };
+  const paidCell = (bill, month) => bill.amount !== null && (closing ? h('span', { class: `status ${bill.paid ? 'good' : 'bad'}` }, paidText(bill, month))
+    : h('label', { class: `paid-box${isLate(month) ? ' late' : ''}`, 'data-tip': paidText(bill, month) }, h('input', {
+      type: 'checkbox', id: `${key}-paid-${month}`, checked: bill.paid, 'aria-label': `${t('paid')}: ${name}, ${monthName(month, 'long')}`,
+      onchange: ({ target }) => setPaid(target, month),
+    })));
 
   return {
     amounts: (label, options) => tools.totals(label, expenseTotals({ months }), { cells: months.map(amountCell), ...options }),

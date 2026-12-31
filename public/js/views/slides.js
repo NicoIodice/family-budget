@@ -5,6 +5,18 @@ import { t } from '../i18n.js';
 const SWIPE = 40; // how far a finger goes sideways, in pixels, to change the notice
 let chosen = null; // the name of the notice being read, which stays when the page is drawn again
 
+/** Moves with a finger that goes sideways: 1 is the next one, and -1 the one before. */
+export function swipe(move) {
+  let start = null;
+  return {
+    ontouchstart: ({ touches: [{ clientX, clientY }] }) => { start = [clientX, clientY]; },
+    ontouchend: ({ changedTouches: [{ clientX, clientY }] }) => {
+      const [across, down] = [clientX - start[0], clientY - start[1]];
+      if (Math.abs(across) > SWIPE && Math.abs(across) > 2 * Math.abs(down)) move(across < 0 ? 1 : -1);
+    },
+  };
+}
+
 /** [{ name, content }] by order of importance. The first one opens, and with only one there is nothing to move. */
 export function slides(list) {
   if (!list.length) return [];
@@ -14,15 +26,7 @@ export function slides(list) {
   const arrow = (key, text, step) => h('button', { type: 'button', class: 'slide-arrow', 'aria-label': t(`slides.${key}`), 'data-tip': t(`slides.${key}`), onclick: () => move(step) }, h('span', { 'aria-hidden': 'true' }, text));
   const dots = list.map((_, index) => h('button', { type: 'button', class: 'slide-dot', 'aria-label': t('slides.position', { index: index + 1, count: list.length }), onclick: () => show(index) }));
 
-  let start = null;
-  const track = h('div', {
-    class: 'slides',
-    ontouchstart: ({ touches: [{ clientX, clientY }] }) => { start = [clientX, clientY]; },
-    ontouchend: ({ changedTouches: [{ clientX, clientY }] }) => {
-      const [across, down] = [clientX - start[0], clientY - start[1]];
-      if (Math.abs(across) > SWIPE && Math.abs(across) > 2 * Math.abs(down)) move(across < 0 ? 1 : -1);
-    },
-  }, list.map(({ content }) => content));
+  const track = h('div', { class: 'slides', ...swipe(move) }, list.map(({ content }) => content));
 
   function show(index) {
     current = index;

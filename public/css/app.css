@@ -100,7 +100,7 @@ input::-webkit-inner-spin-button, input::-webkit-search-cancel-button { display:
 }
 
 /* Controls */
-button, input, select { font: inherit; color: inherit; }
+button, input, select, textarea { font: inherit; color: inherit; }
 button, select, input:not([type='radio']) { min-height: 38px; padding: 0 14px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); }
 button { cursor: pointer; }
 button:hover, select:hover { border-color: var(--accent); }
@@ -227,6 +227,25 @@ input.cell { min-height: 28px; padding: 0 4px; border-color: var(--line); border
 .status.warning { background: var(--warning-soft); color: var(--warning); }
 .status.bad { background: color-mix(in srgb, var(--danger) 14%, var(--surface)); color: var(--danger); }
 
+/* Whether a bill is paid */
+.paid-box { display: grid; place-items: center end; min-height: 28px; padding-right: 5px; cursor: pointer; }
+.paid-box input:not(:checked) { border-color: var(--muted); }
+/* The name of the row stays above the marks that scroll below it */
+.expenses tbody tr > th:first-child { z-index: 1; }
+.paid-box.late input:not(:checked) { border-color: var(--danger); background: color-mix(in srgb, var(--danger) 14%, var(--surface)); }
+
+/* The vehicles at the top of their page */
+.vehicle-picker { display: grid; justify-items: center; gap: 8px; }
+.vehicle-picker > p { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 4px 12px; text-align: center; }
+.vehicle-row { display: flex; align-items: center; gap: 6px; max-width: 100%; }
+.vehicle-strip { display: flex; align-items: center; gap: 12px; min-width: 0; padding: 6px; overflow: hidden; touch-action: pan-y; }
+.vehicle-row .slide-arrow { flex: none; width: 34px; padding: 0 0 4px; border: 0; background: none; color: var(--muted); font-size: 1.5rem; }
+.vehicle-row .slide-arrow:hover { color: var(--accent); }
+.vehicle-symbol { display: grid; flex: none; place-items: center; width: 52px; height: 52px; padding: 0; border-color: transparent; border-radius: 14px; background: var(--raised); color: var(--muted); }
+.vehicle-symbol[aria-pressed='true'] { width: 66px; height: 66px; border-color: var(--accent); background: var(--soft); color: var(--accent); }
+.vehicle-symbol.ended { border-style: dashed; }
+.vehicle-tip { display: grid; justify-items: start; gap: 6px; padding-block: 3px; }
+
 /* Forms: columns of the same width, so that fields are aligned from one row to the next */
 .entry-form, .fields { display: grid; grid-template-columns: repeat(auto-fill, minmax(145px, 1fr)); align-items: end; gap: 12px; }
 .entry-form { margin-top: 14px; }
@@ -237,6 +256,8 @@ input.cell { min-height: 28px; padding: 0 4px; border-color: var(--line); border
 .entry-form .field { gap: 3px; font-size: 0.86rem; }
 .entry-form legend { margin-bottom: 3px; font-size: 0.86rem; }
 .entry-form :is(input, select) { width: 100%; min-width: 0; color: var(--text); font-size: 0.95rem; scroll-margin-block: 60px 80px; }
+textarea { display: block; width: 100%; min-height: 120px; max-height: 40vh; padding: 9px 14px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); color: var(--text); font-size: 0.95rem; line-height: 1.45; overflow-y: auto; resize: vertical; }
+.entry-notes { white-space: pre-line; }
 .entry-form .picker { width: 100%; }
 .form-place { margin-top: 14px; }
 .form-place:empty { display: none; }
@@ -324,8 +345,9 @@ th .of-company { display: block; font-size: 0.82rem; }
 .found { margin-top: 14px; }
 
 /* Car */
-.checks { display: flex; flex-wrap: wrap; gap: 4px 16px; min-width: 0; margin: 0; }
-.checks label { display: flex; align-items: center; gap: 6px; }
+.checks { display: grid; grid-template-columns: repeat(auto-fill, minmax(160px, 1fr)); gap: 4px 16px; min-width: 0; margin: 0; }
+.checks legend { grid-column: 1 / -1; }
+.checks label { display: grid; grid-template-columns: auto 1fr; align-items: center; gap: 8px; }
 input[type='checkbox'], .entry-form input[type='checkbox'] { display: grid; place-items: center; width: 18px; height: 18px; min-height: 18px; margin: 0; padding: 0; border-radius: 5px; appearance: none; cursor: pointer; }
 input[type='checkbox']:hover { border-color: var(--accent); }
 input[type='checkbox']:checked { border-color: var(--accent); background: var(--accent); }

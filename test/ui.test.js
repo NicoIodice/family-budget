@@ -578,11 +578,28 @@ test('the expenses page', async (t) => {
     $(`#${energy}-1`).focus();
     $(`#${energy}-1`).value = '7';
     await until(() => $(`#${energy}-paid-0`));
-    assert.equal($(`#${energy}-paid-0`).textContent, 'Por pagar');
+    const box = () => $(`#${energy}-paid-0`);
+    assert.deepEqual([box().type, box().checked], ['checkbox', false]);
     assert.equal(document.activeElement.id, `${energy}-1`);
     assert.equal($(`#${energy}-1`).value, '7');
-    $(`#${energy}-paid-0`).click();
-    await until(() => $(`#${energy}-paid-0`).textContent === 'Pago');
+    box().click();
+    const isPaid = async () => (await store.getExpenses(YEAR)).bills[energy].months[0].paid;
+    await until(() => box().closest('label').dataset.tip === 'Pago' && box().checked);
+    assert.equal(await isPaid(), true);
+    // Taking the mark away is asked first, because it can be a mistake.
+    const answer = (text) => [...document.querySelectorAll('dialog button')].find((button) => button.textContent === text).click();
+    box().click();
+    assert.match($('dialog').textContent, /Marcar como por pagar\?/);
+    assert.equal(box().checked, true);
+    answer('Cancelar');
+    await until(() => !$('dialog'));
+    assert.deepEqual([box().checked, await isPaid()], [true, true]);
+    box().click();
+    answer('Marcar por pagar');
+    await until(() => box().closest('label').dataset.tip !== 'Pago');
+    assert.deepEqual([box().checked, await isPaid()], [false, false]);
+    box().click();
+    await until(() => box().closest('label').dataset.tip === 'Pago');
   });
 
   await t.test('a reading taken now that counts for next year is mentioned below the table', async () => {
@@ -1375,6 +1392,8 @@ test('the car page', async (t) => {
     fire($(`#${form}-form`), 'submit');
   };
   const rows = (id) => [...document.querySelectorAll(`#${id} tbody tr`)].map((row) => [...row.children].map((cell) => cell.textContent));
+  const picked = () => $('#vehicle-picker strong')?.textContent;
+  const pick = (id) => $(`#pick-${id}`).click();
 
   await t.test('without a car it links to the profile', async () => {
     assert.equal($('#refuels'), null);
@@ -1382,20 +1401,27 @@ test('the car page', async (t) => {
     await dummyCar(store);
     await main.start();
     await until(() => $('#refuels'));
-    assert.match($('#car').textContent, /Carro · 2010 · Bicombustível: Gasolina \+ GPL/);
-    assert.equal($('#car-select'), null);
+    assert.equal($('#car'), null); // only the drawing at the top
+    assert.deepEqual([picked(), document.querySelectorAll('.vehicle-symbol').length, $('#vehicle-after')], ['Marca A', 1, null]);
+    fire($('.vehicle-symbol'), 'pointerover');
+    assert.match($('.tip .vehicle-tip').textContent, /^Marca A/);
+    assert.ok($('.tip .person-picture'));
+    fire(document.body, 'pointerover');
   });
 
   await t.test('refuels: one car, next month from day 25, and distance per fuel from last year', async () => {
     openForm('refuel');
-    assert.equal(input('refuel', 'carId').disabled, true);
+    // The vehicle is the one of the page, at the top of the form, and the month follows from the date.
+    assert.equal($('#refuel-form .section').querySelector('.chosen-vehicle').textContent, 'Marca A');
+    assert.deepEqual([input('refuel', 'carId'), input('refuel', 'month')], [null, null]);
     leaveDialog();
     add('refuel', { date: `${YEAR - 1}-12-20`, fuel: 'lpg', km: '1000', price: '0,9', amount: '36' });
-    await until(() => /1\s?000/.test($('#car strong').textContent));
+    await until(() => /1\s?000/.test($('#vehicle-picker .picked-km')?.textContent));
     add('refuel', { date: `${YEAR}-01-10`, fuel: 'lpg', km: '1420', price: '0,9', amount: '36' });
     await until(() => rows('refuels').length === 1);
     add('refuel', { date: `${YEAR}-08-26`, fuel: 'petrol', km: '1500', amount: '20' });
     await until(() => rows('refuels').length === 2);
+    assert.match($('.toast').textContent, /Conta para: setembro/i);
     const [petrol, lpg] = rows('refuels');
     assert.deepEqual([petrol[1], petrol[4], petrol[5]], ['set', '–', '–']);
     assert.deepEqual([lpg[1], lpg[4], lpg[5], lpg[8]], ['jan', '420', '40', 'Marca A']);
@@ -1407,7 +1433,7 @@ test('the car page', async (t) => {
   });
 
   await t.test('maintenance by type fills the monthly table, with the detail on hover, and the alerts', async () => {
-    add('maintenance', { type: 'service', date: `${YEAR}-03-30`, km: '1450', amount: '100', title: 'Óleo <b>' }, ['oil']);
+    add('maintenance', { type: 'service', date: `${YEAR}-03-20`, km: '1450', amount: '100', title: 'Óleo <b>' }, ['oil']);
     await until(() => rows('maintenance').length === 1);
     add('maintenance', { type: 'iuc', date: `${YEAR}-01-05`, amount: '50' });
     await until(() => rows('maintenance').length === 2);
@@ -1434,6 +1460,27 @@ test('the car page', async (t) => {
     assert.equal($('dialog'), null);
   });
 
+  await t.test('the month follows from the date, and one that is edited keeps it while the date is the same', async () => {
+    const [{ id: carId }] = (await store.getCar()).cars;
+    const saved = await store.addCarEntry('maintenance', { carId, type: 'other', date: `${YEAR}-05-28`, month: `${YEAR}-05`, amount: 5, km: null, title: 'Lavagem', notes: '', parts: [] });
+    await main.start();
+    const latest = async () => (await store.getCar()).maintenance.find(({ id }) => id === saved.id);
+    const edit = async (values) => {
+      [...document.querySelectorAll('#maintenance tbody tr')].find((row) => /Lavagem/.test(row.textContent)).querySelector('.link').click();
+      for (const [name, value] of Object.entries(values)) input('maintenance', name).value = value;
+      submitForm('maintenance');
+      await until(() => !$('dialog'));
+    };
+    const submitForm = (form) => fire($(`#${form}-form`), 'submit');
+    assert.equal(input('maintenance', 'notes'), null);
+    await edit({ notes: 'Uma linha\nOutra linha' });
+    assert.deepEqual([(await latest()).month, (await latest()).notes], [`${YEAR}-05`, 'Uma linha\nOutra linha']);
+    await edit({ date: `${YEAR}-05-29` });
+    assert.equal((await latest()).month, `${YEAR}-06`);
+    await store.removeCarEntry('maintenance', saved.id);
+    await main.start();
+  });
+
   await t.test('parts changed need the km', async () => {
     add('maintenance', { type: 'repair', date: `${YEAR}-04-05`, amount: '10' }, ['brakes']);
     await until(() => /KM/.test($('dialog .problem').textContent));
@@ -1455,21 +1502,30 @@ test('the car page', async (t) => {
   await t.test('with a second car there is a choice, and each car has its own entries', async () => {
     await dummyCar(store, { model: 'B', year: 2020, electrification: 'phev', fuels: ['diesel'] });
     await go('car');
-    await until(() => $('#car-select'));
     const [first, second] = (await store.getCar()).cars;
-    $('#car-select').value = second.id;
-    fire($('#car-select'), 'change');
-    await until(() => $('#car h2').textContent === 'Marca B');
+    await until(() => $(`#pick-${second.id}`));
+    pick(second.id);
+    await until(() => picked() === 'Marca B');
+    assert.equal($(`#pick-${second.id}`).getAttribute('aria-pressed'), 'true');
     assert.equal(rows('refuels').length, 0);
     openForm('refuel');
     assert.deepEqual([...input('refuel', 'fuel').options].map((option) => option.value), ['diesel', 'electric']);
     assert.match($('#refuel-form').textContent, /Custo\/L \/ kWh/);
-    assert.equal(input('refuel', 'carId').disabled, false);
-    assert.equal(input('refuel', 'carId').value, second.id);
+    assert.equal($('#refuel-form .chosen-vehicle').textContent, 'Marca B');
     leaveDialog();
-    $('#car-select').value = first.id;
-    fire($('#car-select'), 'change');
-    await until(() => rows('refuels').length === 2);
+    // The arrows and a wheel move along them too. At the end, the wheel moves the page.
+    $('#vehicle-after').click();
+    await until(() => picked() === 'Marca A' && rows('refuels').length === 2);
+    const wheel = (deltaY) => {
+      const event = Object.assign(new window.Event('wheel', { bubbles: true, cancelable: true }), { deltaX: 0, deltaY });
+      $('.vehicle-strip').dispatchEvent(event);
+      return event.defaultPrevented;
+    };
+    assert.equal(wheel(-100), false);
+    assert.equal(wheel(100), true);
+    await until(() => picked() === 'Marca B');
+    $('#vehicle-before').click();
+    await until(() => picked() === 'Marca A' && rows('refuels').length === 2);
   });
 
   await t.test('the maintenance of every year and vehicle can be searched', async () => {
@@ -1508,18 +1564,14 @@ test('the car page', async (t) => {
     const leave = (car, endedOn) => store.updateHouseholdItem('cars', car.id, { ...car, endedOn, endReason: endedOn && 'scrapped' });
     await leave(second, `${YEAR - 1}-10-01`);
     await main.start();
-    assert.equal($('#car-select'), null); // nothing to choose
-    assert.equal($('#car h2').textContent, first.name);
-    openForm('refuel');
-    assert.deepEqual([...input('refuel', 'carId').options].map((option) => option.value), [first.id]);
-    leaveDialog();
+    assert.deepEqual([document.querySelectorAll('.vehicle-symbol').length, picked()], [1, first.name]);
 
     // In the year before it is there, with what it cost and no alerts.
     chooseYear(YEAR - 1);
-    await until(() => $('#car-select'));
-    fire(Object.assign($('#car-select'), { value: second.id }), 'change');
-    await until(() => $('#car h2').textContent === 'Marca B');
-    assert.match($('#car .badge').textContent, /^abatido em 01\/10/);
+    await until(() => $(`#pick-${second.id}`));
+    if (picked() !== 'Marca B') pick(second.id);
+    await until(() => picked() === 'Marca B');
+    assert.match($('#vehicle-picker .badge').textContent, /^abatido em 01\/10/);
     assert.deepEqual([Boolean($('#refuels')), $('#alerts')], [true, null]);
 
     // The costs of this year stay, but the months after the end do not count as zero.
@@ -1530,6 +1582,30 @@ test('the car page', async (t) => {
     await main.start();
     await leave(first, null);
     await leave(second, null);
+    await main.start();
+  });
+
+  await t.test('a cost of 25 December counts for January, which can only be opened when the plan of that year is started', async () => {
+    const { url: other, store: december } = await startApp(t, { today: `${YEAR}-12-26` });
+    baseUrl = other;
+    await dummyCar(december);
+    await main.start();
+    add('maintenance', { type: 'other', date: `${YEAR}-12-24`, amount: '3' });
+    await until(() => rows('maintenance').length === 1);
+    add('maintenance', { type: 'other', date: `${YEAR}-12-25`, amount: '5' });
+    await until(() => $('#maintenance .upcoming'));
+    assert.deepEqual((await december.getCar()).maintenance.map(({ month }) => month).sort(), [`${YEAR}-12`, `${YEAR + 1}-01`]);
+    assert.equal(rows('maintenance').length, 1);
+    assert.match($('#maintenance .upcoming').textContent, new RegExp(`já conta para janeiro.*${YEAR + 1}`, 'i'));
+    assert.equal($('#maintenance .upcoming button'), null);
+    await december.startPlan(YEAR + 1, new Date(`${YEAR}-12-26T12:00:00`));
+    await main.start();
+    $('#maintenance .upcoming button').click();
+    await until(() => $('#year').value === String(YEAR + 1) && rows('maintenance').length === 1);
+    assert.equal(rows('maintenance')[0][1], 'jan');
+    chooseYear(YEAR);
+    await until(() => $('#year').value === String(YEAR));
+    baseUrl = url;
     await main.start();
   });
 
@@ -1554,7 +1630,6 @@ test('the car page', async (t) => {
     $('.calendar [data-value$="-15"]').click();
     assert.equal($('.calendar'), null);
     assert.match(input('refuel', 'date').value, /-15$/);
-    assert.equal(input('refuel', 'month').value, input('refuel', 'date').value.slice(0, 7));
   });
 
   await t.test('an empty field is explained by the application', () => {

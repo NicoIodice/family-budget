@@ -5,6 +5,10 @@ import { formatMonth, monthName, t, weekdayName } from './i18n.js';
 
 let tip = null; // the hint being shown: { element, target }
 
+/** Hints with more than a text, such as a picture. What "data-tip" says is what is read aloud. */
+const richTips = new WeakMap();
+export const richTip = (target, build) => richTips.set(target, build);
+
 function hideTip() {
   tip?.element.remove();
   tip?.target.removeAttribute('aria-describedby');
@@ -26,7 +30,7 @@ function place(popup, anchor, side) {
 function showTip(target, text) {
   if (tip?.target === target) return;
   hideTip();
-  const element = h('div', { class: 'tip', id: 'tip', role: 'tooltip', popover: 'manual' }, text);
+  const element = h('div', { class: 'tip', id: 'tip', role: 'tooltip', popover: 'manual' }, richTips.get(target)?.() ?? text);
   (target.closest('dialog') ?? document.body).append(element);
   element.showPopover?.();
   target.setAttribute('aria-describedby', 'tip');

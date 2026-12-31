@@ -10,7 +10,7 @@ import { actionIcon, billIcon, houseIcon, personIcon, vehicleIcon } from '../ico
 import { membersWithoutRevenues } from '../work.js';
 import { openTariffs } from './charges.js';
 import { slotName } from './expenses.js';
-import { button, checkbox, heading } from './forms.js';
+import { button, checkbox, heading, iconButton } from './forms.js';
 import { askConfirm } from './popup.js';
 import { slides } from './slides.js';
 
@@ -81,9 +81,8 @@ const SETUP_ICONS = {
 /** What is missing of the family comes first: without a house, for example, no bill can be missing. */
 function setupNotice(missing, all, context) {
   return h('section', { class: 'notice setup', 'aria-label': t('setupTitle') },
-    h('div', {},
-      h('p', {}, h('strong', {}, t('setupTitle'))),
-      h('div', { class: 'to-complete' }, h('span', {}, t('setupHint')), h('ul', {}, missing.map((name) => h('li', {}, h('button', { type: 'button', class: 'chip', onclick: () => openMissing(name, all, context) }, SETUP_ICONS[name](), t(`setup.${name}`))))))));
+    h('strong', {}, t('setupTitle')),
+    h('ul', {}, missing.map((name) => h('li', {}, h('button', { type: 'button', class: 'chip', onclick: () => openMissing(name, all, context) }, SETUP_ICONS[name](), t(`setup.${name}`))))));
 }
 
 /** After a year is closed, the prices of the new one are confirmed or updated, until the summer. */
@@ -130,14 +129,15 @@ async function turnNotice(context, setup) {
   const parts = [
     !isStarted(turn) && t('plan.prepare', turn),
     turn.stage === 'draft' && toReview(state),
-    missing && (missing.total > 0 ? t('plan.missingIn', { year: turn.year, text: missing.text }) : !setup.length && t('plan.nothingMissingIn', turn)),
+    missing?.total === 0 && !setup.length && t('plan.nothingMissingIn', turn),
     setup.length > 0 && !missing?.total && t('listIncomplete'), // otherwise the notice above is enough
   ];
   return h('section', { class: 'notice turn', 'aria-label': t('tabs.closing') },
-    h('p', {}, h('strong', {}, t(`plan.stages.${stage}`, turn)), ' ', parts.filter(Boolean).join(' '), ' ', h('a', { href: '#/closing' }, t('plan.see'))),
+    h('p', {}, h('strong', {}, t(`plan.stages.${stage}`, turn)), ' ', parts.filter(Boolean).join(' '), ' ',
+      h('a', { href: '#/closing', 'data-tip': missing?.total > 0 && missing.text }, t('plan.see'), missing?.total > 0 && ` (${missing.total})`)),
     h('div', { class: 'actions' },
       !isStarted(turn) && h('button', { type: 'button', class: 'primary', id: 'start-plan', onclick: () => startPlan(turn) }, t('plan.start', turn)),
-      button('hide', () => change(() => api.savePreferences({ planSeen: key })))));
+      iconButton('close', 'hide', () => change(() => api.savePreferences({ planSeen: key })), 'dismiss')));
 }
 
 /** What the user confirms in the plan of a new year. Each one opens where it is changed. */

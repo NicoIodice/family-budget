@@ -97,7 +97,7 @@ test('the interface works from the overview to the settings', async (t) => {
     await go('overview');
     assert.equal($('#year').value, String(YEAR));
     assert.deepEqual(listedYears(), [String(YEAR), String(YEAR - 1)]);
-    assert.equal(document.querySelectorAll('.dot').length, 12);
+    assert.equal(document.querySelectorAll('.slide-dot').length, 12);
     assert.match($('#family .result .total').textContent, /^7\s315,00$/);
     assert.ok($('#family .negative'));
     assert.ok($('#family td.now'));
@@ -344,7 +344,7 @@ test('what a member lives on and receives is added in the profile, and is in the
   const [ana, rui] = await store.getMembers();
   await main.start();
   await go('overview');
-  assert.ok(texts('.notice.setup .chip').includes('Receitas dos membros')); // said once, at the top
+  assert.ok(texts('.notice.setup .chip').includes('Receitas')); // said once, at the top
   assert.equal($('#family .todo'), null);
   await go('profile');
   const input = (form, name) => $(`#${form}-form [name="${name}"]`);
@@ -440,7 +440,7 @@ test('what a member lives on and receives is added in the profile, and is in the
   leaveDialog();
 
   await go('overview');
-  assert.ok(!texts('.notice.setup .chip').includes('Receitas dos membros'));
+  assert.ok(!texts('.notice.setup .chip').includes('Receitas'));
   const line = (name) => [...document.querySelectorAll('#family tbody tr')].find((row) => row.firstChild.textContent === name);
   // The payslip of a month is paid on the 26th, so it counts in the next one.
   assert.deepEqual([line('Vencimento').children[1].textContent, line('Vencimento').children[2].textContent], ['–', '865,00']);
@@ -1062,10 +1062,10 @@ test('the end of a year', async (t) => {
 
   await t.test('what the bills depend on comes first, and only the profile can say there is no vehicle', async () => {
     const store = await open(`${YEAR}-12-17`, { complete: false });
-    assert.deepEqual(texts('.notice.setup li'), ['Receitas dos membros', 'Veículo', 'Condomínio do imóvel', 'Tarifas']);
+    assert.deepEqual(texts('.notice.setup li'), ['Receitas', 'Veículo', 'Condomínio', 'Tarifas']);
     assert.equal(document.querySelectorAll('.notice').length, 2);
-    assert.match(texts('.notice')[1], new RegExp(`${YEAR} está a terminar.*Valores em falta: 1`));
-    assert.deepEqual(texts('.notice.setup button'), ['Receitas dos membros', 'Veículo', 'Condomínio do imóvel', 'Tarifas']); // only what is missing
+    assert.match(texts('.notice')[1], new RegExp(`${YEAR} está a terminar.*Ver o que falta \\(1\\)`));
+    assert.deepEqual(texts('.notice.setup button'), ['Receitas', 'Veículo', 'Condomínio', 'Tarifas']); // only what is missing
     $('.notice.setup li:last-child .chip').click();
     await until(() => $('h1').textContent === 'Tarifas');
     assert.match($(`#${window.scrolledTo} .todo`).textContent, /Faltam as tarifas/);
@@ -1081,19 +1081,19 @@ test('the end of a year', async (t) => {
     leaveDialog();
     for (const member of members) await store.updateMember(member.id, { ...member, occupations: ['unemployed'] });
     await main.start();
-    await until(() => texts('.notice.setup li').join() === 'Veículo,Condomínio do imóvel,Tarifas');
+    await until(() => texts('.notice.setup li').join() === 'Veículo,Condomínio,Tarifas');
     assert.equal(marked().length, 0);
     assert.match($('#cars .todo').textContent, /Falta o veículo/);
     assert.equal($('#no-car').checked, false);
     $('#no-car').click();
-    await until(() => texts('.notice.setup li').join() === 'Condomínio do imóvel,Tarifas');
+    await until(() => texts('.notice.setup li').join() === 'Condomínio,Tarifas');
     assert.equal((await store.getConfig()).preferences.noCar, true);
     assert.ok($('#no-car').checked);
     assert.equal($('.without-contract'), null); // a phone belongs to a member, so the house does not need it
     $('#no-car').click();
     await until(() => texts('.notice.setup li').length === 3);
     // A condominium without an amount, or that nobody pays, is missing until it has both.
-    [...document.querySelectorAll('.notice.setup .chip')].find((link) => link.textContent === 'Condomínio do imóvel').click();
+    [...document.querySelectorAll('.notice.setup .chip')].find((link) => link.textContent === 'Condomínio').click();
     await until(() => window.scrolledTo === `house-${water.slice(6)}`);
     assert.match($(`#house-${water.slice(6)} .todo`).textContent, /Falta no condomínio/);
     await payCondominium(store, water.slice(6));
@@ -1104,9 +1104,9 @@ test('the end of a year', async (t) => {
   await t.test('the notices are shown one at a time, with what is missing first, and only the user moves them', async () => {
     await open(`${YEAR}-12-17`, { complete: false });
     const shown = () => [...document.querySelectorAll('.notices .notice:not(.away)')].map((notice) => notice.classList[1]);
-    const current = () => $('.dot[aria-current]').getAttribute('aria-label');
+    const current = () => $('.slide-dot[aria-current]').getAttribute('aria-label');
     assert.deepEqual([shown(), current()], [['setup'], 'Aviso 1 de 2']);
-    document.querySelectorAll('.dot')[1].click();
+    document.querySelectorAll('.slide-dot')[1].click();
     assert.deepEqual([shown(), current()], [['turn'], 'Aviso 2 de 2']);
     await go('monthly');
     assert.deepEqual(shown(), ['turn']); // the one being read stays on another page
@@ -1120,7 +1120,7 @@ test('the end of a year', async (t) => {
     [...document.querySelectorAll('.notice.turn button')].at(-1).click();
     await until(() => !$('.notice.turn'));
     assert.ok($('.notice.setup'));
-    assert.equal($('.dot'), null);
+    assert.equal($('.slide-dot'), null);
   });
 
   await t.test('without members the profile does not ask about vehicles', async () => {
@@ -1138,12 +1138,13 @@ test('the end of a year', async (t) => {
     const store = await open(`${YEAR}-12-01`);
     await store.updateBill(YEAR, 'water', water.slice(6), 4, { amount: 1, paid: true });
     await main.render();
-    assert.match($('.notice').textContent, /está a terminar.*podem mudar os membros.*está tudo preenchido e pago/);
+    assert.match($('.notice').textContent, /está a terminar.*podem mudar membros.*está tudo preenchido e pago/);
   });
 
   await t.test('December says what is missing, and the notice that was dismissed stays away until the stage changes', async () => {
     const store = await open(`${YEAR}-12-20`);
-    assert.match($('.notice').textContent, /Valores em falta: 1. Contas por pagar: 0/);
+    assert.match($('.notice').textContent, /Ver o que falta \(1\)/);
+    assert.equal($('.notice a').dataset.tip, 'Valores em falta: 1. Contas por pagar: 0.');
     assert.equal($('#close-year'), null);
     [...document.querySelectorAll('.notice button')].at(-1).click();
     await until(() => !$('.notice'));
@@ -1195,7 +1196,7 @@ test('the end of a year', async (t) => {
 
   await t.test('from 1 January the notice returns, and last year is still the one in use', async () => {
     store = await open(`${YEAR + 1}-01-01`);
-    assert.match($('.notice').textContent, new RegExp(`${YEAR} terminou e o plano de ${YEAR + 1} ainda não foi iniciado.*Valores em falta: 1. Contas por pagar: 4`));
+    assert.match($('.notice').textContent, new RegExp(`${YEAR} terminou e o plano de ${YEAR + 1} ainda não foi iniciado.*Ver o que falta \\(5\\)`));
     await go('monthly');
     assert.equal($('#year').value, String(YEAR));
     openForm('food');

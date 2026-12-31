@@ -7,11 +7,12 @@ let chosen = null; // the name of the notice being read, which stays when the pa
 
 /** [{ name, content }] by order of importance. The first one opens, and with only one there is nothing to move. */
 export function slides(list) {
-  if (list.length < 2) return list.map(({ content }) => content);
+  if (!list.length) return [];
+  if (list.length < 2) return [h('div', { class: 'notices' }, h('div', { class: 'slides' }, list[0].content))];
   let current = Math.max(0, list.findIndex(({ name }) => name === chosen));
   const move = (step) => show((current + step + list.length) % list.length);
   const arrow = (key, text, step) => h('button', { type: 'button', class: 'slide-arrow', 'aria-label': t(`slides.${key}`), 'data-tip': t(`slides.${key}`), onclick: () => move(step) }, h('span', { 'aria-hidden': 'true' }, text));
-  const dots = list.map((_, index) => h('button', { type: 'button', class: 'dot', 'aria-label': t('slides.position', { index: index + 1, count: list.length }), onclick: () => show(index) }));
+  const dots = list.map((_, index) => h('button', { type: 'button', class: 'slide-dot', 'aria-label': t('slides.position', { index: index + 1, count: list.length }), onclick: () => show(index) }));
 
   let start = null;
   const track = h('div', {

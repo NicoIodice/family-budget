@@ -530,6 +530,7 @@ export const translations = {
     listIncomplete: 'Faltam dados da família, por isso a lista pode estar incompleta.',
     confirmClose: 'Fechar {year}?',
     closeNow: 'Fechar o ano',
+    slides: { title: 'Avisos', before: 'Aviso anterior', after: 'Aviso seguinte', position: 'Aviso {index} de {count}' },
     plan: {
       title: 'Plano de {next}',
       start: 'Iniciar o plano de {next}',
@@ -1381,6 +1382,7 @@ export const translations = {
     listIncomplete: 'Details of the family are missing, so the list may be incomplete.',
     confirmClose: 'Close {year}?',
     closeNow: 'Close the year',
+    slides: { title: 'Notices', before: 'Previous notice', after: 'Next notice', position: 'Notice {index} of {count}' },
     plan: {
       title: 'Plan of {next}',
       start: 'Start the plan of {next}',

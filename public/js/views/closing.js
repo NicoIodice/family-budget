@@ -12,6 +12,7 @@ import { openTariffs } from './charges.js';
 import { slotName } from './expenses.js';
 import { button, checkbox, heading } from './forms.js';
 import { askConfirm } from './popup.js';
+import { slides } from './slides.js';
 
 const count = (rows) => rows.reduce((total, { months }) => total + months.length, 0);
 
@@ -110,11 +111,11 @@ export async function notices(context) {
   // A notice must never stop the page from opening.
   const { all, setup } = await readSetup(context).catch(() => ({ all: null, setup: [] }));
   const missing = all ? missingOfFamily(all, setup, dateText(context.now)) : [];
-  return [
-    missing.length > 0 && setupNotice(missing, all, context),
-    await turnNotice(context, setup),
-    all && tariffsNotice(all, context),
-  ].filter(Boolean);
+  return slides([
+    { name: 'setup', content: missing.length > 0 && setupNotice(missing, all, context) },
+    { name: 'turn', content: await turnNotice(context, setup) },
+    { name: 'tariffs', content: all && tariffsNotice(all, context) },
+  ].filter(({ content }) => content));
 }
 
 /** Where the family is in the passage to a new year, with what is pending. Once dismissed, it returns when the stage changes. */

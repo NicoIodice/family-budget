@@ -192,6 +192,16 @@ thead th.now { border-radius: 8px 8px 0 0; background: var(--accent); color: var
 .plan-steps li { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 12px; }
 .plan-steps label { display: flex; align-items: center; gap: 8px; min-height: 32px; }
 .notice .actions, #close .actions { flex-wrap: wrap; align-items: center; }
+/* One notice at a time. They share the same place, so that the height does not change and the dots stay where they are. */
+.notices { background: var(--warning-soft); }
+.slides { display: grid; }
+.slides > .notice { grid-area: 1 / 1; align-content: center; min-width: 0; }
+.slides > .away { visibility: hidden; }
+.slide-controls { display: flex; align-items: center; justify-content: center; }
+.slide-controls button { display: grid; place-items: center; min-width: 28px; min-height: 28px; padding: 0; border: 0; background: none; color: var(--text); }
+.slide-controls .slide-arrow { padding-bottom: 5px; font-size: 1.3rem; line-height: 1; }
+.dot::before { width: 8px; height: 8px; border-radius: 50%; background: var(--text); opacity: 0.35; content: ''; }
+.dot[aria-current]::before { opacity: 1; }
 .notice.closed { background: var(--raised); border-bottom: 1px solid var(--line); }
 
 /* Expenses */
@@ -616,6 +626,7 @@ input[type='radio'] { accent-color: var(--accent); margin: 0; }
 /* Fingers need larger targets, and phones zoom in on fields with small text. */
 @media (pointer: coarse) {
   button, select, input:not([type='radio'], [type='checkbox']), .icon-button { min-height: 44px; }
+  .slide-controls button { min-width: 40px; min-height: 44px; }
   input, select, .entry-form :is(input, select) { font-size: 16px; }
   nav a { padding-block: 11px; }
   .segmented button { min-height: 38px; }

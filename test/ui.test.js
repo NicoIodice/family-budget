@@ -1101,6 +1101,28 @@ test('the end of a year', async (t) => {
     await until(() => texts('.notice.setup li').join() === 'Veículo,Tarifas');
   });
 
+  await t.test('the notices are shown one at a time, with what is missing first, and only the user moves them', async () => {
+    await open(`${YEAR}-12-17`, { complete: false });
+    const shown = () => [...document.querySelectorAll('.notices .notice:not(.away)')].map((notice) => notice.classList[1]);
+    const current = () => $('.dot[aria-current]').getAttribute('aria-label');
+    assert.deepEqual([shown(), current()], [['setup'], 'Aviso 1 de 2']);
+    document.querySelectorAll('.dot')[1].click();
+    assert.deepEqual([shown(), current()], [['turn'], 'Aviso 2 de 2']);
+    await go('monthly');
+    assert.deepEqual(shown(), ['turn']); // the one being read stays on another page
+    $('.slide-arrow').click();
+    assert.deepEqual(shown(), ['setup']);
+    const touch = (type, x) => $('.slides').dispatchEvent(Object.assign(new window.Event(type), { touches: [{ clientX: x, clientY: 0 }], changedTouches: [{ clientX: x, clientY: 0 }] }));
+    touch('touchstart', 200);
+    touch('touchend', 100);
+    assert.deepEqual(shown(), ['turn']);
+    // With only one left there is nothing to move.
+    [...document.querySelectorAll('.notice.turn button')].at(-1).click();
+    await until(() => !$('.notice.turn'));
+    assert.ok($('.notice.setup'));
+    assert.equal($('.dot'), null);
+  });
+
   await t.test('without members the profile does not ask about vehicles', async () => {
     const { url, store } = await startApp(t, { today: `${YEAR}-06-01` });
     baseUrl = url;

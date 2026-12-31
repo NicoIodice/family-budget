@@ -234,6 +234,42 @@ input.cell { min-height: 28px; padding: 0 4px; border-color: var(--line); border
 .expenses tbody tr > th:first-child { z-index: 1; }
 .paid-box.late input:not(:checked) { border-color: var(--danger); background: color-mix(in srgb, var(--danger) 14%, var(--surface)); }
 
+#car tbody th .link { text-align: left; }
+
+/* The bell */
+.bell { position: relative; background: none; cursor: pointer; }
+.bell-count { position: absolute; top: -6px; right: -6px; display: grid; place-items: center; min-width: 20px; height: 20px; padding: 0 5px; border: 2px solid var(--surface); border-radius: 99px; font-size: 0.7rem; font-weight: 700; line-height: 1; }
+.bell-count.warning, .unread-dot.warning { background: var(--alert); color: var(--on-alert); }
+.bell-count.bad, .unread-dot.bad { background: var(--danger); color: light-dark(#ffffff, #2b0a06); }
+.menu.notifications { width: min(380px, calc(100vw - 12px)); padding: 0; overflow: hidden; }
+.notification-list { max-height: min(460px, 70vh); overflow-y: auto; overscroll-behavior: contain; }
+.notification-list > p { padding: 14px 16px 18px; }
+.notification-list ul { list-style: none; }
+.notification-head { position: sticky; top: 0; z-index: 1; display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 48px; padding: 8px 16px; border-bottom: 1px solid var(--line); background: var(--surface); }
+.menu.notifications .link { display: inline; width: auto; min-height: 0; padding: 0; border: 0; background: none; }
+.notification { display: flex; gap: 12px; padding: 12px 16px; border-bottom: 1px solid var(--line); font-size: 0.88rem; }
+.notification.unread { background: var(--soft); }
+.notification-icon { position: relative; display: grid; flex: none; place-items: center; width: 36px; height: 36px; border-radius: 10px; }
+.notification-icon.warning { background: var(--warning-soft); color: var(--warning); }
+.notification-icon.bad { background: color-mix(in srgb, var(--danger) 14%, var(--surface)); color: var(--danger); }
+.unread-dot { position: absolute; top: -4px; right: -4px; width: 12px; height: 12px; border: 2px solid var(--surface); border-radius: 50%; }
+.menu .notification-open, .menu .notification-open:hover:enabled { display: grid; min-height: 0; padding: 0; background: none; }
+.notification:not(.unread) .notification-open strong { font-weight: 500; }
+.notification-foot { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-top: 4px; font-size: 0.82rem; }
+.menu .notification-more { min-height: 42px; color: var(--accent); text-align: center; }
+
+/* How much of the life of a part is gone */
+.part-alerts { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(320px, 100%), 1fr)); gap: 12px; margin-top: 14px; list-style: none; }
+.part-alerts > li { display: grid; gap: 8px; padding: 14px; border: 1px solid var(--line); border-radius: 12px; font-size: 0.88rem; scroll-margin-top: 130px; }
+.part-head, .part-numbers { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 12px; }
+.part-head { min-height: 28px; }
+.part-numbers label { display: flex; align-items: center; gap: 6px; }
+.part-numbers .cell { width: 74px; }
+.part-bar { height: 10px; border-radius: 99px; background: var(--raised); overflow: hidden; }
+.part-bar > span { display: block; height: 100%; border-radius: inherit; background: var(--good); }
+.part-bar > .warning { background: var(--alert); }
+.part-bar > .bad { background: var(--danger); }
+
 /* The vehicles at the top of their page */
 .vehicle-picker { display: grid; justify-items: center; gap: 8px; }
 .vehicle-picker > p { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 4px 12px; text-align: center; }

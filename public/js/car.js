@@ -72,7 +72,9 @@ export const COST_TYPES = {
   iuc: 'yearly', insurance: 'yearly', inspection: 'yearly', service: 'upkeep', repair: 'upkeep', other: 'upkeep',
 };
 
-/** Parts that wear: change after "limit" km, and look at them after "check" km (90% of the limit when not given). */
+/** From this part of the limit on it is urgent, even before the limit. */
+const URGENT = 0.95;
+/** Parts that wear: change after "limit" km, and look at them after "check", a part of the limit (90% when not given). */
 export const PARTS = {
   rearTyres: { limit: 50_000 },
   frontTyres: { limit: 50_000 },
@@ -210,12 +212,46 @@ export function partAlerts(car, data) {
     const last = changes.toSorted((a, b) => a.km - b.km).at(-1) ?? null;
     if (!last) return { part, limit, last, used: null, status: null };
     const used = now - last.km;
-    let status = 'good';
-    if (used >= limit) status = 'bad';
-    else if (used >= limit * (PARTS[part].check ?? 0.9)) status = 'warning';
-    return { part, limit, last, used, status };
+    return { part, limit, last, used, status: levelOf(part, used, limit) };
   });
 }
+const checkOf = (part) => PARTS[part].check ?? 0.9;
+/** How a part is after "used" km: good, warning (yellow, it is near the limit) or bad (red, it is nearer or over it). */
+function levelOf(part, used, limit) {
+  if (used >= limit * URGENT) return 'bad';
+  return used >= limit * checkOf(part) ? 'warning' : 'good';
+}
+
+/**
+ * What the vehicles in use warned about, the newest first: { id, car, part, level, date, used, limit, changedOn, isOver }. There is one
+ * when a part gets to the yellow and another when it gets to the red, with the day of the entry whose km did it. "isOver" says
+ * that nothing has to be done about it: the part was changed, on "changedOn", or the red came after it.
+ */
+export function maintenanceNotifications({ cars, refuels, maintenance }) {
+  return cars.filter(({ endedOn }) => !endedOn).flatMap((car) => {
+    const entries = [...refuels, ...maintenance].filter(({ carId, km }) => carId === car.id && km !== null).toSorted((a, b) => a.km - b.km || a.date.localeCompare(b.date));
+    return partsOf(car).flatMap((part) => {
+      const limit = car.limits[part] ?? PARTS[part].limit;
+      const changes = entries.filter(({ parts }) => parts?.includes(part));
+      return changes.flatMap((change, index) => {
+        const next = changes[index + 1];
+        const since = entries.filter(({ km }) => km >= change.km && (!next || km < next.km));
+        const reached = ['warning', 'bad'].map((level) => [level, since.find(({ km }) => [level, 'bad'].includes(levelOf(part, km - change.km, limit)))]).filter(([, entry]) => entry);
+        // When the same km get to both, only the red one matters.
+        const shown = reached.length > 1 && reached[0][1] === reached[1][1] ? reached.slice(1) : reached;
+        return shown.map(([level, entry], order) => {
+          const isLast = order === shown.length - 1;
+          return {
+            id: `${car.id}-${part}-${change.id}-${level}`, car, part, level, limit, date: entry.date, used: (isLast ? since.at(-1).km : entry.km) - change.km,
+            changedOn: next?.date ?? null, isOver: Boolean(next) || !isLast,
+          };
+        });
+      });
+    });
+  }).sort((a, b) => b.date.localeCompare(a.date) || a.level.localeCompare(b.level));
+}
+/** Whether a notification was read: what the user said or, before that, only when there is nothing to do about it. */
+export const isRead = ({ id, isOver }, answers) => answers[id] ?? isOver;
 
 /** Refuels, litres, cost and average price of each fuel. The average only uses refuels with a known price. */
 export function fuelSummary(refuels) {

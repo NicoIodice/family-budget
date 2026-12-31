@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { carProblem, costTotals, currentKm, electrificationsOf, fuelSummary, fuelsInYear, fuelsOf, parsePlate, parsePrice, parseRegistrationNumber, partAlerts, partsOf, powertrain, savedPlate, searchMaintenance, totalsByMonth, withDistances } from '../public/js/car.js';
+import { carProblem, costTotals, currentKm, electrificationsOf, fuelSummary, fuelsInYear, fuelsOf, isRead, maintenanceNotifications, parsePlate, parsePrice, parseRegistrationNumber, partAlerts, partsOf, powertrain, savedPlate, searchMaintenance, totalsByMonth, withDistances } from '../public/js/car.js';
 
 const refuel = (fuel, date, km, more) => ({ carId: 'a', fuel, date, month: date.slice(0, 7), km, price: 1, amount: 10, ...more });
 
@@ -83,8 +83,33 @@ test('alerts count from the last change of each part', () => {
   assert.equal(currentKm('a', data), 114_000);
   assert.equal(currentKm('b', data), null);
   const alerts = Object.fromEntries(partAlerts(car, data).map(({ part, used, status }) => [part, [used, status]]));
-  assert.deepEqual([alerts.oil, alerts.brakes, alerts.shocks, alerts.airFilter], [[14_000, 'warning'], [8900, 'warning'], [24_000, 'warning'], [null, null]]);
+  assert.deepEqual([alerts.oil, alerts.brakes, alerts.shocks, alerts.airFilter], [[14_000, 'warning'], [8900, 'bad'], [24_000, 'warning'], [null, null]]);
   data.refuels[0].km = 115_000;
   assert.equal(partAlerts(car, data).find(({ part }) => part === 'oil').status, 'bad');
   assert.ok(!partsOf(car).includes('lpgFilter'));
+});
+
+test('a part gives a notification when it gets near its limit, and another when it is urgent', () => {
+  const car = { id: 'a', name: 'A', kind: 'car', fuels: ['petrol'], limits: { oil: 10_000 } };
+  const change = (id, date, km) => ({ id, carId: 'a', date, km, parts: ['oil'] });
+  const data = { cars: [car], refuels: [], maintenance: [change('m1', '2030-01-01', 1000)] };
+  const found = () => maintenanceNotifications(data).map(({ part, level, date, used, changedOn, isOver }) => [part, level, date, used, changedOn, isOver]);
+  const drive = (date, km) => data.refuels.push(refuel('petrol', date, km));
+  drive('2030-02-01', 9900);
+  assert.deepEqual(found(), []);
+  drive('2030-03-01', 10_000); // 90%
+  assert.deepEqual(found(), [['oil', 'warning', '2030-03-01', 9000, null, false]]);
+  drive('2030-04-01', 10_500); // 95%
+  drive('2030-05-01', 11_600);
+  assert.deepEqual(found(), [['oil', 'bad', '2030-04-01', 10_600, null, false], ['oil', 'warning', '2030-03-01', 9000, null, true]]);
+  // The change ends them, and the next ones count from it. When the same km get to both there is only the red one.
+  data.maintenance.push(change('m2', '2030-06-01', 12_000));
+  assert.ok(maintenanceNotifications(data).every(({ isOver, changedOn }) => isOver && changedOn === '2030-06-01'));
+  drive('2030-07-01', 23_000);
+  assert.deepEqual(found()[0], ['oil', 'bad', '2030-07-01', 11_000, null, false]);
+  assert.equal(found().length, 3);
+  const [latest, before] = maintenanceNotifications(data);
+  assert.deepEqual([isRead(latest, {}), isRead(before, {}), isRead(latest, { [latest.id]: true }), isRead(before, { [before.id]: false })], [false, true, true, false]);
+  car.endedOn = '2030-08-01'; // nothing to do about one that left the family
+  assert.deepEqual(found(), []);
 });

@@ -57,7 +57,7 @@ export function installPopups() {
   for (const event of ['focusout', 'pointerdown', 'input']) document.addEventListener(event, hideTip);
   document.addEventListener('scroll', ({ target }) => {
     hideTip();
-    if (target !== menu?.root) closeMenu(); // a long list scrolls inside
+    if (!menu?.root.contains(target)) closeMenu(); // a long list scrolls inside
   }, true);
   document.addEventListener('keydown', ({ key }) => { if (key === 'Escape') hideTip(); });
   for (const event of ['input', 'change']) document.addEventListener(event, ({ target }) => unmarkField(target));
@@ -109,13 +109,30 @@ export function openMenu(anchor, items, className = '') {
     type: 'button', role: current === undefined ? 'menuitem' : 'menuitemradio', 'aria-checked': current !== undefined && String(current), disabled, 'aria-disabled': blocked && 'true', 'data-tip': blocked,
     onclick: () => { if (!blocked) { closeMenu(); action(); } },
   }, text, detail && h('span', { class: 'muted' }, detail))));
+  openRoot(root, anchor);
+  (root.querySelector('[aria-checked="true"]') ?? root.querySelector('button:not(:disabled)'))?.focus();
+}
+
+/** Opens or closes a panel below a button, with any content. */
+export function openPanel(anchor, content, className, label) {
+  hideTip();
+  if (menuClosed.anchor === anchor && Date.now() - menuClosed.at < 200) return;
+  const isOpen = menu?.anchor === anchor;
+  closeMenu();
+  menuClosed.at = 0;
+  if (isOpen) return;
+  const root = h('div', { class: `menu panel ${className}`, role: 'dialog', 'aria-label': label, popover: 'auto' }, content);
+  openRoot(root, anchor);
+  root.querySelector('button:not([hidden])')?.focus({ preventScroll: true });
+}
+
+function openRoot(root, anchor) {
   anchor.after(root);
   anchor.setAttribute('aria-expanded', 'true');
   menu = { root, anchor };
   root.addEventListener('toggle', ({ newState }) => { if (newState === 'closed' && menu?.root === root) closeMenu(); });
   root.showPopover?.();
   place(root, anchor, 'below');
-  (root.querySelector('[aria-checked="true"]') ?? root.querySelector('button:not(:disabled)'))?.focus();
 }
 
 const plain = (text) => text.normalize('NFD').replace(/\p{M}/gu, '').trim().toLowerCase();

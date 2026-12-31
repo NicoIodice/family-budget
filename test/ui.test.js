@@ -18,7 +18,7 @@ const PATIENCE = 15_000;
 async function until(check) {
   await new Promise((resolve) => { setTimeout(resolve); }); // a refused form accepts another try only after this
   for (const start = Date.now(); Date.now() - start < PATIENCE;) {
-    if (check()) return;
+    if (await check()) return;
     await new Promise((resolve) => { setTimeout(resolve, 10); });
   }
   assert.fail(`Timed out waiting for: ${check}. The page says: ${$('#message')?.textContent || '–'}`);
@@ -248,7 +248,7 @@ test('the interface works from the overview to the settings', async (t) => {
   });
 
   await t.test('language and design are saved', async () => {
-    assert.deepEqual(texts('header .tools button'), []); // both are only here
+    assert.deepEqual(texts('header .tools button'), ['']); // only the bell: both are only here
     $('[name="language"][value="en"]').click();
     await until(() => $('h1').textContent === 'Settings');
     assert.equal(document.documentElement.lang, 'en');
@@ -1447,9 +1447,67 @@ test('the car page', async (t) => {
     fire(document.body, 'pointerover');
     assert.equal($('.tip'), null);
     assert.equal($('#alerts [data-part="oil"] .status').textContent, 'Em dia');
+    assert.match($('#alerts [data-part="oil"]').textContent, /Faltam 14\s?950 km · 50 km feitos/);
+    assert.equal($('#alerts [data-part="oil"] [role="meter"]').getAttribute('aria-valuenow'), '50');
     $('#limit-oil').value = '40';
     fire($('#limit-oil'), 'change');
     await until(() => $('#alerts [data-part="oil"] .status').textContent === 'Trocar');
+    assert.equal($('#alerts li').dataset.part, 'oil'); // what is closest to its limit comes first
+  });
+
+  await t.test('the bell says how many notifications are not read, and shows ten at a time', async () => {
+    const [car] = (await store.getCar()).cars;
+    const bell = () => $('#notifications');
+    const count = () => (bell().querySelector('.bell-count').hidden ? 0 : Number(bell().querySelector('.bell-count').textContent));
+    const items = () => [...document.querySelectorAll('.notification')];
+    assert.equal(count(), 1); // the oil, whose limit was changed to 40 km
+    assert.ok(bell().querySelector('.bell-count.bad'));
+    bell().click();
+    assert.equal(items().length, 1);
+    assert.match(items()[0].textContent, /Óleo · Marca APassou 10 km do limite de 40 km/);
+    const toggle = () => items()[0].querySelector('.notification-foot .link');
+    assert.deepEqual([toggle().textContent, items()[0].matches('.unread')], ['Marcar como lida', true]);
+    toggle().click();
+    assert.deepEqual([toggle().textContent, items()[0].matches('.unread'), count()], ['Marcar como não lida', false, 0]);
+    await until(async () => Object.values((await store.getConfig()).notifications).includes(true));
+    toggle().click();
+    assert.equal(count(), 1);
+    await until(async () => Object.values((await store.getConfig()).notifications).includes(false));
+    bell().click(); // it closes
+    assert.equal(items().length, 0);
+
+    // Clicking one shows its part in the vehicle, and marks it as read, which stays after the page is opened again.
+    await go('overview');
+    bell().click();
+    items()[0].querySelector('.notification-open').click();
+    await until(() => $('#alert-oil'));
+    assert.equal(picked(), car.name);
+    assert.equal(count(), 0);
+    await until(async () => Object.values((await store.getConfig()).notifications).every(Boolean));
+    await main.start();
+    assert.equal(count(), 0);
+
+    // With more than ten, the others come while scrolling, or with the button at the end.
+    const saved = [];
+    for (let index = 0; index < 12; index += 1) {
+      saved.push(await store.addCarEntry('maintenance', { carId: car.id, type: 'service', date: `${YEAR - 5}-01-${10 + index}`, month: `${YEAR - 5}-01`, amount: 1, km: 100 + index * 60, title: '', notes: '', parts: ['oil'] }));
+      saved.push(await store.addCarEntry('maintenance', { carId: car.id, type: 'other', date: `${YEAR - 5}-01-${10 + index}`, month: `${YEAR - 5}-01`, amount: 1, km: 150 + index * 60, title: '', notes: '', parts: [] }));
+    }
+    await main.start();
+    assert.equal(count(), 0); // those of parts already changed have nothing to do
+    bell().click();
+    assert.equal(items().length, 10);
+    assert.match(items()[1].textContent, /Trocado em/);
+    $('.notification-more').click();
+    assert.equal(items().length, 13);
+    assert.equal($('.notification-more').hidden, true);
+    items()[2].querySelector('.notification-foot .link').click();
+    assert.equal(count(), 1);
+    $('.notification-head .link').click();
+    assert.equal(count(), 0);
+    bell().click();
+    for (const { id } of saved) await store.removeCarEntry('maintenance', id);
+    await main.start();
   });
 
   await t.test('a refuel is edited in a popup, with what it has', () => {
@@ -1492,6 +1550,11 @@ test('the car page', async (t) => {
     const [fuel, costs, total] = rows('car');
     assert.deepEqual([fuel[1], fuel[9], costs[2], costs[3], costs[10], total[1]], ['36,00', '20,00', '0,00', '100,00', '–', '86,00']);
     assert.equal($('#car form'), null);
+    // The names of the lines open the card where the entries are.
+    assert.deepEqual([...document.querySelectorAll('#car tbody .link')].map((link) => link.textContent), ['Combustível', 'Manutenção e encargos dos veículos']);
+    document.querySelector('#car tbody .link').click();
+    await until(() => $('#refuels'));
+    await go('monthly');
     assert.match($('#summary .has-tip').dataset.tip, /GPL · 36,00/);
     assert.equal($('#summary thead .now').textContent, 'set');
     openForm('food');

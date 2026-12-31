@@ -12,6 +12,7 @@ import { dateInput } from '../popups.js';
 import { dateText, sharesText } from './charges.js';
 import { archiveBox, asList, button, field, heading, itemForm, markSent, options, searchArchive, section } from './forms.js';
 import { vehiclePicker } from './vehicle-picker.js';
+import { distanceText } from './notifications.js';
 import { related, removedMessage, savedMessage } from './messages.js';
 
 const fuelName = (fuel) => t(`fuels.${fuel}`);
@@ -275,6 +276,9 @@ function maintenanceCard(car, data, year, context) {
     laterNote(data.maintenance, year, context));
 }
 
+const URGENCY = ['bad', 'warning', 'good', null];
+
+/** How much of the life of each part is gone, as a bar, with what is closest to its limit first. */
 function alertsCard(car, data, { change }) {
   const limitInput = ({ part, limit }) => h('input', {
     id: `limit-${part}`, class: 'cell', inputmode: 'numeric', autocomplete: 'off', value: limit, 'aria-label': `${t('changeAfter')}: ${t(`parts.${part}`)}`,
@@ -284,15 +288,24 @@ function alertsCard(car, data, { change }) {
       return api.updateInHousehold('cars', car.id, { ...car, limits });
     }),
   });
+  const bar = ({ part, used, limit, status }) => {
+    const fill = h('span', { class: status });
+    fill.style.width = `${Math.max(0, Math.min(100, (used / limit) * 100))}%`;
+    return h('div', {
+      class: 'part-bar', role: 'meter', 'aria-label': t(`parts.${part}`), 'aria-valuemin': 0, 'aria-valuemax': limit, 'aria-valuenow': Math.min(used, limit), 'aria-valuetext': status ? distanceText(used, limit) : t('partStates.none'),
+    }, status && fill);
+  };
+  const alerts = partAlerts(car, data).toSorted((a, b) => URGENCY.indexOf(a.status) - URGENCY.indexOf(b.status) || b.used / b.limit - a.used / a.limit);
   return h('section', { class: 'card', id: 'alerts' },
     heading('h2', t('alerts'), { info: t('alertsHint') }),
-    asList(table(t('alerts'), head('part', 'lastChange', 'atKm', 'kmSince', 'changeAfter', 'state'),
-      h('tbody', {}, partAlerts(car, data).map((alert) => h('tr', { 'data-part': alert.part },
-        h('th', { scope: 'row' }, t(`parts.${alert.part}`)),
-        h('td', {}, alert.last ? formatShortDate(alert.last.date) : '–'),
-        h('td', {}, formatCount(alert.last?.km ?? null)), h('td', {}, formatCount(alert.used)),
-        h('td', {}, limitInput(alert)),
-        h('td', {}, alert.status ? h('span', { class: `status ${alert.status}` }, t(`partStates.${alert.status}`)) : h('span', { class: 'muted' }, t('partStates.none')))))))));
+    h('ul', { class: 'part-alerts' }, alerts.map((alert) => h('li', { 'data-part': alert.part, id: `alert-${alert.part}` },
+      h('div', { class: 'part-head' }, h('strong', {}, t(`parts.${alert.part}`)),
+        alert.status ? h('span', { class: `status ${alert.status}` }, t(`partStates.${alert.status}`)) : h('span', { class: 'muted' }, t('partStates.none'))),
+      bar(alert),
+      h('div', { class: 'part-numbers' },
+        h('span', {}, alert.status && [h('strong', {}, distanceText(alert.used, alert.limit)), h('span', { class: 'muted' }, ` · ${t('kmDone', { km: formatCount(alert.used) })}`)]),
+        h('label', {}, h('span', { class: 'muted' }, t('changeAfter')), limitInput(alert), 'km')),
+      alert.last && h('p', { class: 'muted' }, t('lastChangeAt', { date: formatShortDate(alert.last.date), km: formatCount(alert.last.km) }))))));
 }
 
 export async function carView(context) {

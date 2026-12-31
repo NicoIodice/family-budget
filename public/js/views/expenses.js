@@ -227,15 +227,16 @@ function foodCard(tools, context, data, now) {
     tools.table(tableName('food'), rows, tools.totals(t('allExpenses'), expenseTotals(data.food))));
 }
 
-/** The sums of the car, only to read. */
-function carCard(tools, lines, current) {
+/** The sums of the car, only to read. Each line opens the card where its entries are. */
+function carCard(tools, lines, current, { openCard }) {
+  const place = { fuel: 'refuels', carCosts: 'maintenance' };
+  const link = (id) => h('button', { type: 'button', class: 'link', 'data-tip': t('openCar'), onclick: () => openCard('car', place[id]) }, tableName(id));
   const shown = CAR_LINES.filter((id) => lines.some((line) => line.id === id));
   const now = shown.map((id) => current[lines.findIndex((line) => line.id === id)]);
   return h('section', { class: 'card', id: 'car' },
-    heading('h2', t('tabs.car'), { info: t('carLinesHint') }),
-    h('p', { class: 'muted' }, h('a', { href: '#/car' }, t('openCar'))),
+    h('div', { class: 'page-head' }, heading('h2', t('tabs.car'), { class: 'grow', info: t('carLinesHint') }), iconButton('open', 'openCar', () => openCard('car', null))),
     tools.table(t('tabs.car'),
-      shown.map((line, index) => tools.totals(tableName(line), now[index].values, { className: null, cells: lineCells(now[index]) })),
+      shown.map((line, index) => tools.totals(link(line), now[index].values, { className: null, cells: lineCells(now[index]) })),
       tools.totals(t('allExpenses'), monthlyTotals(now), {
         cells: lineCells({ values: monthlyTotals(now), entries: MONTHS.map((_, month) => now.flatMap((line) => line.entries[month])) }),
       })));
@@ -509,7 +510,7 @@ export async function expensesView(context) {
       !shown.length && firstHouseCard(),
       summaryCard(tools, lines, current),
       visible.includes('food') && foodCard(tools, context, data, now),
-      CAR_LINES.some((id) => visible.includes(id)) && carCard(tools, lines, current),
+      CAR_LINES.some((id) => visible.includes(id)) && carCard(tools, lines, current, context),
       slots.filter((slot) => cardOf(slot, slots) === slot).map((slot) => billCard(slot, slots.filter((other) => other !== slot && cardOf(other, slots) === slot), tools, context, data, tariffs)),
     ]);
 }

@@ -10,7 +10,7 @@ import { createHistory } from './history.js';
 import { createHousehold } from './household.js';
 import { createPictures } from './pictures.js';
 import {
-  DEFAULT_APPLICATION, DEFAULT_BUDGET, ValidationError, checkExpenseYear, validateBill, validateEntry, validateItems, validateMaintenance,
+  DEFAULT_APPLICATION, DEFAULT_BUDGET, MOST_NOTIFICATIONS, ValidationError, checkExpenseYear, validateBill, validateEntry, validateItems, validateMaintenance,
   validatePreferences, validateReading, validateRefuel, validateTariff, validateYear,
 } from './schema.js';
 
@@ -151,9 +151,9 @@ export function createStore(adapter) {
   /** The settings of the budget and of the application, with the members of the household. */
   async function getConfig() {
     const [budget, application, members] = await Promise.all([storage.read('settings/budget'), storage.read('settings/application'), household.getMembers()]);
-    const { owners, closedYears, archivedYears, noCar, tariffsChecked, planYear, planReviewed, planSeen } = budgetOf(budget);
+    const { owners, closedYears, archivedYears, noCar, tariffsChecked, planYear, planReviewed, planSeen, notifications } = budgetOf(budget);
     const { language, theme, accent, messageTime, cards } = applicationOf(application);
-    return { members, owners, closedYears, archivedYears, plan: { year: planYear, reviewed: planReviewed, seen: planSeen }, preferences: { language, theme, accent, messageTime, cards, noCar, tariffsChecked } };
+    return { members, owners, closedYears, archivedYears, plan: { year: planYear, reviewed: planReviewed, seen: planSeen }, notifications, preferences: { language, theme, accent, messageTime, cards, noCar, tariffsChecked } };
   }
 
   /** The overview of the next year starts as the one of a year. Says whether there is one. */
@@ -474,7 +474,12 @@ export function createStore(adapter) {
       if (others.noCar && !(await household.getMembers()).length) throw new ValidationError('needMember', 409);
       const part = (defaults) => Object.fromEntries(Object.entries(others).filter(([name]) => Object.hasOwn(defaults, name)));
       const [budget, application] = [part(DEFAULT_BUDGET), part(DEFAULT_APPLICATION)];
-      if (Object.keys(budget).length) await updateBudget((saved) => { Object.assign(saved, budget); });
+      if (Object.keys(budget).length) {
+        await updateBudget((saved) => {
+          const notifications = Object.entries({ ...saved.notifications, ...budget.notifications }).slice(-MOST_NOTIFICATIONS);
+          Object.assign(saved, budget, { notifications: Object.fromEntries(notifications) });
+        });
+      }
       if (cards || Object.keys(application).length) {
         await edit('settings/application', applicationOf, (saved) => {
           Object.assign(saved, application);

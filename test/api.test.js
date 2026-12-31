@@ -70,6 +70,8 @@ test('invalid changes are refused and nothing is saved', async (t) => {
     ['preferences', 'PUT', { other: 1 }, 400, 'invalidPreferences'],
     ['preferences', 'PUT', { noCar: 'yes' }, 400, 'invalidPreferences'],
     ['preferences', 'PUT', { tariffsChecked: '2030' }, 400, 'invalidPreferences'],
+    ['preferences', 'PUT', { notifications: { 'a b': true } }, 400, 'invalidPreferences'],
+    ['preferences', 'PUT', { notifications: { a: 'yes' } }, 400, 'invalidPreferences'],
     ['preferences', 'PUT', { cards: { car: 'alerts' } }, 400, 'invalidPreferences'],
     ['preferences', 'PUT', { cards: { car: ['alerts', 'alerts'] } }, 400, 'invalidPreferences'],
     ['preferences', 'PUT', { cards: { '__proto__x': [] } }, 400, 'invalidPreferences'],

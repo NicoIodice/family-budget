@@ -10,6 +10,7 @@ import { closedNotice, closingView, notices } from './views/closing.js';
 import { expensesView } from './views/expenses.js';
 import { actionIcon, billIcon, vehicleIcon } from './icons.js';
 import { markMissing } from './views/missing.js';
+import { notificationBell } from './views/notifications.js';
 import { overviewView } from './views/overview.js';
 import { profileView } from './views/profile.js';
 import { settingsView } from './views/settings.js';
@@ -131,7 +132,7 @@ const TAB_ICONS = {
   overview: () => actionIcon('overview', 22), monthly: () => actionIcon('calendar', 22), tariffs: () => billIcon('electricity', 22), car: () => vehicleIcon('car', 22),
 };
 
-function header(page) {
+function header(page, bell) {
   // On a phone these are at the bottom of the screen, each one with its drawing above a short name.
   const link = (name) => h('a', { href: `#/${name}`, 'aria-current': name === page ? 'page' : null, 'aria-label': t(`tabs.${name}`) },
     TAB_ICONS[name](), h('span', { 'data-short': t(`shortTabs.${name}`) }, t(`tabs.${name}`)));
@@ -140,7 +141,7 @@ function header(page) {
     h('nav', { 'aria-label': t('navigation') }, Object.keys(PAGES).filter((name) => !NOT_IN_MENU.includes(name)).map(link)),
     YEAR_PAGES.includes(page) && h('div', { class: 'year' }, h('span', {}, t('year')),
       h('button', { type: 'button', id: 'year', value: state.year, 'aria-haspopup': 'menu', 'aria-expanded': 'false', 'aria-label': `${t('year')}: ${state.year}`, onclick: ({ currentTarget }) => chooseYear(currentTarget) }, String(state.year), yearState(state.year) && h('span', { class: 'muted' }, ` (${yearState(state.year).toLowerCase()})`))),
-    h('div', { class: 'tools' },
+    h('div', { class: 'tools' }, bell,
       Object.entries(ICONS).map(([name, draw]) => h('a', { class: 'icon-button', href: `#/${name}`, 'aria-label': t(`tabs.${name}`), 'data-tip': t(`tabs.${name}`), 'aria-current': page === name ? 'page' : null },
         svg('svg', { viewBox: '0 0 20 20', width: 20, height: 20, 'aria-hidden': 'true', fill: 'none', stroke: 'currentColor', 'stroke-width': 1.6, 'stroke-linecap': 'round' }, draw())))),
   ].filter(Boolean);
@@ -205,12 +206,23 @@ function openCard(page, id) {
   else location.hash = `#/${page}`;
 }
 
+/** Shows the part that a notification is about, in the vehicles of the year in use, where the alerts are. */
+function openNotification({ car, part }) {
+  Object.assign(state, { carId: car.id, year: defaultYear(state, currentDate()), compareYear: null });
+  section = `alert-${part}`;
+  if (currentPage() === 'car') onPageChange();
+  else location.hash = '#/car';
+}
+
 /** Starts the plan of the next year, and shows what there is to confirm. The year in use stays the same. */
 async function startPlan({ year, next }) {
   if (!await change(() => api.startPlan(next))) return;
   Object.assign(state, { year, compareYear: null });
-  if (currentPage() === 'closing') await render();
-  openCard('closing', 'plan');
+  if (currentPage() !== 'closing') return openCard('closing', 'plan');
+  // Who moved on to another page in the meantime stays there.
+  if (!await render()) return;
+  section = 'plan';
+  scrollToSection();
 }
 
 /** Closes a year. The one in use closes with the plan of the next one, whose expenses are shown, ready to be filled in. */
@@ -255,12 +267,12 @@ export async function render() {
     closeYear,
     reopenYear: (year) => change(() => api.reopenYear(year)),
   };
-  const [content, shownNotices] = await Promise.all([PAGES[page](context), notices(context)]);
+  const [content, shownNotices, cars] = await Promise.all([PAGES[page](context), notices(context), api.car()]);
   if (thisRender !== renderCount) return false; // the user already moved on
   document.title = `${t(`tabs.${page}`)} · ${t('appName')}`;
-  const choosingYear = document.activeElement?.id === 'year';
-  document.getElementById('header').replaceChildren(...header(page));
-  if (choosingYear) document.getElementById('year')?.focus();
+  const focused = ['year', 'notifications'].find((id) => document.activeElement?.id === id);
+  document.getElementById('header').replaceChildren(...header(page, notificationBell(cars, { state, open: openNotification, onerror: showError })));
+  if (focused) document.getElementById(focused)?.focus();
   document.getElementById('notice').replaceChildren(...[...shownNotices, closing && page !== 'closing' && closedNotice(context)].filter(Boolean));
   const current = document.querySelector('nav [aria-current]');
   if (current) current.parentElement.scrollLeft = current.offsetLeft - current.parentElement.offsetLeft - (current.parentElement.clientWidth - current.offsetWidth) / 2;

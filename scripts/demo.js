@@ -57,6 +57,7 @@ for (let month = 0; month < months; month += 1) {
 // Who pays what: it changed in the middle of the year, and one bill is divided. The phones belong to their members.
 const only = (member) => [{ memberId: member.id, percent: 100 }];
 for (const [kind, placeId, from, shares] of [
+  ['food', 'family', `${year - 2}-01-01`, [{ memberId: ana.id, percent: 55 }, { memberId: rui.id, percent: 45 }]],
   ['water', house.id, `${year - 2}-01-01`, only(ana)], ['water', house.id, `${year}-06-01`, only(rui)], ['energy', house.id, `${year - 2}-01-01`, only(rui)],
   ['telecom', house.id, `${year - 2}-01-01`, [{ memberId: ana.id, percent: 60 }, { memberId: rui.id, percent: 40 }]], ['condominium', house.id, `${year - 2}-01-01`, only(ana)],
   ['rent', flat.id, `${year - 1}-01-01`, only(rui)], ['electricity', flat.id, `${year - 1}-01-01`, only(rui)],

@@ -2,8 +2,8 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import {
   archivableYears, average, billMonth, compareAverages, expenseTotals, itemTotals, missingData, monthlyTotals, yearsToChoose,
-  budgetMonth, managedMonth, managedYear, monthsSoFar, monthsToCheck, parseAmount, searchItems,
-  sum, summarise, vatOfItems, withConsumption, yearEnd,
+  budgetMonth, closingProblem, defaultYear, managedMonth, monthsSoFar, monthsToCheck, parseAmount, searchItems, shownMonth,
+  sum, summarise, vatOfItems, withConsumption, yearTurn,
 } from '../public/js/budget.js';
 import { axisTicks, trendTicks } from '../public/js/chart.js';
 import { dummyYear } from './helpers/dummy.js';
@@ -35,10 +35,12 @@ test('available money is empty when revenues or expenses are missing', () => {
 
 test('the years to choose have data, are the current one, or are being shown', () => {
   const now = new Date('2030-05-01T12:00:00');
-  const list = (folders, year, date = now) => yearsToChoose({ folders, year }, date).map((item) => (item.exists ? item.year : -item.year));
+  const list = (folders, year, date = now, closedYears = []) => yearsToChoose({ folders, year, years: [], expenseYears: [], config: { closedYears } }, date).map((item) => (item.exists ? item.year : -item.year));
   assert.deepEqual(list([2022, 2028, 2031], 2027), [2031, 2030, -2029, 2028, 2027, -2026, -2025, -2024, -2023, 2022]);
   assert.deepEqual(list([], 2030), [2030, -2029, -2028, -2027, -2026, -2025]);
-  assert.deepEqual(list([], 2030, new Date(2030, 11, 25)).slice(0, 3), [2031, 2030, -2029]);
+  // The next year waits for the plan, and is the one in use after this one is closed.
+  assert.deepEqual(list([], 2030, new Date(2030, 11, 25)).slice(0, 2), [2030, -2029]);
+  assert.deepEqual(list([], 2030, new Date(2030, 11, 25), [2030]).slice(0, 2), [2031, 2030]);
 });
 
 test('only years that are over go to the archive, and the last one after it is closed', () => {
@@ -132,16 +134,55 @@ test('the VAT of a shopping list is taken out of the amounts, by rate', () => {
   assert.deepEqual(vatOfItems([]), []);
 });
 
-test('a year can be closed once it is over, and is checked in its last 15 days', () => {
-  const state = { years: [2028], expenseYears: [2029], config: { closedYears: [] } };
-  const on = (date, change) => yearEnd({ ...state, ...change }, new Date(`${date}T00:00:00`));
-  assert.equal(on('2029-12-16'), null);
-  assert.deepEqual(on('2029-12-17'), { year: 2029, canClose: false });
-  assert.deepEqual(on('2029-12-31'), { year: 2029, canClose: false });
-  assert.deepEqual(on('2030-01-01'), { year: 2029, canClose: true });
+test('the passage to a new year goes from 1 December until its plan is closed', () => {
+  const state = { years: [2028], expenseYears: [2029] };
+  const steps = ['members', 'work', 'contracts', 'tariffs'];
+  const at = (date) => new Date(`${date}T12:00:00`);
+  const on = (date, config) => {
+    const turn = yearTurn({ ...state, config: { closedYears: [], ...config } }, at(date));
+    return turn && [turn.year, turn.next, turn.stage, turn.canClose];
+  };
+  assert.equal(on('2029-11-30'), null);
+  assert.deepEqual(on('2029-12-01'), [2029, 2030, 'ending', false]);
+  assert.deepEqual(on('2029-12-31'), [2029, 2030, 'ending', false]);
+  assert.deepEqual(on('2030-01-01'), [2029, 2030, 'over', false]);
   assert.equal(on('2030-07-01'), null);
-  assert.equal(on('2030-01-01', { config: { closedYears: [2029] } }), null);
   assert.equal(on('2031-01-01'), null);
+  // A family without expenses is asked too, but not an application that was never used.
+  assert.equal(on('2035-12-01'), null);
+  assert.deepEqual(on('2035-12-01', { members: [{}] }), [2035, 2036, 'ending', false]);
+  // A plan that was started stays until it is closed, even after the summer.
+  const plan = { year: 2030, reviewed: ['work'] };
+  assert.deepEqual(on('2029-12-24', { plan }), [2029, 2030, 'draft', false]);
+  assert.deepEqual(on('2029-12-25', { plan }), [2029, 2030, 'draft', true]);
+  assert.deepEqual(on('2030-08-01', { plan: { year: 2030, reviewed: steps } }), [2029, 2030, 'ready', true]);
+  assert.equal(on('2029-12-28', { plan, closedYears: [2029] }), null);
+});
+
+test('the year in use only changes when the plan of the next one is closed', () => {
+  const state = (config) => ({ years: [], expenseYears: [2028, 2029], config: { closedYears: [], ...config } });
+  const at = (date) => new Date(`${date}T12:00:00`);
+  const plan = { year: 2030, reviewed: [] };
+  for (const date of ['2029-12-01', '2029-12-28', '2030-01-05']) {
+    assert.equal(defaultYear(state(), at(date)), 2029);
+    assert.equal(defaultYear(state({ plan }), at(date)), 2029);
+  }
+  for (const date of ['2029-12-28', '2030-01-05']) assert.equal(defaultYear(state({ closedYears: [2029] }), at(date)), 2030);
+  // Until then the month shown in the last days is December.
+  const shown = (date, closedYears) => [2029, 2030].map((year) => shownMonth(year, at(date), { closedYears }));
+  assert.deepEqual(shown('2029-12-28', []), [11, null]);
+  assert.deepEqual(shown('2029-12-28', [2029]), [null, 0]);
+  assert.deepEqual(shown('2029-11-28', []), [11, null]);
+
+  const problem = (year, date, config) => closingProblem(year, state(config), at(date));
+  assert.equal(problem(2029, '2029-12-28'), 'planNotStarted');
+  assert.equal(problem(2029, '2029-12-20', { plan }), 'yearNotOver');
+  assert.equal(problem(2029, '2029-12-28', { plan }), null);
+  assert.equal(problem(2030, '2029-12-28', { plan }), 'yearNotOver');
+  assert.equal(problem(2028, '2029-12-28'), null); // an old year has no plan
+});
+
+test('what is checked in a year goes until the month before the one being managed', () => {
   assert.deepEqual([2028, 2029, 2030].map((year) => monthsToCheck(year, new Date(2029, 11, 24))), [12, 11, 0]);
   // From the 25th the family manages January, so December is complete.
   assert.deepEqual([2029, 2030].map((year) => monthsToCheck(year, new Date(2029, 11, 25))), [12, 0]);
@@ -174,6 +215,5 @@ test('from the 25th on, the month being managed is the next one', () => {
   const on = (month, day) => new Date(2030, month - 1, day, 12);
   assert.deepEqual([on(8, 24), on(8, 25), on(9, 24), on(12, 24)].map((now) => managedMonth(2030, now)), [7, 8, 8, 11]);
   assert.deepEqual([2029, 2030, 2031, 2032].map((year) => managedMonth(year, on(12, 25))), [null, null, 0, null]);
-  assert.deepEqual([on(12, 24), on(12, 25)].map(managedYear), [2030, 2031]);
   assert.deepEqual([2029, 2030, 2031].map((year) => monthsSoFar(year, on(8, 25))), [12, 9, 0]);
 });

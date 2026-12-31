@@ -100,7 +100,7 @@ input::-webkit-inner-spin-button, input::-webkit-search-cancel-button { display:
 }
 
 /* Controls */
-button, input, select { font: inherit; color: inherit; }
+button, input, select, textarea { font: inherit; color: inherit; }
 button, select, input:not([type='radio']) { min-height: 38px; padding: 0 14px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); }
 button { cursor: pointer; }
 button:hover, select:hover { border-color: var(--accent); }
@@ -176,26 +176,48 @@ thead th.now { border-radius: 8px 8px 0 0; background: var(--accent); color: var
 .negative { color: var(--danger); }
 
 /* End of the year */
-.notice { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 24px; padding: 10px 28px; background: var(--warning-soft); color: var(--text); }
+/* The notices are a low card, as wide as the page. */
+#notice:not(:empty) { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; max-width: 1560px; margin: 0 auto; padding: 14px 28px 0; }
+#notice:not(:empty) + main { padding-top: 20px; }
+.notices, .notice.closed { border: 1px solid color-mix(in srgb, var(--warning) 28%, transparent); border-radius: var(--radius); background: var(--warning-soft); font-size: 0.92rem; }
+.notice { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 20px; padding: 8px 16px; color: var(--text); }
+.notice button:not(.link) { min-height: 32px; padding-block: 2px; }
+.notice .actions { gap: 6px 14px; }
+.notice .dismiss { width: 32px; border-color: transparent; background: none; }
 .notice a { color: var(--text); }
 .notice ul { display: flex; flex-wrap: wrap; gap: 4px 18px; list-style: none; }
-.to-complete { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin: 8px 0 4px; }
-.to-complete ul { gap: 8px; }
+.setup > ul { flex: 1; gap: 6px; }
 .chip { display: inline-flex; align-items: center; gap: 7px; min-height: 32px; padding: 4px 13px 4px 10px; border: 1px solid color-mix(in srgb, var(--warning) 28%, transparent); border-radius: 999px; background: var(--surface); color: var(--text); font-size: 0.86rem; font-weight: 600; }
 .chip .drawing { flex: none; color: var(--warning); }
 .chip:hover { border-color: var(--warning); box-shadow: 0 2px 6px rgb(0 0 0 / 0.12); }
 .notice .link { color: var(--text); }
 .no-car { display: flex; align-items: center; gap: 8px; margin-block: 10px; }
 .missing-list { display: grid; gap: 6px; margin-top: 8px; list-style: none; }
-#close .actions { margin-top: 14px; }
+#close .actions, #plan .actions { margin-top: 14px; }
+#plan h3 { margin-top: 14px; }
+.plan-steps li { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 12px; }
+.plan-steps label { display: flex; align-items: center; gap: 8px; min-height: 32px; }
 .notice .actions, #close .actions { flex-wrap: wrap; align-items: center; }
-.notice.closed { background: var(--raised); border-bottom: 1px solid var(--line); }
+/* One notice at a time, as high as it needs. The dots are at the top, so they stay where they are. */
+.notices { position: relative; display: flex; align-items: flex-start; }
+.slides { flex: 1; min-width: 0; }
+.slides > .notice { min-height: 48px; }
+.slides > .notice > p { flex: 1 1 200px; }
+.slides > .away { display: none; }
+.slide-controls { display: flex; flex: none; align-items: center; height: 48px; padding-right: 8px; }
+.slide-controls button { display: grid; place-items: center; min-width: 22px; min-height: 28px; padding: 0; border: 0; background: none; color: var(--text); }
+.slide-controls .slide-arrow { padding-bottom: 5px; font-size: 1.3rem; line-height: 1; }
+.slide-dot::before { width: 8px; height: 8px; border-radius: 50%; background: var(--text); opacity: 0.35; content: ''; }
+.slide-dot[aria-current]::before { opacity: 1; }
+.notice.closed { border-color: var(--line); background: var(--raised); }
 
 /* Expenses */
 .expenses th, .expenses td { padding-inline: 5px; }
 .expenses thead .total { white-space: normal; }
 .expenses tbody tr > th:first-child { min-width: 150px; }
 .expenses .status { padding-inline: 6px; }
+.expenses .bill-line > * { border-top: 2px solid var(--line); }
+.expenses .bill-line .total { font-weight: 600; }
 .expenses td:empty { background: var(--raised); }
 .cell { width: 100%; max-width: 84px; min-width: 56px; min-height: 28px; padding: 0 6px; border-color: transparent; border-radius: 6px; background: none; text-align: right; }
 input.cell { min-height: 28px; padding: 0 4px; border-color: var(--line); border-radius: 6px; }
@@ -204,6 +226,61 @@ input.cell { min-height: 28px; padding: 0 4px; border-color: var(--line); border
 .status.good { background: color-mix(in srgb, var(--good) 16%, var(--surface)); color: var(--good); }
 .status.warning { background: var(--warning-soft); color: var(--warning); }
 .status.bad { background: color-mix(in srgb, var(--danger) 14%, var(--surface)); color: var(--danger); }
+
+/* Whether a bill is paid */
+.paid-box { display: grid; place-items: center end; min-height: 28px; padding-right: 5px; cursor: pointer; }
+.paid-box input:not(:checked) { border-color: var(--muted); }
+/* The name of the row stays above the marks that scroll below it */
+.expenses tbody tr > th:first-child { z-index: 1; }
+.paid-box.late input:not(:checked) { border-color: var(--danger); background: color-mix(in srgb, var(--danger) 14%, var(--surface)); }
+
+#car tbody th .link { text-align: left; }
+
+/* The bell */
+.bell { position: relative; background: none; cursor: pointer; }
+.bell-count { position: absolute; top: -6px; right: -6px; display: grid; place-items: center; min-width: 20px; height: 20px; padding: 0 5px; border: 2px solid var(--surface); border-radius: 99px; font-size: 0.7rem; font-weight: 700; line-height: 1; }
+.bell-count.warning, .unread-dot.warning { background: var(--alert); color: var(--on-alert); }
+.bell-count.bad, .unread-dot.bad { background: var(--danger); color: light-dark(#ffffff, #2b0a06); }
+.menu.notifications { width: min(380px, calc(100vw - 12px)); padding: 0; overflow: hidden; }
+.notification-list { max-height: min(460px, 70vh); overflow-y: auto; overscroll-behavior: contain; }
+.notification-list > p { padding: 14px 16px 18px; }
+.notification-list ul { list-style: none; }
+.notification-head { position: sticky; top: 0; z-index: 1; display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 48px; padding: 8px 16px; border-bottom: 1px solid var(--line); background: var(--surface); }
+.menu.notifications .link { display: inline; width: auto; min-height: 0; padding: 0; border: 0; background: none; }
+.notification { display: flex; gap: 12px; padding: 12px 16px; border-bottom: 1px solid var(--line); font-size: 0.88rem; }
+.notification.unread { background: var(--soft); }
+.notification-icon { position: relative; display: grid; flex: none; place-items: center; width: 36px; height: 36px; border-radius: 10px; }
+.notification-icon.warning { background: var(--warning-soft); color: var(--warning); }
+.notification-icon.bad { background: color-mix(in srgb, var(--danger) 14%, var(--surface)); color: var(--danger); }
+.unread-dot { position: absolute; top: -4px; right: -4px; width: 12px; height: 12px; border: 2px solid var(--surface); border-radius: 50%; }
+.menu .notification-open, .menu .notification-open:hover:enabled { display: grid; min-height: 0; padding: 0; background: none; }
+.notification:not(.unread) .notification-open strong { font-weight: 500; }
+.notification-foot { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-top: 4px; font-size: 0.82rem; }
+.menu .notification-more { min-height: 42px; color: var(--accent); text-align: center; }
+
+/* How much of the life of a part is gone */
+.part-alerts { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(320px, 100%), 1fr)); gap: 12px; margin-top: 14px; list-style: none; }
+.part-alerts > li { display: grid; gap: 8px; padding: 14px; border: 1px solid var(--line); border-radius: 12px; font-size: 0.88rem; scroll-margin-top: 130px; }
+.part-head, .part-numbers { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 12px; }
+.part-head { min-height: 28px; }
+.part-numbers label { display: flex; align-items: center; gap: 6px; }
+.part-numbers .cell { width: 74px; }
+.part-bar { height: 10px; border-radius: 99px; background: var(--raised); overflow: hidden; }
+.part-bar > span { display: block; height: 100%; border-radius: inherit; background: var(--good); }
+.part-bar > .warning { background: var(--alert); }
+.part-bar > .bad { background: var(--danger); }
+
+/* The vehicles at the top of their page */
+.vehicle-picker { display: grid; justify-items: center; gap: 8px; }
+.vehicle-picker > p { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 4px 12px; text-align: center; }
+.vehicle-row { display: flex; align-items: center; gap: 6px; max-width: 100%; }
+.vehicle-strip { display: flex; align-items: center; gap: 12px; min-width: 0; padding: 6px; overflow: hidden; touch-action: pan-y; }
+.vehicle-row .slide-arrow { flex: none; width: 34px; padding: 0 0 4px; border: 0; background: none; color: var(--muted); font-size: 1.5rem; }
+.vehicle-row .slide-arrow:hover { color: var(--accent); }
+.vehicle-symbol { display: grid; flex: none; place-items: center; width: 52px; height: 52px; padding: 0; border-color: transparent; border-radius: 14px; background: var(--raised); color: var(--muted); }
+.vehicle-symbol[aria-pressed='true'] { width: 66px; height: 66px; border-color: var(--accent); background: var(--soft); color: var(--accent); }
+.vehicle-symbol.ended { border-style: dashed; }
+.vehicle-tip { display: grid; justify-items: start; gap: 6px; padding-block: 3px; }
 
 /* Forms: columns of the same width, so that fields are aligned from one row to the next */
 .entry-form, .fields { display: grid; grid-template-columns: repeat(auto-fill, minmax(145px, 1fr)); align-items: end; gap: 12px; }
@@ -215,6 +292,8 @@ input.cell { min-height: 28px; padding: 0 4px; border-color: var(--line); border
 .entry-form .field { gap: 3px; font-size: 0.86rem; }
 .entry-form legend { margin-bottom: 3px; font-size: 0.86rem; }
 .entry-form :is(input, select) { width: 100%; min-width: 0; color: var(--text); font-size: 0.95rem; scroll-margin-block: 60px 80px; }
+textarea { display: block; width: 100%; min-height: 120px; max-height: 40vh; padding: 9px 14px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); color: var(--text); font-size: 0.95rem; line-height: 1.45; overflow-y: auto; resize: vertical; }
+.entry-notes { white-space: pre-line; }
 .entry-form .picker { width: 100%; }
 .form-place { margin-top: 14px; }
 .form-place:empty { display: none; }
@@ -302,8 +381,9 @@ th .of-company { display: block; font-size: 0.82rem; }
 .found { margin-top: 14px; }
 
 /* Car */
-.checks { display: flex; flex-wrap: wrap; gap: 4px 16px; min-width: 0; margin: 0; }
-.checks label { display: flex; align-items: center; gap: 6px; }
+.checks { display: grid; grid-template-columns: repeat(auto-fill, minmax(160px, 1fr)); gap: 4px 16px; min-width: 0; margin: 0; }
+.checks legend { grid-column: 1 / -1; }
+.checks label { display: grid; grid-template-columns: auto 1fr; align-items: center; gap: 8px; }
 input[type='checkbox'], .entry-form input[type='checkbox'] { display: grid; place-items: center; width: 18px; height: 18px; min-height: 18px; margin: 0; padding: 0; border-radius: 5px; appearance: none; cursor: pointer; }
 input[type='checkbox']:hover { border-color: var(--accent); }
 input[type='checkbox']:checked { border-color: var(--accent); background: var(--accent); }
@@ -541,6 +621,9 @@ select:disabled::picker-icon { display: none; }
 .minis > .add-charge { width: 46px; height: 46px; border: 1px dashed var(--accent); border-radius: 12px; background: none; color: var(--accent); }
 .minis > .add-charge:hover { border-style: solid; background: var(--soft); }
 .mini:hover { border-color: currentColor; background: var(--soft); }
+/* What the member pays, when it is divided */
+.mini { position: relative; }
+.mini .part { position: absolute; right: -5px; bottom: -6px; padding: 0 4px; border: 1px solid currentColor; border-radius: 999px; background: var(--surface); font-size: 0.64rem; font-weight: 600; line-height: 1.5; }
 .mini.charge-tile { border-color: var(--line); background: var(--surface); color: var(--text); }
 .mini.charge-tile:hover { border-color: var(--accent); color: var(--accent); }
 /* A charge has the colour of the property or of the vehicle it is about, and both are marked together. */
@@ -601,7 +684,9 @@ input[type='radio'] { accent-color: var(--accent); margin: 0; }
 }
 
 @media (max-width: 900px) {
-  .notice { padding: 10px 16px; }
+  #notice:not(:empty) { padding: 10px 16px 0; }
+  #notice:not(:empty) + main { padding-top: 14px; }
+  .notice { padding: 10px 14px; }
   main { padding: 20px 16px 48px; }
   .card { padding: 16px; }
   tbody tr > th:first-child { min-width: 130px; max-width: 130px; }
@@ -613,6 +698,12 @@ input[type='radio'] { accent-color: var(--accent); margin: 0; }
 /* Fingers need larger targets, and phones zoom in on fields with small text. */
 @media (pointer: coarse) {
   button, select, input:not([type='radio'], [type='checkbox']), .icon-button { min-height: 44px; }
+  .notice button:not(.link) { min-height: 38px; }
+  /* The dots go to the corner, next to the title, which has the first line for itself. A finger replaces the arrows. */
+  .slides > .notice strong { display: block; padding-right: 70px; }
+  .slide-controls { position: absolute; top: 0; right: 0; height: 40px; padding-right: 4px; }
+  .slide-controls button { min-width: 32px; min-height: 40px; }
+  .slide-controls .slide-arrow { display: none; }
   input, select, .entry-form :is(input, select) { font-size: 16px; }
   nav a { padding-block: 11px; }
   .segmented button { min-height: 38px; }
@@ -648,6 +739,7 @@ input[type='radio'] { accent-color: var(--accent); margin: 0; }
   .brand span { line-height: 1.15; white-space: normal; }
   .tools { gap: 4px; }
   .segmented button { padding: 0 8px; }
+  #notice:not(:empty) { padding: 10px 10px 0; }
   main { padding: 16px 10px calc(84px + env(safe-area-inset-bottom)); }
   main > div { gap: 14px; }
   .card { scroll-margin-top: 72px; padding: 14px; }
@@ -681,6 +773,7 @@ input[type='radio'] { accent-color: var(--accent); margin: 0; }
   .entry-form .actions > button { flex: 1; }
 
   tbody tr > th:first-child, .expenses tbody tr > th:first-child { min-width: 104px; max-width: 120px; }
+  .expenses thead th:first-child { max-width: 120px; white-space: normal; }
   .tariffs tbody tr > th:first-child { min-width: 130px; max-width: 150px; }
 
   /* Lists of entries become blocks, with the name of the column next to each value. */

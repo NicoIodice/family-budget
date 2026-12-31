@@ -56,8 +56,10 @@ function isLocal({ headers }) {
 
 async function handleApi(store, today, request, response, { pathname, query }) {
   const route = `${request.method} ${pathname}`;
+  const now = () => (today ? new Date(`${today}T12:00:00`) : new Date());
   const year = /^GET \/api\/years\/(\d{4})$/.exec(route);
   const close = /^POST \/api\/years\/(\d{4})\/(close|reopen)$/.exec(route);
+  const plan = /^POST \/api\/years\/(\d{4})\/plan$/.exec(route);
   const closing = /^GET \/api\/years\/(\d{4})\/closing$/.exec(route);
   const undo = /^POST \/api\/undo\/([\w-]+)$/.exec(route);
   const expenses = /^GET \/api\/expenses\/(\d{4})$/.exec(route);
@@ -86,13 +88,16 @@ async function handleApi(store, today, request, response, { pathname, query }) {
   if (close) {
     await readBody(request);
     if (close[2] === 'reopen') return send(response, 200, await store.reopenYear(Number(close[1])));
-    const currentYear = today ? Number(today.slice(0, 4)) : new Date().getFullYear();
-    if (Number(close[1]) >= currentYear) throw new ValidationError('yearNotOver', 409);
+    const problem = await store.closingProblem(Number(close[1]), now());
+    if (problem) throw new ValidationError(problem, 409);
     return send(response, 200, await store.closeYear(Number(close[1])));
   }
+  if (plan) {
+    await readBody(request);
+    return send(response, 200, await store.startPlan(Number(plan[1]), now()));
+  }
   if (route === 'PUT /api/archive') {
-    const now = today ? new Date(`${today}T12:00:00`) : new Date();
-    return send(response, 200, await store.archiveYears((await readBody(request))?.years, now));
+    return send(response, 200, await store.archiveYears((await readBody(request))?.years, now()));
   }
   if (closing) {
     return send(response, 200, await store.getClosing(Number(closing[1])));

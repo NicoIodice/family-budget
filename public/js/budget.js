@@ -37,11 +37,13 @@ const YEARS_IN_SIGHT = 5; // how far back the choice of the year goes, even with
 
 /**
  * The years of the header, from the newest: [{ year, exists }]. They go back to the first one with a folder, and those in the
- * middle without one are there too, but cannot be chosen. The current one, that of the month being managed and the one being
- * shown can always be, because that is how a year starts.
+ * middle without one are there too, but cannot be chosen. The current one, the one in use and the one being shown can always
+ * be. The next one waits for its plan to be started, even when a reading or a purchase already counts for it.
  */
-export function yearsToChoose({ folders, year }, now) {
-  const existing = [...folders, now.getFullYear(), managedYear(now), year];
+export function yearsToChoose(state, now) {
+  const turn = yearTurn(state, now);
+  const isWaiting = (item) => turn?.next === item && !isStarted(turn);
+  const existing = [...[...state.folders, now.getFullYear()].filter((item) => !isWaiting(item)), defaultYear(state, now), ...(turn && isStarted(turn) ? [turn.next] : []), state.year];
   const [last, first] = [Math.max(...existing), Math.min(...existing, now.getFullYear() - YEARS_IN_SIGHT)];
   return Array.from({ length: last - first + 1 }, (_, index) => ({ year: last - index, exists: existing.includes(last - index) }));
 }
@@ -60,9 +62,6 @@ export function budgetMonth(date) {
 
 const textOf = (date) => [date.getFullYear(), date.getMonth() + 1, date.getDate()].map((part) => String(part).padStart(2, '0')).join('-');
 
-/** The year of the month being managed: from the 25th of December it is the next one. */
-export const managedYear = (now) => Number(budgetMonth(textOf(now)).slice(0, 4));
-
 /** How many months of a year have started, counting the one being managed now. */
 export function monthsSoFar(year, now) {
   const [current, month] = budgetMonth(textOf(now)).split('-').map(Number);
@@ -74,6 +73,14 @@ export function monthsSoFar(year, now) {
 export function managedMonth(year, now) {
   const months = monthsSoFar(year, now);
   return months > 0 && monthsSoFar(year + 1, now) === 0 ? months - 1 : null;
+}
+
+const isLastDays = (now) => now.getMonth() === 11 && now.getDate() >= FIRST_DAY;
+
+/** The month to highlight in a year, or null. The last days of December are only of January after the year is closed. */
+export function shownMonth(year, now, { closedYears }) {
+  if (isLastDays(now) && !closedYears.includes(now.getFullYear())) return year === now.getFullYear() ? 11 : null;
+  return managedMonth(year, now);
 }
 
 /** Value per month of one expense table; a month without values stays empty. */
@@ -181,24 +188,51 @@ export function billMonth(meter, date) {
   return `${Math.floor(index / 12)}-${String((index % 12) + 1).padStart(2, '0')}`;
 }
 
-const NOTICE_DAYS = 15;
+/** What the user confirms in the plan of a new year, because it can change with it. */
+export const PLAN_STEPS = ['members', 'work', 'contracts', 'tariffs'];
 
 /**
- * The year whose end needs attention, or null. A year can be closed after it ends. Only the first half of the next
- * year asks for it, so that old years added later do not. In its last 15 days the year can only be checked.
+ * The passage to a new year, or null: { year, next, stage, over, canClose }. It starts on 1 December and lasts until the plan
+ * of the next year is closed, which closes this one too. The stages are "ending" and "over", before and after 31 December,
+ * while the plan was not started; "draft", while something is to be confirmed; and "ready". Without a plan, only the first
+ * half of the next year asks for it, so that old years added later do not.
  */
-export function yearEnd({ years, expenseYears, config }, now) {
-  const year = now.getFullYear();
+export function yearTurn({ years, expenseYears, config: { closedYears, members = [], plan = {} } }, now) {
+  const current = now.getFullYear();
   const hasData = (item) => years.includes(item) || expenseYears.includes(item);
-  if (now.getMonth() < 6 && hasData(year - 1) && !config.closedYears.includes(year - 1)) return { year: year - 1, canClose: true };
-  if (now.getMonth() === 11 && now.getDate() > 31 - NOTICE_DAYS && hasData(year)) return { year, canClose: false };
-  return null;
+  const isDecember = now.getMonth() === 11;
+  const year = isDecember ? current : current - 1;
+  const started = plan.year === year + 1;
+  const isAsked = isDecember ? members.length > 0 || hasData(year) : now.getMonth() < 6 && hasData(year);
+  if (closedYears.includes(year) || !(started || isAsked)) return null;
+  const pending = PLAN_STEPS.filter((step) => !plan.reviewed?.includes(step));
+  let stage = isDecember ? 'ending' : 'over';
+  if (started) stage = pending.length ? 'draft' : 'ready';
+  return { year, next: year + 1, stage, over: !isDecember, canClose: started && (!isDecember || isLastDays(now)) };
+}
+
+export const isStarted = ({ stage }) => ['draft', 'ready'].includes(stage);
+
+/** The year in use, which only changes when the plan of the next one is closed. */
+export function defaultYear(state, now) {
+  const current = now.getFullYear();
+  return yearTurn(state, now)?.year ?? (state.config.closedYears.includes(current) ? current + 1 : current);
+}
+
+/** Whether a year can be closed now. The one in use needs the plan of the next one, and others only have to be over. */
+export function closingProblem(year, state, now) {
+  const turn = yearTurn(state, now);
+  if (turn?.year === year) {
+    if (!isStarted(turn)) return 'planNotStarted';
+    return turn.canClose ? null : 'yearNotOver';
+  }
+  return year < now.getFullYear() || state.config.closedYears.includes(year) ? null : 'yearNotOver';
 }
 
 /** The years that can go to the archive, from the newest: those with data that are over, except the last one until it is closed. */
 export function archivableYears(state, now) {
-  const end = yearEnd(state, now);
-  return [...new Set([...state.years, ...state.expenseYears])].filter((year) => year < now.getFullYear() && !(end?.canClose && end.year === year)).sort((a, b) => b - a);
+  const turn = yearTurn(state, now);
+  return [...new Set([...state.years, ...state.expenseYears])].filter((year) => year < now.getFullYear() && turn?.year !== year).sort((a, b) => b - a);
 }
 
 /** How many months of a year should be filled in: those before the month being managed, so December counts from the 25th. */
@@ -207,14 +241,14 @@ export const monthsToCheck = (year, now) => (managedMonth(year, now) ?? monthsSo
 /**
  * What is missing in the first months of a year, for food and for each bill (see billSlots() in household.js):
  * amounts, readings (only after the first one ever taken) and bills still to be paid. A bill is only missing in the
- * months with a contract. A zero is a value, so it is not missing.
+ * months with a contract, and food only when there is somebody to feed. A zero is a value, so it is not missing.
  */
-export function missingData(data, slots, monthCount) {
+export function missingData(data, slots, monthCount, { hasFood = true } = {}) {
   const months = MONTHS.map((_, month) => month).slice(0, monthCount);
   const collect = (tables, isMissing) => tables
     .map((table) => ({ table: table.key, months: months.filter((month) => isMissing(table, month)) }))
     .filter((row) => row.months.length > 0);
-  const food = { key: 'food', active: Array(12).fill(true) };
+  const food = { key: 'food', active: Array(12).fill(hasFood) };
   const totals = Object.fromEntries([food, ...slots].map(({ key }) => [key, expenseTotals(key === 'food' ? data.food : data.bills[key] ?? { months: Array(12).fill({ amount: null }) })]));
   const keyOf = (month) => `${data.year}-${String(month + 1).padStart(2, '0')}`;
   return {

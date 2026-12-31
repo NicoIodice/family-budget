@@ -37,7 +37,7 @@ Data folder, with each kind of data in its own file:
 | --- | --- |
 | `household/<list>.json` | Who the family is and what it has: `members` (with their first and last names, the nickname, their civil status and what each one is to the others), `properties`, `contracts`, `amounts` (rents, home loans and condominiums, with the date each started), `loans` (what is owed of the home loans), `vehicles`, `salaries` (what the company of each member pays, in gross amounts, with the discounts, the bonuses, the prize and the meal allowance), `absences` (their vacations in each year), `incomes` (what else each member receives, with the month each amount started) and `charges` (who pays each bill, and the refuels and the maintenance of each vehicle, with percentages and the date each started) |
 | `images/<list>/<id>_<version>.json` | The picture of a member, a property or a vehicle, made smaller |
-| `settings/budget.json` | How the budget is managed: line ownership, closed years, years in the archive, answers to the notices |
+| `settings/budget.json` | How the budget is managed: line ownership, closed years, years in the archive, the plan of the next year with what was confirmed in it, answers to the notices, notifications marked as read |
 | `settings/application.json` | Language, look and order of the cards |
 | `catalog/<list>.json` | The companies and vehicle models offered in the forms, with those typed by hand |
 | `years/<year>/overview.json` | The overview of the year |
@@ -71,7 +71,7 @@ The lists of companies and vehicle models are in `server/catalog/`. After changi
 - `source` identifies the receipt, so the same one is never added twice.
 - `unit` is `un`, `kg` or `l`. `quantity`, `unit`, `price` and `vat` (the rate in percentage, already in the price) are optional, and discounts are negative lines.
 - Add `year` and `month` (1 to 12) when the purchase counts for another month than its date.
-- Add `payerId` (the id of a member) when it was not paid by taxpayer A.
+- Add `payerId` (the id of a member) when it was not paid by who is in charge of the food.
 - A purchase typed before, with the same amount and day and no lines, gets the lines instead of being repeated.
 
 ## Tables of the income tax

@@ -1,6 +1,6 @@
 // The shopping list of a purchase (the lines of its receipt), to see in a popup or to type with a new purchase, and the search for an ingredient in every receipt.
 import { api } from '../api.js';
-import { MONTHS, UNITS, VAT_RATES, itemTotals, managedMonth, managedYear, parseAmount, searchItems, sum, vatOfItems, withoutArchive } from '../budget.js';
+import { MONTHS, UNITS, VAT_RATES, itemTotals, defaultYear, parseAmount, searchItems, shownMonth, sum, vatOfItems, withoutArchive } from '../budget.js';
 import { h } from '../dom.js';
 import { errorText, formatCount, formatMoney, formatNumber, formatShortDate, monthName, t } from '../i18n.js';
 import { actionIcon } from '../icons.js';
@@ -153,7 +153,7 @@ const SHOWN = 300;
  */
 export function openSearch(context, editPurchase) {
   const { state, now } = context;
-  const today = managedYear(now);
+  const today = defaultYear(state, now);
   const results = h('div', { id: 'search-results', 'aria-live': 'polite' });
   let [receipts, oldestFirst, loads] = [[], false, 0];
 
@@ -170,7 +170,7 @@ export function openSearch(context, editPurchase) {
   const form = h('form', { class: 'entry-form', id: 'search-form', onsubmit: (event) => event.preventDefault(), oninput: () => draw() },
     field([t('product'), info(t('searchHint'))], h('input', { id: 'search-text', name: 'text', type: 'search', autocomplete: 'off' }), 'wide'),
     choice('year', 'allOptions', yearChoices(), today),
-    choice('month', 'allOptions', MONTHS.map((_, month) => [month + 1, monthName(month, 'long')]), managedMonth(today, now) + 1),
+    choice('month', 'allOptions', MONTHS.map((_, month) => [month + 1, monthName(month, 'long')]), (shownMonth(today, now, state.config) ?? 11) + 1),
     choice('day', 'any', Array.from({ length: 31 }, (_, index) => [index + 1, index + 1])),
     archivedYears.length > 0 && h('label', { class: 'check full' }, archive, t('withArchive')));
 

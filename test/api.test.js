@@ -70,6 +70,8 @@ test('invalid changes are refused and nothing is saved', async (t) => {
     ['preferences', 'PUT', { other: 1 }, 400, 'invalidPreferences'],
     ['preferences', 'PUT', { noCar: 'yes' }, 400, 'invalidPreferences'],
     ['preferences', 'PUT', { tariffsChecked: '2030' }, 400, 'invalidPreferences'],
+    ['preferences', 'PUT', { notifications: { 'a b': true } }, 400, 'invalidPreferences'],
+    ['preferences', 'PUT', { notifications: { a: 'yes' } }, 400, 'invalidPreferences'],
     ['preferences', 'PUT', { cards: { car: 'alerts' } }, 400, 'invalidPreferences'],
     ['preferences', 'PUT', { cards: { car: ['alerts', 'alerts'] } }, 400, 'invalidPreferences'],
     ['preferences', 'PUT', { cards: { '__proto__x': [] } }, 400, 'invalidPreferences'],
@@ -251,10 +253,17 @@ test('closing a year opens the next one with the same lines and values', async (
   const { url, store } = await startApp(t, { years: [dummyYear(2029), dummyYear(2030)], today: '2031-01-01' });
   const close = (year) => send(`${url}/api/years/${year}/close`, 'POST', {});
   assert.deepEqual((await (await fetch(`${url}/api/state`)).json()).config.closedYears, []);
-  for (const [year, status, error] of [[2031, 409, 'yearNotOver'], [2028, 404, 'yearNotFound']]) {
-    const response = await close(year);
+  const plan = (year) => send(`${url}/api/years/${year}/plan`, 'POST', {});
+  for (const [action, year, status, error] of [[close, 2031, 409, 'yearNotOver'], [close, 2028, 404, 'yearNotFound'], [close, 2030, 409, 'planNotStarted'], [plan, 2030, 409, 'planNotNow'], [plan, 2032, 409, 'planNotNow']]) {
+    const response = await action(year);
     assert.deepEqual([response.status, (await response.json()).error], [status, error]);
   }
+  // The plan starts the year, and what was confirmed is not lost when it is started twice.
+  assert.equal((await plan(2031)).status, 200);
+  assert.deepEqual(await store.getYear(2031), dummyYear(2031));
+  assert.equal((await send(`${url}/api/preferences`, 'PUT', { planReviewed: ['tariffs'], planSeen: '2030-draft-late' })).status, 200);
+  assert.deepEqual(await (await plan(2031)).json(), { year: 2031, reviewed: ['tariffs'], seen: '2030-draft-late' });
+  for (const wrong of [{ planReviewed: ['other'] }, { planSeen: 5 }, { planYear: 2040 }]) assert.equal((await send(`${url}/api/preferences`, 'PUT', wrong)).status, 400);
   assert.equal((await close(2030)).status, 200);
   assert.deepEqual(await store.getYear(2031), dummyYear(2031));
 
@@ -262,7 +271,20 @@ test('closing a year opens the next one with the same lines and values', async (
   await store.saveYear(dummyYear(2031, 5));
   assert.equal((await close(2030)).status, 200);
   assert.deepEqual(await store.getYear(2031), dummyYear(2031, 5));
+  const { closedYears, preferences } = await store.getConfig();
+  assert.deepEqual([closedYears, preferences.tariffsChecked], [[2030], 2031]); // the tariffs were confirmed in the plan
+});
+
+test('a family without expenses can plan the next year in December, and close it from the 25th', async (t) => {
+  const { url, store } = await startApp(t, { today: '2030-12-25', members: ['Ana'] });
+  assert.equal((await send(`${url}/api/years/2030/close`, 'POST', {})).status, 409);
+  assert.equal((await send(`${url}/api/years/2031/plan`, 'POST', {})).status, 200);
+  assert.equal((await send(`${url}/api/years/2030/close`, 'POST', {})).status, 200);
   assert.deepEqual((await store.getConfig()).closedYears, [2030]);
+  // Opened again, the plan is a draft as before.
+  assert.equal((await send(`${url}/api/years/2030/reopen`, 'POST', {})).status, 200);
+  const { closedYears, plan } = await store.getConfig();
+  assert.deepEqual([closedYears, plan.year], [[], 2031]);
 });
 
 test('a closed year keeps its values and cannot be changed until it is opened again', async (t) => {
@@ -278,6 +300,7 @@ test('a closed year keeps its values and cannot be changed until it is opened ag
   await store.addReading('water', { ...reading, date: '2029-11-20', billMonth: '2030-01' });
   const { id: readingId } = await store.addReading('water', { ...reading, date: '2029-12-20', billMonth: '2030-02', values: { water: 110 } });
 
+  await send(`${url}/api/years/2031/plan`, 'POST', {});
   assert.equal((await send(`${url}/api/years/2030/close`, 'POST', {})).status, 200);
   const closing = await (await fetch(`${url}/api/years/2030/closing`)).json();
   const { total } = closing.readings[`water-${houseId}`][1].estimate;
@@ -369,6 +392,7 @@ test('the last change can be undone, whatever it was', async (t) => {
   await store.addFood(2030, { month: 1, amount: 8 });
   assert.deepEqual(await undo(late.undo), [409, 'cannotUndo']);
   const last = await change('POST', 'expenses/2030/food', { month: 1, amount: 9 });
+  await change('POST', 'years/2031/plan', {});
   await change('POST', 'years/2030/close', {});
   assert.deepEqual(await undo(last.undo), [409, 'cannotUndo']);
   assert.equal((await send(`${url}/api/preferences`, 'PUT', { theme: 'dark' })).headers.get('X-Undo'), null);
@@ -377,6 +401,7 @@ test('the last change can be undone, whatever it was', async (t) => {
 test('a year with expenses only can be closed too', async (t) => {
   const { url, store } = await startApp(t, { today: '2031-01-01' });
   await store.addFood(2030, { month: 0, amount: 1 });
+  await send(`${url}/api/years/2031/plan`, 'POST', {});
   assert.equal((await send(`${url}/api/years/2030/close`, 'POST', {})).status, 200);
   assert.deepEqual(await store.listYears(), []);
 });

@@ -1,5 +1,5 @@
 import { api, takeUndo } from './api.js';
-import { managedYear, yearEnd, yearsToChoose } from './budget.js';
+import { defaultYear, isStarted, yearTurn, yearsToChoose } from './budget.js';
 import { movableCards } from './cards.js';
 import { h, svg } from './dom.js';
 import { errorText, setLanguage, t } from './i18n.js';
@@ -10,6 +10,7 @@ import { closedNotice, closingView, notices } from './views/closing.js';
 import { expensesView } from './views/expenses.js';
 import { actionIcon, billIcon, vehicleIcon } from './icons.js';
 import { markMissing } from './views/missing.js';
+import { notificationBell } from './views/notifications.js';
 import { overviewView } from './views/overview.js';
 import { profileView } from './views/profile.js';
 import { settingsView } from './views/settings.js';
@@ -29,7 +30,7 @@ const NOT_IN_MENU = ['profile', 'settings', 'closing'];
 const YEAR_PAGES = ['overview', 'monthly', 'car', 'closing']; // the year in the header only matters in these
 
 // The year is the one in the header. Without a houseId, the expenses show every house together.
-const state = { config: null, household: null, pictures: null, years: [], expenseYears: [], folders: [], year: null, compareYear: null, expensesAs: 'tables', houseId: null, tariffHouse: null, tariffChanges: false, carId: null, today: null, noticeHidden: false, lastPurchase: null };
+const state = { config: null, household: null, pictures: null, years: [], expenseYears: [], folders: [], year: null, compareYear: null, expensesAs: 'tables', houseId: null, tariffHouse: null, tariffChanges: false, carId: null, today: null, lastPurchase: null };
 let section = null; // the part of the next page to scroll to
 let renderCount = 0;
 let shownPage = null;
@@ -111,19 +112,27 @@ const ICONS = {
   settings: () => [svg('path', { d: 'M2.5 6h8m5 0h2M2.5 14h2m5 0h8' }), svg('circle', { cx: 13, cy: 6, r: 2.3 }), svg('circle', { cx: 7, cy: 14, r: 2.3 })],
 };
 
-/** Whether a year is in the archive or closed, in a word. */
-const yearState = (year) => (state.config.archivedYears.includes(year) ? t('inArchive') : state.config.closedYears.includes(year) ? t('yearStates.closed') : null);
+/** Whether a year is in the archive, closed, or a plan that is not closed, in a word. */
+function yearState(year) {
+  if (state.config.archivedYears.includes(year)) return t('inArchive');
+  if (state.config.closedYears.includes(year)) return t('yearStates.closed');
+  const turn = yearTurn(state, currentDate());
+  return turn?.next === year && isStarted(turn) ? t('yearStates.draft') : null;
+}
 
 /** The list of the years. One without a folder is there, but cannot be chosen, and says why. */
-const chooseYear = (anchor) => openMenu(anchor, yearsToChoose(state, currentDate()).map(({ year, exists }) => ({
-  text: String(year), detail: yearState(year), current: year === state.year, blocked: !exists && t('noFolder', { year }), action: () => selectYear(year),
-})), 'year-menu');
+function chooseYear(anchor) {
+  const next = yearTurn(state, currentDate())?.next;
+  openMenu(anchor, yearsToChoose(state, currentDate()).map(({ year, exists }) => ({
+    text: String(year), detail: yearState(year), current: year === state.year, blocked: !exists && t(year === next ? 'plan.startFirst' : 'noFolder', { year }), action: () => selectYear(year),
+  })), 'year-menu');
+}
 
 const TAB_ICONS = {
   overview: () => actionIcon('overview', 22), monthly: () => actionIcon('calendar', 22), tariffs: () => billIcon('electricity', 22), car: () => vehicleIcon('car', 22),
 };
 
-function header(page) {
+function header(page, bell) {
   // On a phone these are at the bottom of the screen, each one with its drawing above a short name.
   const link = (name) => h('a', { href: `#/${name}`, 'aria-current': name === page ? 'page' : null, 'aria-label': t(`tabs.${name}`) },
     TAB_ICONS[name](), h('span', { 'data-short': t(`shortTabs.${name}`) }, t(`tabs.${name}`)));
@@ -132,7 +141,7 @@ function header(page) {
     h('nav', { 'aria-label': t('navigation') }, Object.keys(PAGES).filter((name) => !NOT_IN_MENU.includes(name)).map(link)),
     YEAR_PAGES.includes(page) && h('div', { class: 'year' }, h('span', {}, t('year')),
       h('button', { type: 'button', id: 'year', value: state.year, 'aria-haspopup': 'menu', 'aria-expanded': 'false', 'aria-label': `${t('year')}: ${state.year}`, onclick: ({ currentTarget }) => chooseYear(currentTarget) }, String(state.year), yearState(state.year) && h('span', { class: 'muted' }, ` (${yearState(state.year).toLowerCase()})`))),
-    h('div', { class: 'tools' },
+    h('div', { class: 'tools' }, bell,
       Object.entries(ICONS).map(([name, draw]) => h('a', { class: 'icon-button', href: `#/${name}`, 'aria-label': t(`tabs.${name}`), 'data-tip': t(`tabs.${name}`), 'aria-current': page === name ? 'page' : null },
         svg('svg', { viewBox: '0 0 20 20', width: 20, height: 20, 'aria-hidden': 'true', fill: 'none', stroke: 'currentColor', 'stroke-width': 1.6, 'stroke-linecap': 'round' }, draw())))),
   ].filter(Boolean);
@@ -197,9 +206,29 @@ function openCard(page, id) {
   else location.hash = `#/${page}`;
 }
 
-/** Closes a year and shows the expenses of the next one, ready to be filled in. */
+/** Shows the part that a notification is about, in the vehicles of the year in use, where the alerts are. */
+function openNotification({ car, part }) {
+  Object.assign(state, { carId: car.id, year: defaultYear(state, currentDate()), compareYear: null });
+  section = `alert-${part}`;
+  if (currentPage() === 'car') onPageChange();
+  else location.hash = '#/car';
+}
+
+/** Starts the plan of the next year, and shows what there is to confirm. The year in use stays the same. */
+async function startPlan({ year, next }) {
+  if (!await change(() => api.startPlan(next))) return;
+  Object.assign(state, { year, compareYear: null });
+  if (currentPage() !== 'closing') return openCard('closing', 'plan');
+  // Who moved on to another page in the meantime stays there.
+  if (!await render()) return;
+  section = 'plan';
+  scrollToSection();
+}
+
+/** Closes a year. The one in use closes with the plan of the next one, whose expenses are shown, ready to be filled in. */
 async function closeYear(year) {
-  if (!await change(() => api.closeYear(year))) return;
+  const isInUse = yearTurn(state, currentDate())?.year === year;
+  if (!await change(() => api.closeYear(year)) || !isInUse) return;
   if (currentPage() !== 'monthly') openExpenses(year + 1, null);
   else await selectYear(year + 1).then(scrollToSection);
 }
@@ -234,16 +263,16 @@ export async function render() {
     openYear,
     openExpenses,
     openCard,
+    startPlan,
     closeYear,
     reopenYear: (year) => change(() => api.reopenYear(year)),
-    hideNotice: () => show({ noticeHidden: true }),
   };
-  const [content, shownNotices] = await Promise.all([PAGES[page](context), notices(context)]);
+  const [content, shownNotices, cars] = await Promise.all([PAGES[page](context), notices(context), api.car()]);
   if (thisRender !== renderCount) return false; // the user already moved on
   document.title = `${t(`tabs.${page}`)} · ${t('appName')}`;
-  const choosingYear = document.activeElement?.id === 'year';
-  document.getElementById('header').replaceChildren(...header(page));
-  if (choosingYear) document.getElementById('year')?.focus();
+  const focused = ['year', 'notifications'].find((id) => document.activeElement?.id === id);
+  document.getElementById('header').replaceChildren(...header(page, notificationBell(cars, { state, open: openNotification, onerror: showError })));
+  if (focused) document.getElementById(focused)?.focus();
   document.getElementById('notice').replaceChildren(...[...shownNotices, closing && page !== 'closing' && closedNotice(context)].filter(Boolean));
   const current = document.querySelector('nav [aria-current]');
   if (current) current.parentElement.scrollLeft = current.offsetLeft - current.parentElement.offsetLeft - (current.parentElement.clientWidth - current.offsetWidth) / 2;
@@ -271,9 +300,7 @@ export async function start() {
   state.lastPurchase = null;
   try {
     Object.assign(state, await api.state());
-    // Until it is closed, last year is still the one in use.
-    const end = yearEnd(state, currentDate());
-    state.year = end?.canClose ? end.year : managedYear(currentDate());
+    state.year = defaultYear(state, currentDate());
     window.addEventListener('hashchange', onPageChange); // the same one is only added once, when it starts again
     await render();
   } catch (error) {

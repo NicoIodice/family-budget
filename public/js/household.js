@@ -218,6 +218,13 @@ export function billSlots(year, { houses, contracts, amounts: saved = [], loans 
       providers: !CONTRACT_KINDS.includes(kind) ? [] : [...new Set((valid.length ? valid : own.slice(-1)).map((contract) => contract.provider))],
     }];
   }));
+  /** The contract of the house that a phone is related to, as "telecom-<house>". An insurance goes with its phone. */
+  const partOf = (member, kind, placeId, latest) => {
+    const phone = kind === 'phoneinsurance' && phoneLines(contracts, member.id, `${year}-12-31`).phones.find(({ insurance }) => insurance?.id === placeId);
+    const { linkedTo } = phone ? phone.contract : latest;
+    const line = linkedTo && contracts.find(({ id }) => id === linkedTo);
+    return line ? slotKey(line.kind, line.houseId) : null;
+  };
   const linesOf = (member, kind) => Object.entries(Object.groupBy(contracts.filter((contract) => contract.memberId === member.id && contract.kind === kind), placeOf));
   const ofMembers = members.flatMap((member) => MEMBER_CONTRACTS.flatMap((kind) => linesOf(member, kind).flatMap(([placeId, line]) => {
     const key = slotKey(kind, placeId);
@@ -225,7 +232,7 @@ export function billSlots(year, { houses, contracts, amounts: saved = [], loans 
     const valid = own.filter((contract) => monthsBetween(year, contract).includes(true));
     if (!valid.length && !years.some((data) => hasData(data, key))) return [];
     return [{
-      key, kind, placeId, house: null, member, phone: own.at(-1).phone,
+      key, kind, placeId, house: null, member, phone: own.at(-1).phone, partOf: partOf(member, kind, placeId, (valid.length ? valid : own).at(-1)),
       active: MONTHS.map((_, month) => valid.some((contract) => monthsBetween(year, contract)[month])),
       expected: expectedAmounts(year, own),
       providers: [...new Set((valid.length ? valid : own.slice(-1)).map((contract) => contract.provider))],

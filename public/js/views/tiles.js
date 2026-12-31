@@ -5,9 +5,9 @@ import { formatShortDate, t } from '../i18n.js';
 import { houseIcon, vehicleIcon } from '../icons.js';
 import { dateText, goTo } from './charges.js';
 
-/** A small square card with a drawing. What it is appears as a hint, and is read aloud. "placeId" is the property or the vehicle it is about. */
-export const tile = ({ className, about, icon, placeId, onclick }) =>
-  h('button', { type: 'button', class: `mini ${className}`, 'aria-label': about, 'data-tip': about, 'data-place': placeId, onclick }, icon);
+/** A small square card with a drawing. What it is appears as a hint, and is read aloud. "placeId" is the property or the vehicle it is about, and "part" is what the member pays, in a few characters, when it is divided. */
+export const tile = ({ className, about, icon, placeId, part, onclick }) =>
+  h('button', { type: 'button', class: `mini ${className}`, 'aria-label': about, 'data-tip': about, 'data-place': placeId, onclick }, icon, part && h('span', { class: 'part' }, part));
 
 /** Marks every card about the same property or vehicle, while the pointer or the keyboard is on one of them. */
 export function linkTiles(root) {

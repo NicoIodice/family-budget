@@ -19,6 +19,8 @@ function personPicture(member, state, attributes = {}) {
   const address = pictureOf('members', member.id, state);
   return h('span', { ...attributes, class: 'person-picture' }, address ? h('img', { src: address, alt: '' }) : initials(member, 20));
 }
+/** A member in a line: the circle and the name. */
+export const personLine = (member, state) => h('span', { class: 'person-shown' }, personPicture(member, state), h('span', {}, member.name));
 /** The button of a person: the circle, with the name as a hint, and a mark that is seen when they are chosen. */
 export const personButton = (member, state, onclick) => h('button', { type: 'button', class: 'person', 'data-person': member.id, 'aria-label': fullName(member), 'data-tip': fullName(member), onclick }, personPicture(member, state), h('span', { class: 'person-mark' }));
 export function markPerson(person, percent) {

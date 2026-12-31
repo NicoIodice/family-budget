@@ -75,6 +75,7 @@ export const phoneIcon = (isInsured, size) => draw(PHONES[isInsured ? 'insured' 
 export function billIcon(kind, size) {
   if (kind === 'mobile') return phoneIcon(false, size);
   if (kind === 'rent') return draw(HOUSES.rented, kind, size);
+  if (kind === 'food') return draw({ lines: ACTIONS.basket, circles: [] }, kind, size);
   return draw({ lines: BILLS[kind === 'energy' ? 'electricity' : kind], circles: [] }, kind, size);
 }
 export const personIcon = (size) => draw({ lines: ['M5 20a7 7 0 0 1 14 0'], circles: [[12, 8.5, 4]] }, 'person', size);

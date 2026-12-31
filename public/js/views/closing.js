@@ -29,7 +29,7 @@ function monthList(months) {
 async function findMissing(year, now, { household, config }) {
   const data = await api.expenses(year);
   const slots = billSlots(year, { ...household, members: config.members }, data);
-  const missing = missingData(data, slots, monthsToCheck(year, now));
+  const missing = missingData(data, slots, monthsToCheck(year, now), { hasFood: config.members.length > 0 });
   const [empty, unpaid] = [count(missing.amounts) + count(missing.readings), count(missing.unpaid)];
   return { ...missing, slots, total: empty + unpaid, text: t('missingCount', { empty, unpaid }) };
 }

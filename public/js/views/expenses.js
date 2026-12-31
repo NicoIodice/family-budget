@@ -3,7 +3,8 @@ import {
   METERS, MONTHS, average, billMonth, compareAmounts, compareAverages, expenseTotals, monthlyTotals,
   monthsSoFar, parseAmount, shownMonth, sum, withoutArchive,
 } from '../budget.js';
-import { costTotals, entriesByMonth, inYear, isUsedIn, monthsInUse, totalsByMonth } from '../car.js';
+import { costTotals, entriesByMonth, inYear, monthsInUse, totalsByMonth } from '../car.js';
+import { foodCharges, isCharged } from '../charges.js';
 import { barChart } from '../chart.js';
 import { h } from '../dom.js';
 import { BILL_KINDS, billSlots, carsOf, emptyBills, houseOf, mainHouseIn, withDefined } from '../household.js';
@@ -15,18 +16,22 @@ import { isMemberIn, usualPayer } from '../members.js';
 import { tariffsOf, withEstimates, withPeriods } from '../tariffs.js';
 import { dateInput } from '../popups.js';
 import { amountCell } from './car.js';
-import { dateText } from './charges.js';
+import { dateText, sharesText } from './charges.js';
 import { button, field, heading, iconButton, info, itemForm, markSent, section, todo } from './forms.js';
 import { differenceText, openReceipt, openSearch, shoppingList } from './receipts.js';
 import { related, removedMessage, savedMessage } from './messages.js';
 
 // The two car lines are filled in on the Car page.
 const CAR_LINES = ['fuel', 'carCosts'];
+/** The charge that each line is about. */
+const CHARGE_OF_LINE = { food: 'food', fuel: 'refuels', carCosts: 'maintenance' };
 const tableName = (table) => t(`expenseTables.${table}`);
 
 /** The name of a bill: "Water · Company", with the member it belongs to, or the house when there are several. */
 export const slotName = ({ kind, providers, house, member, phone }, withHouse) =>
   [t(`billKinds.${kind}`), phone, providers.join(' / '), member?.name ?? (withHouse && house.name)].filter(Boolean).join(' · ');
+/** The bill in whose card another one is: a phone, and its insurance, are lines of the contract of the house they are related to. */
+const cardOf = (slot, slots) => slots.find(({ key }) => key === slot.partOf) ?? slot;
 const billsOf = (data, { key }) => data.bills[key] ?? emptyBills();
 
 /** The months, total and average columns are the same in every table. The years are only compared in the charts. */
@@ -53,8 +58,8 @@ function tableTools({ year, currentMonth }) {
       cells.map((cell, month) => h('td', { class: now(month) }, cell)),
       h('td', { colspan: 2 })),
 
-    totals: (name, values, { cells = values.map(formatNumber), className = 'result' } = {}) =>
-      h('tr', { class: className },
+    totals: (name, values, { cells = values.map(formatNumber), className = 'result', id } = {}) =>
+      h('tr', { class: className, id },
         h('th', { scope: 'row' }, name),
         cells.map((cell, month) => h('td', { class: now(month) }, cell)),
         h('td', { class: 'total' }, values.some((value) => value !== null) ? formatNumber(sum(values)) : '–'),
@@ -64,23 +69,24 @@ function tableTools({ year, currentMonth }) {
 }
 
 /**
- * The lines of the page: food, the two of the car, and one per kind of bill, which adds the houses shown.
+ * The lines of the page: food and the two of the car, when they are in "shown", and one per kind of bill, which adds the houses shown and what is in their cards.
  * { id, name, target, valuesOf(data) }, where target is the card with the detail.
  */
-function expenseLines(slots, hasCars, car, now) {
+function expenseLines(slots, shown, car, now) {
   const carLine = {
     fuel: ({ year }) => ({ values: totalsByMonth(car.refuels, year), entries: entriesByMonth(car.refuels, year) }),
     carCosts: ({ year }) => ({ values: costTotals(car.maintenance, year, monthsInUse(car.cars, year, monthsSoFar(year, now))), entries: entriesByMonth(car.maintenance, year) }),
   };
   return [
-    { id: 'food', name: tableName('food'), target: 'food', valuesOf: (data) => ({ values: expenseTotals(data.food) }) },
-    ...(hasCars ? CAR_LINES.map((id) => ({ id, name: tableName(id), target: 'car', valuesOf: carLine[id] })) : []),
+    ...(shown.includes('food') ? [{ id: 'food', name: tableName('food'), target: 'food', valuesOf: (data) => ({ values: expenseTotals(data.food) }) }] : []),
+    ...CAR_LINES.filter((id) => shown.includes(id)).map((id) => ({ id, name: tableName(id), target: 'car', valuesOf: carLine[id] })),
     ...BILL_KINDS.flatMap((kind) => {
-      const own = slots.filter((slot) => slot.kind === kind);
+      const own = slots.filter((slot) => slot.kind === kind && cardOf(slot, slots) === slot);
       if (!own.length) return [];
+      const all = slots.filter((slot) => own.includes(cardOf(slot, slots)));
       return [{
         id: kind, name: own.length > 1 ? t(`billKinds.${kind}`) : slotName(own[0]), target: own[0].key,
-        valuesOf: (data) => ({ values: monthlyTotals(own.map((slot) => ({ values: expenseTotals(billsOf(data, slot)) }))) }),
+        valuesOf: (data) => ({ values: monthlyTotals(all.map((slot) => ({ values: expenseTotals(billsOf(data, slot)) }))) }),
       }];
     }),
   ];
@@ -96,10 +102,10 @@ export async function expensesOfYear(year, { state, now, closing }) {
   const car = closing ? { ...saved, cars: closing.cars } : saved;
   const slots = billSlots(year, { houses, contracts, amounts, loans, members: (closing ?? state.config).members }, data);
   const { data: filled, planned } = withDefined(data, slots);
-  return expenseLines(slots, true, car, now)
+  return expenseLines(slots, Object.keys(CHARGE_OF_LINE), car, now)
     .map(({ id, name, valuesOf }) => ({
       id, name, values: valuesOf(filled).values,
-      planned: MONTHS.map((_, month) => slots.some(({ key, kind }) => kind === id && planned[key][month])),
+      planned: MONTHS.map((_, month) => slots.some((slot) => cardOf(slot, slots).kind === id && planned[slot.key][month])),
     }))
     .filter(({ values }) => values.some(Boolean));
 }
@@ -125,6 +131,8 @@ function foodCard(tools, context, data, now) {
   const { houses } = state.household;
   const { members } = closing ?? state.config;
   const { year } = tools;
+  const charged = foodCharges(year, (closing ?? state.household).charges);
+  const ofMonth = (month) => charged[month];
   const receipt = (entry) => openReceipt(year, entry, context, (latest) => editPurchase(latest));
   const currentMonth = shownMonth(year, now, state.config) ?? (year <= now.getFullYear() ? 11 : 0);
   const last = state.lastPurchase; // to add several in a row
@@ -154,18 +162,23 @@ function foodCard(tools, context, data, now) {
         note.hidden = !text;
       };
       list = entry ? null : shoppingList(compare);
+      // Without anybody chosen, it is divided as the charge of its month.
+      const month = entry?.month ?? defaultMonth;
+      const nameCharge = (chosen) => { byCharge.textContent = ofMonth(chosen) ? t('byCharge', { names: sharesText(ofMonth(chosen).shares, members) }) : t('nobody'); };
+      const byCharge = h('option', { value: '' });
+      nameCharge(month);
       return [
         section(t('formSections.purchase'), [field(t('amount'), amount),
-        field(t('month'), h('select', { name: 'month' }, MONTHS.map((_, month) =>
-          h('option', { value: month, selected: month === (entry?.month ?? defaultMonth) }, monthName(month, 'long'))))),
+        field(t('month'), h('select', { name: 'month', onchange: ({ target }) => nameCharge(Number(target.value)) }, MONTHS.map((_, item) =>
+          h('option', { value: item, selected: item === month }, monthName(item, 'long'))))),
         field(t('date'), dateInput({ type: 'date', name: 'date', value: entry?.date })),
         field(t('description'), h('input', { name: 'description', maxlength: 80, value: entry?.description }), 'wide'),
           entry && button('seeReceipt', ({ target }) => { target.closest('dialog').close(); receipt(entry); }), note,
         ], { icon: actionIcon('basket', 20) }),
         list?.part,
         section(t('formSections.who'), [...(members.length > 0 ? [field(t('paidBy'), h('select', { name: 'payerId' },
-          entry && !entry.payerId && h('option', { value: '' }, t('nobody')),
-          members.filter((member) => isMemberIn(member, year) || member.id === entry?.payerId).map((member) => h('option', { value: member.id, selected: member.id === (entry ? entry.payerId : usualPayer(members)) }, member.name))))] : []),
+          (ofMonth(month) || (entry && !entry.payerId)) && byCharge,
+          members.filter((member) => isMemberIn(member, year) || member.id === entry?.payerId).map((member) => h('option', { value: member.id, selected: member.id === (entry || ofMonth(month) ? entry?.payerId : usualPayer(members)) }, member.name))))] : []),
         ...(houses.length > 1 ? [field(t('house'), h('select', { name: 'houseId' }, houses.map((house) =>
           h('option', { value: house.id, selected: house.id === (entry ? houseOf(entry, houses, tools.year) : state.houseId ?? mainHouseIn(houses, tools.year, tools.currentMonth ?? 11).id) }, house.name))))] : []),
         ], { icon: personIcon(20) }),
@@ -215,12 +228,13 @@ function foodCard(tools, context, data, now) {
 
 /** The sums of the car, only to read. */
 function carCard(tools, lines, current) {
-  const now = CAR_LINES.map((id) => current[lines.findIndex((line) => line.id === id)]);
+  const shown = CAR_LINES.filter((id) => lines.some((line) => line.id === id));
+  const now = shown.map((id) => current[lines.findIndex((line) => line.id === id)]);
   return h('section', { class: 'card', id: 'car' },
     heading('h2', t('tabs.car'), { info: t('carLinesHint') }),
     h('p', { class: 'muted' }, h('a', { href: '#/car' }, t('openCar'))),
     tools.table(t('tabs.car'),
-      CAR_LINES.map((line, index) => tools.totals(tableName(line), now[index].values, { className: null, cells: lineCells(now[index]) })),
+      shown.map((line, index) => tools.totals(tableName(line), now[index].values, { className: null, cells: lineCells(now[index]) })),
       tools.totals(t('allExpenses'), monthlyTotals(now), {
         cells: lineCells({ values: monthlyTotals(now), entries: MONTHS.map((_, month) => now.flatMap((line) => line.entries[month])) }),
       })));
@@ -332,12 +346,11 @@ function meterParts({ key, kind, house }, tools, { change, selectYear, show: sho
   };
 }
 
-function billCard(slot, tools, context, data, tariffs) {
-  const { change, state, closing } = context;
+/** The rows of one bill: what there is to pay, what is defined in the profile, until when, and whether it is paid. */
+function billRows(slot, name, tools, context, data) {
+  const { change, closing } = context;
   const { key, kind, placeId } = slot;
-  const name = slotName(slot, (closing ?? state.household).houses.length > 1 && !state.houseId);
   const { months } = billsOf(data, slot);
-  const meter = Object.hasOwn(METERS, kind) && meterParts(slot, tools, context, data, tariffs);
 
   const amountCell = (bill, month) => (closing ? formatNumber(bill.amount) : h('input', {
     id: `${key}-${month}`,
@@ -369,16 +382,45 @@ function billCard(slot, tools, context, data, tariffs) {
     onclick: () => change(() => api.updateBill(tools.year, kind, placeId, month, { paid: !bill.paid })),
   }, paidText(bill, month)));
 
+  return {
+    amounts: (label, options) => tools.totals(label, expenseTotals({ months }), { cells: months.map(amountCell), ...options }),
+    defined: slot.expected.some((amount) => amount !== null) && tools.row(t('definedAmount'), slot.expected.map(definedCell)),
+    /** Whether an amount that is defined is not in its month yet. */
+    isToFill: months.some(({ amount }, month) => amount === null && slot.expected[month] !== null),
+    hasAmount: months.some(({ amount }) => amount !== null),
+    due: slot.due?.some(Boolean) && tools.row(t('payUntil'), slot.due.map(dueCell)),
+    paid: tools.row(t('paidQuestion'), months.map(paidCell)),
+  };
+}
+
+/** The card of a bill. With others in it, such as the phones of a contract of the house, each one has its lines and the total comes at the end. */
+function billCard(slot, others, tools, context, data, tariffs) {
+  const { state, closing } = context;
+  const { key, kind } = slot;
+  const name = slotName(slot, (closing ?? state.household).houses.length > 1 && !state.houseId);
+  const meter = Object.hasOwn(METERS, kind) && meterParts(slot, tools, context, data, tariffs);
+  const rows = billRows(slot, name, tools, context, data);
+  if (others.length) {
+    const linesOf = (item, label, id) => {
+      const line = billRows(item, slotName(item), tools, context, data);
+      return [line.amounts(label, { className: 'bill-line', id }), line.isToFill && line.defined, line.due, line.hasAmount && line.paid];
+    };
+    return h('section', { class: 'card', id: key },
+      heading('h2', name, { info: !closing && t('billHint') }),
+      tools.table(name,
+        linesOf(slot, slotName({ ...slot, member: null, house: null })),
+        others.map((item) => linesOf(item, slotName({ ...item, providers: [] }), item.key)),
+        tools.totals(t('allExpenses'), monthlyTotals([slot, ...others].map((item) => ({ values: expenseTotals(billsOf(data, item)) }))))));
+  }
+
   return h('section', { class: 'card', id: key },
     heading('h2', name, { info: !closing && t('billHint') }),
     meter && [meter.missing, meter.tariffs, meter.form],
     tools.table(name,
       meter && meter.rows,
-      tools.totals(t('amountToPay'), expenseTotals({ months }), { cells: months.map(amountCell) }),
+      rows.amounts(t('amountToPay')),
       meter && meter.estimates,
-      slot.expected.some((amount) => amount !== null) && tools.row(t('definedAmount'), slot.expected.map(definedCell)),
-      slot.due?.some(Boolean) && tools.row(t('payUntil'), slot.due.map(dueCell)),
-      tools.row(t('paidQuestion'), months.map(paidCell))),
+      rows.defined, rows.due, rows.paid),
     meter && [meter.details, meter.note]);
 }
 
@@ -436,12 +478,14 @@ export async function expensesView(context) {
   const allCars = closing ? { ...savedCars, cars: closing.cars } : savedCars;
   const { data, previous, car } = forHouse(house, houses, { data: allData, previous: allPrevious, car: allCars });
   const shown = house ? [house] : houses;
-  // The phones of who lives in the house shown.
-  const people = house ? members.filter(({ id }) => house.residents.includes(id)) : members;
-  const slots = billSlots(year, { houses: shown, contracts, amounts, loans, members: people }, data, previous);
+  // With one house, the phones are those of who lives in it and those in its contract.
+  const slots = billSlots(year, { houses: shown, contracts, amounts, loans, members }, data, previous)
+    .filter(({ member, partOf }) => !house || !member || house.residents.includes(member.id) || partOf?.endsWith(`-${house.id}`));
   // A vehicle that left the family is only here in the years when it was used, or that have costs of it.
-  const hasCars = car.cars.some((item) => isUsedIn(item, state.year)) || inYear([...car.refuels, ...car.maintenance], state.year).length > 0;
-  const lines = expenseLines(slots, hasCars, car, now);
+  // The food comes with the first member, and the fuel and the maintenance with a vehicle. What was already typed is never hidden.
+  const hasData = { food: data.food.entries.length > 0, fuel: inYear(car.refuels, year).length > 0, carCosts: inYear(car.maintenance, year).length > 0 };
+  const visible = Object.entries(CHARGE_OF_LINE).filter(([id, kind]) => hasData[id] || isCharged(kind, year, { members, cars: car.cars })).map(([id]) => id);
+  const lines = expenseLines(slots, visible, car, now);
   const [current, before] = [data, previous].map((list) => lines.map((line) => line.valuesOf(list)));
   const compareYears = [...new Set([...withoutArchive([...state.expenseYears, year - 1], state.config), compareYear])].filter((item) => item !== year).sort((a, b) => b - a);
   const tools = tableTools({ year, currentMonth: shownMonth(year, now, state.config) });
@@ -459,8 +503,8 @@ export async function expensesView(context) {
     state.expensesAs === 'charts' ? chartCards(tools, lines, current, before, compareYear) : [
       !shown.length && firstHouseCard(),
       summaryCard(tools, lines, current),
-      foodCard(tools, context, data, now),
-      hasCars && carCard(tools, lines, current),
-      slots.map((slot) => billCard(slot, tools, context, data, tariffs)),
+      visible.includes('food') && foodCard(tools, context, data, now),
+      CAR_LINES.some((id) => visible.includes(id)) && carCard(tools, lines, current),
+      slots.filter((slot) => cardOf(slot, slots) === slot).map((slot) => billCard(slot, slots.filter((other) => other !== slot && cardOf(other, slots) === slot), tools, context, data, tariffs)),
     ]);
 }

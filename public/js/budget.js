@@ -241,14 +241,14 @@ export const monthsToCheck = (year, now) => (managedMonth(year, now) ?? monthsSo
 /**
  * What is missing in the first months of a year, for food and for each bill (see billSlots() in household.js):
  * amounts, readings (only after the first one ever taken) and bills still to be paid. A bill is only missing in the
- * months with a contract. A zero is a value, so it is not missing.
+ * months with a contract, and food only when there is somebody to feed. A zero is a value, so it is not missing.
  */
-export function missingData(data, slots, monthCount) {
+export function missingData(data, slots, monthCount, { hasFood = true } = {}) {
   const months = MONTHS.map((_, month) => month).slice(0, monthCount);
   const collect = (tables, isMissing) => tables
     .map((table) => ({ table: table.key, months: months.filter((month) => isMissing(table, month)) }))
     .filter((row) => row.months.length > 0);
-  const food = { key: 'food', active: Array(12).fill(true) };
+  const food = { key: 'food', active: Array(12).fill(hasFood) };
   const totals = Object.fromEntries([food, ...slots].map(({ key }) => [key, expenseTotals(key === 'food' ? data.food : data.bills[key] ?? { months: Array(12).fill({ amount: null }) })]));
   const keyOf = (month) => `${data.year}-${String(month + 1).padStart(2, '0')}`;
   return {

@@ -71,7 +71,7 @@ The lists of companies and vehicle models are in `server/catalog/`. After changi
 - `source` identifies the receipt, so the same one is never added twice.
 - `unit` is `un`, `kg` or `l`. `quantity`, `unit`, `price` and `vat` (the rate in percentage, already in the price) are optional, and discounts are negative lines.
 - Add `year` and `month` (1 to 12) when the purchase counts for another month than its date.
-- Add `payerId` (the id of a member) when it was not paid by taxpayer A.
+- Add `payerId` (the id of a member) when it was not paid by who is in charge of the food.
 - A purchase typed before, with the same amount and day and no lines, gets the lines instead of being repeated.
 
 ## Tables of the income tax

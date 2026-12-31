@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { METERS, archivableYears, closingProblem, isStarted, sum, yearTurn } from '../public/js/budget.js';
-import { contributions, pendingBills } from '../public/js/charges.js';
+import { contributions, foodCharges, pendingBills } from '../public/js/charges.js';
 import { BILL_KINDS, MEMBER_CONTRACTS, emptyBills, placeOf, slotKey } from '../public/js/household.js';
 import { usualPayer } from '../public/js/members.js';
 import { SUPPLIES } from '../public/js/tariffs.js';
@@ -123,10 +123,13 @@ export function createStore(adapter) {
     return checkHouse(placeId);
   }
 
-  /** Who paid a purchase. Without an answer it is the usual member, and null is not known. */
+  /** Who paid a purchase. Null is as the charge of the food says and, without an answer or a charge, it is the usual member. */
   async function checkPayer(payerId, month) {
     const members = await household.getMembers();
-    if (payerId === undefined) return usualPayer(members);
+    if (payerId === undefined) {
+      const [year, number] = month.split('-').map(Number);
+      return foodCharges(year, (await household.getHousehold()).charges)[number - 1] ? null : usualPayer(members);
+    }
     if (payerId === null) return null;
     const { id, endedOn } = find(members, payerId, 'memberNotFound');
     if (endedOn && month > endedOn.slice(0, 7)) throw new ValidationError('memberLeft', 409);

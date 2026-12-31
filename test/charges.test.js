@@ -1,7 +1,7 @@
 // Contracts of properties and members, who pays each bill, and how much each one paid.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { CHARGE_KINDS, chargesAfter, contributions, divide, monthlyCharges, chargePeriods } from '../public/js/charges.js';
+import { CHARGE_KINDS, FOOD, chargesAfter, contributions, divide, foodPeriods, isCharged, monthlyCharges, chargePeriods } from '../public/js/charges.js';
 import { billSlots, phoneLines } from '../public/js/household.js';
 import { migrate } from '../server/migrate.js';
 import { createStore } from '../server/store.js';
@@ -21,8 +21,8 @@ async function family() {
   return { store, ana: ana.id, rui: rui.id, house, contractOf };
 }
 
-test('what can be paid is in the order of what the family has: properties, vehicles and phones', () => {
-  assert.deepEqual(CHARGE_KINDS, ['energy', 'electricity', 'gas', 'water', 'telecom', 'rent', 'mortgage', 'condominium', 'refuels', 'maintenance', 'mobile', 'phoneinsurance']);
+test('what can be paid is in the order of what the family has: food, properties, vehicles and phones', () => {
+  assert.deepEqual(CHARGE_KINDS, ['food', 'energy', 'electricity', 'gas', 'water', 'telecom', 'rent', 'mortgage', 'condominium', 'refuels', 'maintenance', 'mobile', 'phoneinsurance']);
 });
 
 test('an amount is divided to the cent', () => {
@@ -164,7 +164,45 @@ test('food is paid by taxpayer A, unless another member is chosen', async () => 
   await store.addFood(2030, { ...entry, payerId: null });
   await refuses([[() => store.addFood(2030, { ...entry, payerId: 'x' }), 'memberNotFound']]);
   const [{ members, unassigned, missing }] = await store.getContributions();
-  assert.deepEqual([members, unassigned, missing], [{ [ana]: 20 }, 10, { food: 10 }]);
+  assert.deepEqual([members, unassigned, missing], [{ [ana]: 20 }, 10, { 'food-family': 10 }]);
+});
+
+test('the food is a charge of who usually pays, until it is divided', async () => {
+  const { store, ana, rui } = await family();
+  const members = await store.getMembers();
+  assert.deepEqual(foodPeriods([], []), []); // it comes with the first member
+  assert.deepEqual(foodPeriods([], members).map(({ from, to, shares }) => [from, to, shares]), [[null, null, only(ana)]]);
+  const shares = [{ memberId: ana, percent: 60 }, { memberId: rui, percent: 40 }];
+  await refuses([[() => store.addHouseholdItem('charges', { ...FOOD, placeId: 'x', from: '2030-03-01', shares }), 'entryNotFound']]);
+  await store.addHouseholdItem('charges', { ...FOOD, from: '2030-03-01', shares });
+  assert.equal(foodPeriods((await store.getHousehold()).charges, members)[0].to, '2030-02-28');
+  assert.equal((await store.addFood(2030, { month: 1, amount: 10 })).payerId, ana);
+  assert.equal((await store.addFood(2030, { month: 2, amount: 100 })).payerId, null); // as the charge says
+  await store.addFood(2030, { month: 2, amount: 5, payerId: rui });
+  const [{ members: paid, unassigned }] = await store.getContributions();
+  assert.deepEqual([paid, unassigned], [{ [ana]: 70, [rui]: 45 }, 0]);
+});
+
+test('the food comes with a member, and the fuel and the maintenance with a vehicle', () => {
+  const car = { id: 'c', kind: 'car', endedOn: null, fuels: ['petrol'], electrification: 'none' };
+  const bicycle = { ...car, kind: 'bicycle', fuels: [], electrification: 'none' };
+  const kinds = (members, cars, year = 2030) => ['food', 'refuels', 'maintenance'].filter((kind) => isCharged(kind, year, { members, cars }));
+  assert.deepEqual(kinds([], []), []);
+  assert.deepEqual(kinds([{ id: 'a' }], []), ['food']);
+  assert.deepEqual(kinds([], [car]), ['refuels', 'maintenance']);
+  assert.deepEqual(kinds([], [bicycle]), ['maintenance']);
+  assert.deepEqual(kinds([], [{ ...car, endedOn: '2029-05-01' }]), []);
+});
+
+test('a phone and its insurance are part of the contract of the house they are related to', async () => {
+  const { store, ana, rui, house, contractOf } = await family();
+  const line = await contractOf('telecom');
+  const phone = { kind: 'mobile', provider: line.provider, amount: 10, from: '2030-01-01', to: null };
+  await store.addHouseholdItem('contracts', { ...phone, memberId: ana, holderId: ana, linkedTo: line.id, shares: only(ana), insurance: { provider: 'Seguros Exemplo', amount: 3 } });
+  await store.addHouseholdItem('contracts', { ...phone, memberId: rui, holderId: rui, linkedTo: null, shares: only(rui) });
+  const slots = billSlots(2030, { ...await store.getHousehold(), members: await store.getMembers() });
+  assert.deepEqual(slots.filter(({ member }) => member).map(({ kind, member, partOf }) => [kind, member.id, partOf]),
+    [['mobile', ana, `telecom-${house.id}`], ['phoneinsurance', ana, `telecom-${house.id}`], ['mobile', rui, null]]);
 });
 
 test('who pays can change, be divided, and must add up to 100', async () => {

@@ -4,7 +4,7 @@ import {
   CATEGORIES, CO2_METHODS, COST_TYPES, END_REASONS, FUELS, PARTS, REGISTRATION_NUMBERS, VEHICLE_KINDS, canHaveNoFuel, carProblem, electrificationsOf, emptyRegistration, fuelsInYear,
   fuelsOf, hasRegistration, registrationProblem, savedChassis, savedPlate, vehicleYear,
 } from '../public/js/car.js';
-import { CHARGE_KINDS } from '../public/js/charges.js';
+import { CHARGE_KINDS, FOOD } from '../public/js/charges.js';
 import {
   ADDRESS_TEXTS, AMOUNT_KINDS, BUILDING_TYPES, HOUSE_CONTRACTS, MEMBER_CONTRACTS, OLDEST_MATRIX_YEAR, OWNERSHIPS, PROPERTY_TYPES, TAX_TEXTS, TAX_VALUES, emptyTaxRecord, isHome, isPostalCode, isSameCompany, kindsClash, placeOf, savedPostalCode,
 } from '../public/js/household.js';
@@ -457,7 +457,7 @@ export function validateCharge(input, { members, houses, cars, contracts }, othe
   if (!isObject(input) || !CHARGE_KINDS.includes(input.kind)) throw new ValidationError('invalidRequest');
   const { kind, placeId } = input;
   const phones = contracts.filter((contract) => contract.memberId && contract.kind === kind).map((contract) => ({ id: placeOf(contract) }));
-  const places = { refuels: cars, maintenance: cars, mobile: [...members, ...houses, ...phones], phoneinsurance: [...members, ...phones] }[kind] ?? houses;
+  const places = { food: [{ id: FOOD.placeId }], refuels: cars, maintenance: cars, mobile: [...members, ...houses, ...phones], phoneinsurance: [...members, ...phones] }[kind] ?? houses;
   if (!places.some((place) => place.id === placeId)) throw new ValidationError('entryNotFound', 404);
   const shares = validateShares(input.shares, members);
   const from = validateDate(input.from);

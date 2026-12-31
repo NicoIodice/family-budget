@@ -97,7 +97,7 @@ test('the interface works from the overview to the settings', async (t) => {
     await go('overview');
     assert.equal($('#year').value, String(YEAR));
     assert.deepEqual(listedYears(), [String(YEAR), String(YEAR - 1)]);
-    assert.equal(document.querySelectorAll('.slide-dot').length, 12);
+    assert.equal(document.querySelectorAll('.dot').length, 12);
     assert.match($('#family .result .total').textContent, /^7\s315,00$/);
     assert.ok($('#family .negative'));
     assert.ok($('#family td.now'));
@@ -1869,6 +1869,22 @@ test('the profile: members, houses, contracts and cars', async (t) => {
     assert.match($('.toast').textContent, /^Novo contrato criado: Telemóvel · Rede NovaMembro: Rui.*Relacionado com: Rede Nova.*Seguradora: Seguros Exemplo/);
     assert.equal(tile().querySelector('svg').dataset.kind, 'insured');
     assert.match(tile().dataset.tip, /^Telemóvel · Rede Nova · 12,50.* por mês · pago por Rui · com seguro \(Seguros Exemplo\)$/);
+
+    // In the expenses, it is in the card of the contract of the house, with a line for each one and the total at the end.
+    await go('monthly');
+    const card = $(`#telecom-${house.id}`);
+    const [main, ...others] = [...card.querySelectorAll('.bill-line th')].map((item) => item.textContent);
+    assert.match(main, /^Tv\/Net\/Voz · .*Rede Nova$/);
+    assert.deepEqual(others, ['Telemóvel · Rui', 'Seguro de telemóvel · Rui']);
+    assert.equal(card.querySelector('tbody').lastElementChild.querySelector('th').textContent, 'Total');
+    assert.ok(!texts('#view .card h2').some((text) => /^(Telemóvel|Seguro)/.test(text)));
+    assert.ok(![...document.querySelectorAll('#summary th[scope="row"]')].some((item) => /^Telemóvel/.test(item.textContent)));
+    const totalOf = () => card.isConnected ? null : $(`#telecom-${house.id} tbody`).lastElementChild.querySelectorAll('td')[0].textContent;
+    const before = parseFloat(card.querySelector('tbody').lastElementChild.querySelectorAll('td')[0].textContent.replace(',', '.')) || 0;
+    $(`#mobile-${rui.id}-defined-0`).click();
+    await until(() => totalOf() && parseFloat(totalOf().replace(',', '.')) === before + 12.5);
+    await store.updateBill(YEAR, 'mobile', rui.id, 0, { amount: null });
+    await go('profile');
 
     tile().click();
     assert.match($('dialog').textContent, /em nome de Rui.*relacionado com Rede Nova.*Seguros Exemplo.*3,00/);

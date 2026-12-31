@@ -1,7 +1,7 @@
 // The contracts of a property or of a member, who pays each bill, and how much each one has paid. Parts of the profile.
 import { api } from '../api.js';
 import { parseAmount, sum } from '../budget.js';
-import { VEHICLE_COSTS, chargeOn, chargePeriods, chargeTargets, periodsOf, sameShares } from '../charges.js';
+import { FOOD, VEHICLE_COSTS, chargeOn, chargePeriods, chargeTargets, foodPeriods, periodsOf, sameShares } from '../charges.js';
 import { h } from '../dom.js';
 import { CONTRACT_KINDS, FIXED_CONTRACTS, HOUSE_CONTRACTS, covers, energyPartner, placeOf, servicesWithout, slotKey } from '../household.js';
 import { formatCount, formatMoney, formatMonth, formatNumber, formatShortDate, t } from '../i18n.js';
@@ -391,6 +391,7 @@ export async function openTariffs({ houseId, supply }, { show, openCard }) {
 /** The name of what is paid: "Water · House". */
 export function targetName({ kind, placeId }, { state }) {
   const { contracts, houses, cars } = state.household;
+  if (kind === FOOD.kind) return t('billKinds.food');
   if (VEHICLE_COSTS.includes(kind)) return `${t(`billKinds.${kind}`)} · ${cars.find(({ id }) => id === placeId)?.name ?? '?'}`;
   const contract = contracts.findLast((item) => item.kind === kind && item.memberId && placeOf(item) === placeId);
   const place = contract ? [contract.phone, nameOf(state.config.members, contract.memberId)].filter(Boolean).join(' · ') : houses.find(({ id }) => id === placeId)?.name;
@@ -402,7 +403,8 @@ export function currentCharges(context) {
   const { state, now } = context;
   const today = dateText(now);
   const isCurrent = ({ from, to }) => (!from || from <= today) && (!to || to >= today);
+  const periods = (target) => (target.kind === FOOD.kind ? foodPeriods(state.household.charges, state.config.members) : periodsOf(state.household, target));
   return chargeTargets(state.household, isCurrent).map((target) => ({
-    ...target, name: targetName(target, context), shares: periodsOf(state.household, target).findLast(({ from }) => !from || from <= today)?.shares ?? [],
+    ...target, name: targetName(target, context), shares: periods(target).findLast(({ from }) => !from || from <= today)?.shares ?? [],
   }));
 }

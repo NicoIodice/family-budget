@@ -1,6 +1,7 @@
 // Charges: who pays each bill and each vehicle, since when, and how much each member has paid. No DOM and no server code.
 import { MONTHS, sum } from './budget.js';
-import { powertrain } from './car.js';
+import { isUsedIn, powertrain } from './car.js';
+import { usualPayer } from './members.js';
 import { BILL_KINDS, MEMBER_CONTRACTS, amountPeriods, endPaidLoans, monthsBetween, placeOf, slotKey } from './household.js';
 
 /** What a vehicle costs, each with someone in charge. Its place is the vehicle. */
@@ -8,8 +9,10 @@ export const VEHICLE_COSTS = ['refuels', 'maintenance'];
 /** One without a motor has nothing to fill up. */
 export const costsOf = (car) => VEHICLE_COSTS.filter((kind) => kind !== 'refuels' || powertrain(car));
 const isOfPhone = (kind) => MEMBER_CONTRACTS.includes(kind);
-/** What a member can be in charge of, in the order of what the family has: properties, vehicles and phones. */
-export const CHARGE_KINDS = [...BILL_KINDS.filter((kind) => !isOfPhone(kind)), ...VEHICLE_COSTS, ...MEMBER_CONTRACTS];
+/** The food is of the whole family, so its place is always the same. */
+export const FOOD = Object.freeze({ kind: 'food', placeId: 'family' });
+/** What a member can be in charge of, in the order of what the family has: food, properties, vehicles and phones. */
+export const CHARGE_KINDS = [FOOD.kind, ...BILL_KINDS.filter((kind) => !isOfPhone(kind)), ...VEHICLE_COSTS, ...MEMBER_CONTRACTS];
 const placeInOrder = ({ kind }) => (isOfPhone(kind) ? 2 : Number(VEHICLE_COSTS.includes(kind)));
 /** Charges with those of properties first, then those of vehicles and those of phones. */
 export const inOrder = (charges) => charges.toSorted((a, b) => placeInOrder(a) - placeInOrder(b));
@@ -47,6 +50,20 @@ export function monthlyCharges(year, periods) {
   });
 }
 
+/** The charge of the food in each month of a year, or null. */
+export const foodCharges = (year, charges) => monthlyCharges(year, chargePeriods(charges, FOOD));
+
+/** Who pays the food. It is a charge as soon as there is a member: until someone is chosen it is of who usually pays. */
+export function foodPeriods(charges, members) {
+  const periods = chargePeriods(charges, FOOD);
+  const payer = usualPayer(members);
+  if (!payer) return periods;
+  return [{ id: null, from: null, to: periods.length ? dayBefore(periods[0].from) : null, shares: [{ memberId: payer, percent: 100 }] }, ...periods];
+}
+
+/** Whether there is, in a year, the charge of the food, which comes with the first member, or of a cost of a vehicle, which comes with it. */
+export const isCharged = (kind, year, { members, cars }) => (kind === FOOD.kind ? members.length > 0 : cars.some((car) => isUsedIn(car, year) && costsOf(car).includes(kind)));
+
 /** Divides an amount by the members, in cents. What is left of the rounding goes to the last one. */
 export function divide(amount, shares) {
   let left = amount;
@@ -68,7 +85,7 @@ export function chargeOfCost({ payerId, date, month }, periods) {
 
 /**
  * How much of the bills and vehicles of a year each member had to pay: { members, unassigned, total, charges, missing }.
- * "charges" says it for each charge, and "missing" says where the unassigned part is: { "water-<house>", "refuels-<vehicle>", "food" }. The costs of a vehicle without a charge are of its owner, and each purchase of food says who paid it.
+ * "charges" says it for each charge, and "missing" says where the unassigned part is: { "water-<house>", "refuels-<vehicle>", "food-family" }. The costs of a vehicle without a charge are of its owner. A purchase of food is divided as its charge, unless it says who paid it.
  */
 export function contributions(year, { bills, cars, entries, charges, food = [] }) {
   const result = { members: {}, unassigned: 0, total: 0, charges: {}, missing: {} };
@@ -88,10 +105,9 @@ export function contributions(year, { bills, cars, entries, charges, food = [] }
       if (charge.id) add(result.charges[charge.id] ??= {}, part.memberId, part.amount);
     }
   };
-  for (const { amount, payerId } of food) {
-    result.total = sum([result.total, amount]);
-    if (payerId) add(result.members, payerId, amount);
-    else leaveOut('food', amount);
+  const ofFood = foodCharges(year, charges);
+  for (const { amount, payerId, month } of food) {
+    count(slotKey(FOOD.kind, FOOD.placeId), amount, payerId ? { shares: [{ memberId: payerId, percent: 100 }] } : ofFood[month]);
   }
   for (const [key, { months }] of Object.entries(bills)) {
     const kind = BILL_KINDS.find((name) => key.startsWith(`${name}-`));
@@ -109,8 +125,9 @@ export function contributions(year, { bills, cars, entries, charges, food = [] }
   return result;
 }
 
-/** Everything that somebody has to pay: the contracts, the rents, the home loans, the condominiums and the vehicles. isActive({ from, to }) says which ones count. */
+/** Everything that somebody has to pay: the food, the contracts, the rents, the home loans, the condominiums and the vehicles. isActive({ from, to }) says which ones count. */
 export const chargeTargets = ({ contracts, houses, cars, amounts = [], loans = [] }, isActive) => inOrder([
+  FOOD,
   ...contracts.filter(isActive).map((contract) => ({ kind: contract.kind, placeId: placeOf(contract) })),
   ...houses.filter(isActive).flatMap((house) => [house.ownership === 'rented' && 'rent', amountPeriods(endPaidLoans(amounts, loans), house.id, 'mortgage').some(isActive) && 'mortgage', house.paysCondominium && 'condominium'].filter(Boolean).map((kind) => ({ kind, placeId: house.id }))),
   ...cars.filter(({ endedOn }) => isActive({ from: null, to: endedOn })).flatMap((car) => costsOf(car).map((kind) => ({ kind, placeId: car.id }))),

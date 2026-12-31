@@ -1,14 +1,14 @@
 // What each member is in charge of, as small cards in their row, with a popup to add a charge and another for each phone.
 import { api } from '../api.js';
 import { parseAmount, sum } from '../budget.js';
-import { CHARGE_KINDS, VEHICLE_COSTS, chargeOn, inOrder, periodsOf } from '../charges.js';
+import { CHARGE_KINDS, FOOD, VEHICLE_COSTS, chargeOn, foodPeriods, inOrder, periodsOf } from '../charges.js';
 import { h } from '../dom.js';
 import { MEMBER_CONTRACTS, amountNow, phoneLines, placeOf, slotKey } from '../household.js';
 import { formatMoney, formatShortDate, t } from '../i18n.js';
 import { actionIcon, billIcon, phoneIcon } from '../icons.js';
 import { dateInput } from '../popups.js';
 import {
-  amountField, contractName, contractsOf, costPayers, currentCharges, dateText, giveCharge, goTo, holderSelect, nameOf, namesOfShares, payerSection, percentText, periodSection, providerInput, readShares, relatedField, sharesText, targetName,
+  amountField, contractName, contractsOf, costPayers, currentCharges, dateText, giveCharge, goTo, holderSelect, nameOf, namesOfShares, payerSection, payersOf, percentText, periodSection, providerInput, readShares, relatedField, sharesText, targetName,
 } from './charges.js';
 import { currentMembers } from '../members.js';
 import { condominiumFields, openCondominium } from './condominium.js';
@@ -192,8 +192,12 @@ function openLine(member, line, context, catalog) {
   });
 }
 
-/** Opens where something is paid by someone: the popup of a phone, of a condominium or of a cost of a vehicle, or the part of a property. */
+/** Opens where something is paid by someone: the popup of the food, of a phone, of a condominium or of a cost of a vehicle, or the part of a property. */
 export function openTarget({ kind, placeId }, context, catalog) {
+  if (kind === FOOD.kind) {
+    openPopup(context, { title: targetName(FOOD, context), icon: billIcon(kind, 22), draw: (inside) => payersOf(FOOD, inside, foodPeriods(inside.state.household.charges, inside.state.config.members)) });
+    return true;
+  }
   if (VEHICLE_COSTS.includes(kind)) {
     openPopup(context, { title: targetName({ kind, placeId }, context), icon: billIcon(kind, 22), draw: (inside) => costPayers({ kind, placeId }, inside) });
     return true;
@@ -215,6 +219,9 @@ export function openTarget({ kind, placeId }, context, catalog) {
   return Boolean(payers);
 }
 
+/** What a member pays of something that is divided. */
+const partText = (percent) => percent < 100 && percentText(percent);
+
 /** The card of a phone or of an insurance. The drawing of an insured phone has a plus, and one that ended is grey. */
 function lineTile(line, member, context, catalog) {
   const { state, now } = context;
@@ -227,6 +234,7 @@ function lineTile(line, member, context, catalog) {
   ].filter(Boolean).join(' · ');
   return tile({
     className: `charge-tile phone-badge${line.ended ? ' ended' : ''}`, about,
+    part: partText(shares?.find(({ memberId }) => memberId === member.id)?.percent),
     icon: line.kind === 'mobile' ? phoneIcon(isInsured, 24) : billIcon(line.kind, 24), onclick: () => openLine(member, line, context, catalog),
   });
 }
@@ -244,7 +252,7 @@ export function chargeTiles(member, context, catalog) {
       const about = [target.name, target.percent < 100 && t('paysPart', { percent: percentText(target.percent) })].filter(Boolean).join(' · ');
       const house = household.houses.find(({ id }) => id === target.placeId);
       const className = VEHICLE_COSTS.includes(target.kind) ? 'of-vehicle' : house && houseClass(house, context.now); // the colour of what it is about
-      return tile({ className: `charge-tile ${className ?? ''}`.trim(), about, placeId: target.placeId, icon: billIcon(target.kind, 24), onclick: () => openTarget(target, context, catalog) });
+      return tile({ className: `charge-tile ${className ?? ''}`.trim(), about, placeId: target.kind === FOOD.kind ? null : target.placeId, part: partText(target.percent), icon: billIcon(target.kind, 24), onclick: () => openTarget(target, context, catalog) });
     }),
     ...lines.map((line) => lineTile(line, member, context, catalog)),
   ];
@@ -260,7 +268,7 @@ export function yearPart(member, { now, contributions }) {
   return h('span', { class: 'muted year-part', tabindex: '0', 'data-tip': t('partOfYearHint') }, t('partOfYear', { amount: formatMoney(amount), year, part }));
 }
 
-/** What nobody was chosen to pay, with what it cost this year: [{ key, name, amount, memberIds, kind, placeId }]. The food has no kind. */
+/** What nobody was chosen to pay, with what it cost this year: [{ key, name, amount, memberIds, kind, placeId }]. */
 function unassignedCharges(context) {
   const { now, contributions, state } = context;
   const { houses, cars, contracts } = state.household;
@@ -268,20 +276,18 @@ function unassignedCharges(context) {
   const targets = new Map(currentCharges(context).filter(({ shares }) => !shares.length).map(({ kind, placeId }) => [slotKey(kind, placeId), { kind, placeId }]));
   for (const key of Object.keys(missing)) {
     const kind = CHARGE_KINDS.find((name) => key.startsWith(`${name}-`));
-    targets.set(key, kind ? { kind, placeId: key.slice(kind.length + 1) } : null);
+    targets.set(key, { kind, placeId: key.slice(kind.length + 1) });
   }
   /** Who it is about: the owners of the property, or who uses it, the owner of the vehicle, or who has the phone. */
   const about = ({ kind, placeId }) => {
+    if (kind === FOOD.kind) return [];
     if (VEHICLE_COSTS.includes(kind)) return [cars.find(({ id }) => id === placeId)?.ownerId];
     const house = houses.find(({ id }) => id === placeId);
     if (house) return house.owners.length ? house.owners : house.residents;
     return [contracts.find((contract) => contract.kind === kind && contract.memberId && placeOf(contract) === placeId)?.memberId];
   };
-  const places = inOrder([...targets].filter(([, target]) => target).map(([key, target]) => ({ key, ...target })));
-  return [
-    ...places.map((target) => ({ ...target, name: targetName(target, context), amount: missing[target.key], memberIds: about(target) })),
-    ...(targets.has('food') ? [{ key: 'food', name: t('expenseTables.food'), amount: missing.food, memberIds: [] }] : []),
-  ];
+  return inOrder([...targets].map(([key, target]) => ({ key, ...target })))
+    .map((target) => ({ ...target, name: targetName(target, context), amount: missing[target.key], memberIds: about(target) }));
 }
 
 /**

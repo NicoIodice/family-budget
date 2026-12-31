@@ -216,6 +216,8 @@ thead th.now { border-radius: 8px 8px 0 0; background: var(--accent); color: var
 .expenses thead .total { white-space: normal; }
 .expenses tbody tr > th:first-child { min-width: 150px; }
 .expenses .status { padding-inline: 6px; }
+.expenses .bill-line > * { border-top: 2px solid var(--line); }
+.expenses .bill-line .total { font-weight: 600; }
 .expenses td:empty { background: var(--raised); }
 .cell { width: 100%; max-width: 84px; min-width: 56px; min-height: 28px; padding: 0 6px; border-color: transparent; border-radius: 6px; background: none; text-align: right; }
 input.cell { min-height: 28px; padding: 0 4px; border-color: var(--line); border-radius: 6px; }
@@ -561,6 +563,9 @@ select:disabled::picker-icon { display: none; }
 .minis > .add-charge { width: 46px; height: 46px; border: 1px dashed var(--accent); border-radius: 12px; background: none; color: var(--accent); }
 .minis > .add-charge:hover { border-style: solid; background: var(--soft); }
 .mini:hover { border-color: currentColor; background: var(--soft); }
+/* What the member pays, when it is divided */
+.mini { position: relative; }
+.mini .part { position: absolute; right: -5px; bottom: -6px; padding: 0 4px; border: 1px solid currentColor; border-radius: 999px; background: var(--surface); font-size: 0.64rem; font-weight: 600; line-height: 1.5; }
 .mini.charge-tile { border-color: var(--line); background: var(--surface); color: var(--text); }
 .mini.charge-tile:hover { border-color: var(--accent); color: var(--accent); }
 /* A charge has the colour of the property or of the vehicle it is about, and both are marked together. */
@@ -710,6 +715,7 @@ input[type='radio'] { accent-color: var(--accent); margin: 0; }
   .entry-form .actions > button { flex: 1; }
 
   tbody tr > th:first-child, .expenses tbody tr > th:first-child { min-width: 104px; max-width: 120px; }
+  .expenses thead th:first-child { max-width: 120px; white-space: normal; }
   .tariffs tbody tr > th:first-child { min-width: 130px; max-width: 150px; }
 
   /* Lists of entries become blocks, with the name of the column next to each value. */

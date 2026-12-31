@@ -1,6 +1,6 @@
 // The overview: the revenues and the expenses of a year, with what is left. A year without anything shows the same, empty.
 import { api } from '../api.js';
-import { MONTHS, average, managedMonth, sum, summarise } from '../budget.js';
+import { MONTHS, average, shownMonth, sum, summarise, yearTurn } from '../budget.js';
 import { trendChart } from '../chart.js';
 import { h } from '../dom.js';
 import { rentIncomeLines } from '../household.js';
@@ -81,12 +81,16 @@ function trendCard(data, currentMonth) {
 export async function overviewView(context) {
   const { state, now, closing } = context;
   const data = await readOverview(state.year, context);
-  const currentMonth = managedMonth(state.year, now);
+  const currentMonth = shownMonth(state.year, now, state.config);
+  // The notice of the new year can be dismissed, and then this is the way to its plan.
+  const turn = yearTurn(state, now);
+  const isInTurn = turn && [turn.year, turn.next].includes(state.year);
   return h('div', {},
     h('div', { class: 'page-head' },
       h('h1', {}, t('tabs.overview')),
       h('p', { class: 'today' }, h('span', { class: 'muted' }, t('today')), formatDate(now)),
-      !closing && state.year < now.getFullYear() && h('a', { href: '#/closing' }, t('goToClosing', { year: state.year }))),
+      isInTurn ? h('a', { href: '#/closing' }, t('plan.title', { next: turn.next }))
+        : !closing && state.year < now.getFullYear() && h('a', { href: '#/closing' }, t('goToClosing', { year: state.year }))),
     trendCard(data, currentMonth),
     h('section', { class: 'card', id: 'family' },
       heading('h2', t('family'), { info: !state.years.includes(state.year) && t('overviewSource') }),

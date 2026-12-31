@@ -323,9 +323,11 @@ test('the month changes on the 25th, and is marked in the tables and in the char
   const { url, store } = await startApp(t, { today: `${YEAR}-12-25` });
   baseUrl = url;
   await dummyHouse(store);
+  await store.startPlan(YEAR + 1, new Date(YEAR, 11, 25));
+  await store.closeYear(YEAR);
   await main.start();
   await go('overview');
-  assert.equal($('#year').value, String(YEAR + 1)); // December is over for the family
+  assert.equal($('#year').value, String(YEAR + 1)); // the plan was closed, so December is over for the family
   assert.deepEqual(listedYears(), [String(YEAR + 1), String(YEAR)]);
   assert.deepEqual(texts('#family thead .now'), ['jan']);
   assert.equal($('#trend .tick.now').textContent, 'jan');
@@ -901,10 +903,10 @@ test('full receipts and the search for an ingredient', async (t) => {
   await t.test('the search opens with the month of the budget, and finds in every year or only in the chosen one', async () => {
     assert.equal($('#food form, #food details'), null); // it is a popup, and not a part of the card
     openSearch();
-    const { managedMonth, managedYear } = await import('../public/js/budget.js');
+    const { managedMonth } = await import('../public/js/budget.js');
     const { today } = await (await fetch(`${baseUrl}/api/state`)).json();
     const now = today ? new Date(`${today}T12:00:00`) : new Date();
-    assert.deepEqual([$('#search-year').value, $('#search-month').value], [String(managedYear(now)), String(managedMonth(managedYear(now), now) + 1)]);
+    assert.deepEqual([$('#search-year').value, $('#search-month').value], [String(now.getFullYear()), String(managedMonth(now.getFullYear(), now) + 1)]);
     await until(() => $('#search-results').children.length);
     searchFor({ year: '', month: '' });
     await until(() => document.querySelectorAll('#search-results tbody tr').length === 2);
@@ -1042,12 +1044,19 @@ test('the end of a year', async (t) => {
   // This page is not in the menu.
   const goToClosing = () => {
     window.location.hash = '#/closing';
-    return until(() => $('h1')?.textContent === 'Fecho do ano');
+    return until(() => $('h1')?.textContent === 'Passagem de ano');
   };
   window.HTMLElement.prototype.scrollIntoView = function scrollIntoView() { window.scrolledTo = this.id; };
 
-  await t.test('there is no notice until 15 days before the end', async () => {
-    await open(`${YEAR}-12-16`);
+  /** Says yes to closing the plan, or the year. */
+  const confirmClosing = async () => {
+    $('#close-year').click();
+    await until(() => $('dialog.confirm button.danger'));
+    $('dialog.confirm button.danger').click();
+  };
+
+  await t.test('there is no notice until 1 December', async () => {
+    await open(`${YEAR}-11-30`);
     assert.equal($('.notice'), null);
   });
 
@@ -1055,8 +1064,7 @@ test('the end of a year', async (t) => {
     const store = await open(`${YEAR}-12-17`, { complete: false });
     assert.deepEqual(texts('.notice.setup li'), ['Receitas dos membros', 'Veículo', 'Condomínio do imóvel', 'Tarifas']);
     assert.equal(document.querySelectorAll('.notice').length, 2);
-    assert.match(texts('.notice')[1], new RegExp(`${YEAR} está a acabar.*depois de completar`));
-    assert.doesNotMatch(texts('.notice')[1], /Valores em falta/);
+    assert.match(texts('.notice')[1], new RegExp(`${YEAR} está a terminar.*Valores em falta: 1`));
     assert.deepEqual(texts('.notice.setup button'), ['Receitas dos membros', 'Veículo', 'Condomínio do imóvel', 'Tarifas']); // only what is missing
     $('.notice.setup li:last-child .chip').click();
     await until(() => $('h1').textContent === 'Tarifas');
@@ -1104,35 +1112,75 @@ test('the end of a year', async (t) => {
     assert.ok($('#no-car'));
   });
 
-  await t.test('the last 15 days always have a notice, even with nothing missing', async () => {
-    const store = await open(`${YEAR}-12-17`);
+  await t.test('December always has a notice, even with nothing missing', async () => {
+    const store = await open(`${YEAR}-12-01`);
     await store.updateBill(YEAR, 'water', water.slice(6), 4, { amount: 1, paid: true });
     await main.render();
-    assert.match($('.notice').textContent, /está a acabar.*Está tudo preenchido e pago/);
+    assert.match($('.notice').textContent, /está a terminar.*podem mudar os membros.*está tudo preenchido e pago/);
   });
 
-  await t.test('December says what is missing, without closing, and can be hidden', async () => {
-    await open(`${YEAR}-12-20`);
+  await t.test('December says what is missing, and the notice that was dismissed stays away until the stage changes', async () => {
+    const store = await open(`${YEAR}-12-20`);
     assert.match($('.notice').textContent, /Valores em falta: 1. Contas por pagar: 0/);
     assert.equal($('#close-year'), null);
-    await goToClosing();
-    assert.equal($('.notice'), null);
-    assert.equal($('#close-year'), null);
-    assert.match($('#close').textContent, new RegExp(`1 de janeiro de ${YEAR + 1}`));
-    await go('overview');
-    $('.notice button').click();
+    [...document.querySelectorAll('.notice button')].at(-1).click();
     await until(() => !$('.notice'));
+    await main.start();
+    assert.equal($('.notice'), null);
+    assert.deepEqual(listedYears({ blocked: true }).slice(0, 1), [String(YEAR - 1)]); // the next year is not there before its plan
+    $('.page-head a[href="#/closing"]').click();
+    await until(() => $('h1')?.textContent === 'Passagem de ano');
+    assert.equal($('.notice'), null);
+    assert.equal($('#close'), null);
+    $('#start-plan').click();
+    await until(() => $('#plan-members'));
+    assert.equal($('#year').value, String(YEAR));
+    assert.match($('#close').textContent, /a partir de 25 de dezembro/);
+    assert.equal($('#close-year'), null);
+    await go('overview');
+    assert.match($('.notice').textContent, new RegExp(`O plano de ${YEAR + 1} está em rascunho.*Por confirmar: Membros da família, Trabalhos e receitas`));
+    assert.equal((await store.getConfig()).plan.year, YEAR + 1);
   });
 
-  await t.test('from 1 January the notice stays, and last year is still the one in use', async () => {
+  await t.test('in the last days of December the year in use and its month stay, until the plan is closed', async () => {
+    const store = await open(`${YEAR}-12-28`);
+    assert.equal($('#year').value, String(YEAR));
+    assert.equal($('#family thead .now').textContent.toLowerCase(), 'dez');
+    await store.startPlan(YEAR + 1, new Date(YEAR, 11, 28));
+    await main.start();
+    assert.equal($('#year').value, String(YEAR));
+    chooseYear(YEAR + 1);
+    await until(() => $('#year').value === String(YEAR + 1));
+    assert.match($('#year').textContent, /rascunho/);
+    assert.equal($('#family thead .now'), null);
+    // What is confirmed is kept, and the plan can then be closed.
+    await goToClosing();
+    for (const step of ['members', 'work', 'contracts', 'tariffs']) {
+      $(`#plan-${step}`).click();
+      await until(() => $(`#plan-${step}`)?.defaultChecked); // drawn again with what was saved
+    }
+    await go('overview');
+    assert.match($('.notice').textContent, /está revisto\. Já o pode fechar/);
+    await goToClosing();
+    await confirmClosing();
+    await until(() => window.location.hash === '#/monthly' && $('#year')?.value === String(YEAR + 1));
+    await main.start();
+    await go('overview');
+    assert.equal($('#year').textContent, String(YEAR + 1));
+    assert.equal($('#family thead .now').textContent.toLowerCase(), 'jan');
+    assert.equal($('.turn'), null);
+  });
+
+  await t.test('from 1 January the notice returns, and last year is still the one in use', async () => {
     store = await open(`${YEAR + 1}-01-01`);
-    assert.match($('.notice').textContent, new RegExp(`${YEAR} terminou.*Valores em falta: 1. Contas por pagar: 4`));
+    assert.match($('.notice').textContent, new RegExp(`${YEAR} terminou e o plano de ${YEAR + 1} ainda não foi iniciado.*Valores em falta: 1. Contas por pagar: 4`));
     await go('monthly');
     assert.equal($('#year').value, String(YEAR));
     openForm('food');
     assert.equal($('#food-form [name="month"]').value, '11');
     leaveDialog();
-    assert.ok($('.notice #close-year'));
+    assert.ok($('.notice #start-plan'));
+    assert.equal($('.notice #close-year'), null);
   });
 
   await t.test('the missing data is listed, with links to each table', async () => {
@@ -1143,7 +1191,7 @@ test('the end of a year', async (t) => {
     await goToClosing();
     assert.deepEqual(texts('#missing h3'), ['Meses sem valor', 'Contas por pagar', 'Serviços não verificados']);
     assert.match($('.missing-list li').textContent, /Água · Águas Exemplo mai/);
-    assert.match(texts('.missing-list li').at(-1), /Tv\/Net\/Voz dez$/);
+    assert.match(texts('#missing .missing-list li').at(-1), /Tv\/Net\/Voz dez$/);
     assert.equal(document.querySelectorAll('nav a[href="#/closing"]').length, 0);
     $('.missing-list button').click();
     await until(() => window.scrolledTo === water);
@@ -1151,7 +1199,15 @@ test('the end of a year', async (t) => {
 
   await t.test('closing opens the next year, empty and with every month editable', async () => {
     await goToClosing();
+    $('#start-plan').click();
+    await until(() => $('#close-year'));
+    // It is only closed after saying yes to what is missing.
     $('#close-year').click();
+    await until(() => $('dialog.confirm'));
+    assert.match($('dialog.confirm').textContent, /Por confirmar: Membros da família.*Valores em falta: 1\./);
+    $('dialog.confirm .popup-foot button').click();
+    assert.deepEqual((await store.getConfig()).closedYears, []);
+    await confirmClosing();
     await until(() => $('#year')?.value === String(YEAR + 1));
     // The new year asks to confirm the prices, once.
     assert.match($('.tariffs-notice').textContent, new RegExp(`Confirme as tarifas de ${YEAR + 1}.*Água, Luz, Gás`));
@@ -1204,11 +1260,12 @@ test('the end of a year', async (t) => {
     assert.match($('#alerts [data-part="oil"]').textContent, /14\s?000/);
   });
 
-  await t.test('it can also be closed from the notice, on the expenses page', async () => {
+  await t.test('the plan can be started from the notice, which opens it', async () => {
     await open(`${YEAR + 1}-01-01`);
     await go('monthly');
-    $('.notice #close-year').click();
-    await until(() => $('#year').value === String(YEAR + 1) && !$('.notice #close-year'));
+    $('.notice #start-plan').click();
+    await until(() => $('h1').textContent === 'Passagem de ano' && $('#plan-members'));
+    assert.equal($('#year').value, String(YEAR));
   });
 });
 

@@ -1,7 +1,7 @@
 import { api } from '../api.js';
 import {
-  METERS, MONTHS, average, billMonth, compareAmounts, compareAverages, expenseTotals, managedMonth, monthlyTotals,
-  monthsSoFar, parseAmount, sum, withoutArchive,
+  METERS, MONTHS, average, billMonth, compareAmounts, compareAverages, expenseTotals, monthlyTotals,
+  monthsSoFar, parseAmount, shownMonth, sum, withoutArchive,
 } from '../budget.js';
 import { costTotals, entriesByMonth, inYear, isUsedIn, monthsInUse, totalsByMonth } from '../car.js';
 import { barChart } from '../chart.js';
@@ -126,7 +126,7 @@ function foodCard(tools, context, data, now) {
   const { members } = closing ?? state.config;
   const { year } = tools;
   const receipt = (entry) => openReceipt(year, entry, context, (latest) => editPurchase(latest));
-  const currentMonth = managedMonth(year, now) ?? (year <= now.getFullYear() ? 11 : 0);
+  const currentMonth = shownMonth(year, now, state.config) ?? (year <= now.getFullYear() ? 11 : 0);
   const last = state.lastPurchase; // to add several in a row
   const defaultMonth = last?.year === year ? last.month : currentMonth;
 
@@ -444,7 +444,7 @@ export async function expensesView(context) {
   const lines = expenseLines(slots, hasCars, car, now);
   const [current, before] = [data, previous].map((list) => lines.map((line) => line.valuesOf(list)));
   const compareYears = [...new Set([...withoutArchive([...state.expenseYears, year - 1], state.config), compareYear])].filter((item) => item !== year).sort((a, b) => b - a);
-  const tools = tableTools({ year, currentMonth: managedMonth(year, now) });
+  const tools = tableTools({ year, currentMonth: shownMonth(year, now, state.config) });
 
   return h('div', {},
     h('div', { class: 'page-head' },

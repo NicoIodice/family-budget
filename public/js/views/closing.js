@@ -1,7 +1,7 @@
-// The notices at the top of every page (what must be added first, the end of a year, and the tariffs of a new one), and
-// the page that lists what is missing and closes the year.
+// The notices at the top of every page (what must be added first, the passage to a new year, and its tariffs), and the page
+// with what is missing in a year and the plan of the next one, which closes both.
 import { api } from '../api.js';
-import { budgetMonth, missingData, monthsToCheck, yearEnd } from '../budget.js';
+import { PLAN_STEPS, budgetMonth, isStarted, missingData, monthsToCheck, yearTurn } from '../budget.js';
 import { missingCondominium } from '../charges.js';
 import { h } from '../dom.js';
 import { billSlots, homesWithoutContracts, missingSetup, missingTariffs, oldTariffs, servicesWithout } from '../household.js';
@@ -10,7 +10,8 @@ import { actionIcon, billIcon, houseIcon, personIcon, vehicleIcon } from '../ico
 import { membersWithoutRevenues } from '../work.js';
 import { openTariffs } from './charges.js';
 import { slotName } from './expenses.js';
-import { button, heading, info } from './forms.js';
+import { button, checkbox, heading } from './forms.js';
+import { askConfirm } from './popup.js';
 
 const count = (rows) => rows.reduce((total, { months }) => total + months.length, 0);
 
@@ -32,8 +33,21 @@ async function findMissing(year, now, { household, config }) {
   return { ...missing, slots, total: empty + unpaid, text: t('missingCount', { empty, unpaid }) };
 }
 
-const closeButton = (year, key, { closeYear }) =>
-  h('button', { type: 'button', class: 'primary', id: 'close-year', onclick: () => closeYear(year) }, t(key, { year, next: year + 1 }));
+/** What was not confirmed yet in the plan of a new year. */
+function toReview({ config: { plan } }) {
+  const steps = PLAN_STEPS.filter((step) => !plan.reviewed.includes(step));
+  return steps.length > 0 && t('plan.toReview', { steps: steps.map((step) => t(`plan.steps.${step}`)).join(', ') });
+}
+
+/** Closing is confirmed first, with what is still missing. */
+const closeButton = (year, { turn, missing, setup }, { state, closeYear }) => {
+  const isInUse = turn?.year === year;
+  const texts = { year, next: year + 1 };
+  const text = [isInUse && toReview(state), missing.total > 0 && missing.text, setup.length > 0 && t('listIncomplete'), t(isInUse ? 'plan.closeHint' : 'closeHint', texts)].filter(Boolean).join(' ');
+  return h('button', { type: 'button', class: 'primary', id: 'close-year', onclick: async () => {
+    if (await askConfirm({ title: t(isInUse ? 'plan.confirmClose' : 'confirmClose', texts), text, action: t(isInUse ? 'plan.closeNow' : 'closeNow'), icon: 'warning' })) await closeYear(year);
+  } }, t(isInUse ? 'plan.close' : 'closeYear', texts));
+};
 
 const dateText = (date) => [date.getFullYear(), date.getMonth() + 1, date.getDate()].map((part) => String(part).padStart(2, '0')).join('-');
 
@@ -98,25 +112,51 @@ export async function notices(context) {
   const missing = all ? missingOfFamily(all, setup, dateText(context.now)) : [];
   return [
     missing.length > 0 && setupNotice(missing, all, context),
-    await yearEndNotice(context, setup),
+    await turnNotice(context, setup),
     all && tariffsNotice(all, context),
   ].filter(Boolean);
 }
 
-/** In the last 15 days of a year there is always a notice, and from January until the year is closed. */
-async function yearEndNotice(context, setup) {
-  const { state, now, page, hideNotice } = context;
-  const end = yearEnd(state, now);
-  if (!end || page === 'closing' || (!end.canClose && state.noticeHidden)) return null;
-  const missing = await findMissing(end.year, now, state).catch(() => null);
-  let status = missing && [missing.total > 0 ? `${t('incomplete')} ${missing.text}` : t('nothingMissing')];
-  if (setup.length > 0) status = [t('checkedAfterSetup')]; // a count would leave out what does not exist yet
-  const details = h('a', { href: '#/closing', onclick: () => { state.year = end.year; } }, t('seeMissing'));
-  return h('section', { class: 'notice', 'aria-label': t('tabs.closing') },
-    h('p', {},
-      h('strong', {}, t(end.canClose ? 'yearOver' : 'yearEnding', { year: end.year, next: end.year + 1 })), ' ',
-      status, ' ', details),
-    end.canClose ? closeButton(end.year, 'closeYear', context) : button('hide', hideNotice));
+/** Where the family is in the passage to a new year, with what is pending. Once dismissed, it returns when the stage changes. */
+async function turnNotice(context, setup) {
+  const { state, now, page, change, startPlan } = context;
+  const turn = yearTurn(state, now);
+  if (!turn || page === 'closing') return null;
+  const key = `${turn.year}-${turn.stage}${turn.over ? '-late' : ''}`;
+  if (state.config.plan.seen === key) return null;
+  const missing = await findMissing(turn.year, now, state).catch(() => null);
+  const stage = turn.stage === 'ready' && !turn.canClose ? 'readyEarly' : turn.stage;
+  const parts = [
+    !isStarted(turn) && t('plan.prepare', turn),
+    turn.stage === 'draft' && toReview(state),
+    missing && (missing.total > 0 ? t('plan.missingIn', { year: turn.year, text: missing.text }) : !setup.length && t('plan.nothingMissingIn', turn)),
+    setup.length > 0 && !missing?.total && t('listIncomplete'), // otherwise the notice above is enough
+  ];
+  return h('section', { class: 'notice turn', 'aria-label': t('tabs.closing') },
+    h('p', {}, h('strong', {}, t(`plan.stages.${stage}`, turn)), ' ', parts.filter(Boolean).join(' '), ' ', h('a', { href: '#/closing' }, t('plan.see'))),
+    h('div', { class: 'actions' },
+      !isStarted(turn) && h('button', { type: 'button', class: 'primary', id: 'start-plan', onclick: () => startPlan(turn) }, t('plan.start', turn)),
+      button('hide', () => change(() => api.savePreferences({ planSeen: key })))));
+}
+
+/** What the user confirms in the plan of a new year. Each one opens where it is changed. */
+function planCard(turn, { state, change, startPlan, openCard, openYear }) {
+  const { next } = turn;
+  const { reviewed } = state.config.plan;
+  const places = { members: ['profile', 'members'], work: ['profile', 'members'], contracts: ['profile', 'houses'], tariffs: ['tariffs', null] };
+  const mark = (step, isDone) => change(() => api.savePreferences({ planReviewed: PLAN_STEPS.filter((item) => (item === step ? isDone : reviewed.includes(item))) }));
+  return h('section', { class: 'card', id: 'plan' },
+    heading('h2', t('plan.title', turn), { info: t('plan.details', turn) }),
+    h('p', { class: 'muted' }, t(isStarted(turn) ? 'plan.draftHint' : 'plan.startHint', turn)),
+    !isStarted(turn)
+      ? h('div', { class: 'actions' }, h('button', { type: 'button', class: 'primary', id: 'start-plan', onclick: () => startPlan(turn) }, t('plan.start', turn)))
+      : [
+        h('h3', {}, t('plan.review')),
+        h('ul', { class: 'missing-list plan-steps' }, PLAN_STEPS.map((step) => h('li', {},
+          checkbox(t(`plan.steps.${step}`), { id: `plan-${step}`, checked: reviewed.includes(step), onchange: ({ target }) => mark(step, target.checked) }),
+          h('button', { type: 'button', class: 'link', 'aria-label': `${t('plan.open')}: ${t(`plan.steps.${step}`)}`, onclick: () => openCard(...places[step]) }, t('plan.open'))))),
+        h('div', { class: 'actions' }, h('button', { type: 'button', id: 'see-plan', onclick: () => openYear(next) }, t('plan.seeYear', turn))),
+      ]);
 }
 
 /** Opening a closed year again is confirmed first. */
@@ -138,16 +178,17 @@ export const closedNotice = (context) => h('section', { class: 'notice closed', 
 
 export async function closingView(context) {
   const { state, now, openExpenses, closing } = context;
-  const { year } = state;
+  const turn = yearTurn(state, now);
+  const year = turn?.next === state.year ? turn.year : state.year; // the plan is with the year that it closes
   const page = (...content) => h('div', { class: 'narrow' }, h('h1', {}, t('tabs.closing')), content);
   if (closing) {
     return page(h('section', { class: 'card', id: 'close' }, h('h2', {}, t('yearIsClosed', { year })), h('p', { class: 'muted' }, t('yearIsClosedHint')), reopenButton(context)));
   }
-  if (year > now.getFullYear() || ![...state.years, ...state.expenseYears].includes(year)) {
+  if (turn?.year !== year && (year >= now.getFullYear() || ![...state.years, ...state.expenseYears].includes(year))) {
     return page(h('section', { class: 'card empty' }, h('p', {}, t('nothingToClose', { year }))));
   }
 
-  const canClose = year < now.getFullYear();
+  const isInUse = turn?.year === year;
   const [missing, { setup }] = await Promise.all([findMissing(year, now, state), readSetup(context)]);
   const unchecked = servicesWithout(year, state.household);
   const list = (title, rows, name) => rows.length > 0 && [
@@ -161,7 +202,7 @@ export async function closingView(context) {
   return page(
     h('section', { class: 'card', id: 'missing' },
       h('h2', {}, t('missingTitle', { year })),
-      setup.length > 0 && h('p', { class: 'needs' }, t('checkedAfterSetup')),
+      setup.length > 0 && h('p', { class: 'needs' }, t('listIncomplete')),
       (missing.total > 0 || !setup.length) && h('p', { class: 'muted' }, missing.total ? missing.text : t('nothingMissing')),
       list('withoutAmount', missing.amounts, tableName),
       list('withoutReading', missing.readings, tableName),
@@ -171,10 +212,11 @@ export async function closingView(context) {
         h('ul', { class: 'missing-list' }, unchecked.map(({ house, service, months }) => h('li', {},
           `${house.name} · ${t(`billKinds.${service}`)} ${monthList(months)}`))),
       ]),
-    h('section', { class: 'card', id: 'close' },
-      h('h2', {}, t('closeYear', { year, next: year + 1 })),
-      h('p', { class: 'muted' }, t('closeHint', { year }), info(t('closeDetails', { year, next: year + 1 }))),
-      canClose
-        ? h('div', { class: 'actions' }, closeButton(year, missing.total || setup.length ? 'closeAnyway' : 'closeYear', context))
-        : h('p', {}, t('closeFrom', { next: year + 1 }))));
+    isInUse && planCard(turn, context),
+    (!isInUse || isStarted(turn)) && h('section', { class: 'card', id: 'close' },
+      h('h2', {}, t(isInUse ? 'plan.close' : 'closeYear', { year, next: year + 1 })),
+      h('p', { class: 'muted' }, t(isInUse ? 'plan.closeHint' : 'closeHint', { year, next: year + 1 })),
+      !isInUse || turn.canClose
+        ? h('div', { class: 'actions' }, closeButton(year, { turn, missing, setup }, context))
+        : h('p', {}, t('plan.closeFrom'))));
 }

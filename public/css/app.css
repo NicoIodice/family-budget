@@ -187,7 +187,10 @@ thead th.now { border-radius: 8px 8px 0 0; background: var(--accent); color: var
 .notice .link { color: var(--text); }
 .no-car { display: flex; align-items: center; gap: 8px; margin-block: 10px; }
 .missing-list { display: grid; gap: 6px; margin-top: 8px; list-style: none; }
-#close .actions { margin-top: 14px; }
+#close .actions, #plan .actions { margin-top: 14px; }
+#plan h3 { margin-top: 14px; }
+.plan-steps li { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 12px; }
+.plan-steps label { display: flex; align-items: center; gap: 8px; min-height: 32px; }
 .notice .actions, #close .actions { flex-wrap: wrap; align-items: center; }
 .notice.closed { background: var(--raised); border-bottom: 1px solid var(--line); }
 

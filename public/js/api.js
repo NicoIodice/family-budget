@@ -47,6 +47,7 @@ export const api = {
   year: (year) => request('GET', `/api/years/${year}`),
   closing: (year) => request('GET', `/api/years/${year}/closing`),
   closeYear: (year) => request('POST', `/api/years/${year}/close`, {}),
+  startPlan: (year) => request('POST', `/api/years/${year}/plan`, {}),
   reopenYear: (year) => request('POST', `/api/years/${year}/reopen`, {}),
   archiveYears: (years) => request('PUT', '/api/archive', { years }),
   undo: (id) => request('POST', `/api/undo/${id}`, {}),

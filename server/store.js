@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { METERS, archivableYears, sum } from '../public/js/budget.js';
+import { METERS, archivableYears, closingProblem, isStarted, sum, yearTurn } from '../public/js/budget.js';
 import { contributions, pendingBills } from '../public/js/charges.js';
 import { BILL_KINDS, MEMBER_CONTRACTS, emptyBills, placeOf, slotKey } from '../public/js/household.js';
 import { usualPayer } from '../public/js/members.js';
@@ -148,9 +148,16 @@ export function createStore(adapter) {
   /** The settings of the budget and of the application, with the members of the household. */
   async function getConfig() {
     const [budget, application, members] = await Promise.all([storage.read('settings/budget'), storage.read('settings/application'), household.getMembers()]);
-    const { owners, closedYears, archivedYears, noCar, tariffsChecked } = budgetOf(budget);
+    const { owners, closedYears, archivedYears, noCar, tariffsChecked, planYear, planReviewed, planSeen } = budgetOf(budget);
     const { language, theme, accent, messageTime, cards } = applicationOf(application);
-    return { members, owners, closedYears, archivedYears, preferences: { language, theme, accent, messageTime, cards, noCar, tariffsChecked } };
+    return { members, owners, closedYears, archivedYears, plan: { year: planYear, reviewed: planReviewed, seen: planSeen }, preferences: { language, theme, accent, messageTime, cards, noCar, tariffsChecked } };
+  }
+
+  /** The overview of the next year starts as the one of a year. Says whether there is one. */
+  async function continueOverview(year) {
+    const overview = await storage.read(`years/${year}/overview`);
+    if (overview) await storage.update(`years/${year + 1}/overview`, (saved) => saved ?? validateYear({ ...overview, year: year + 1 }));
+    return Boolean(overview);
   }
 
   const updateFood = async (year, change) => {
@@ -236,16 +243,32 @@ export function createStore(adapter) {
     undo: (id) => exclusive(() => history.undo(id)),
 
     /**
-     * Closes a year: its calculated values are saved and it can no longer be changed. The overview of the next year
-     * starts with the same lines and values; one that already exists is kept as it is.
+     * Starts the plan of a year, when the one before is ending or is over. Its overview starts with the same lines and values;
+     * one that already exists is kept as it is. What has dates, such as contracts and salaries, continues by itself.
      */
+    startPlan: (year, now) => exclusive(async () => {
+      const [config, years, expenseYears] = await Promise.all([getConfig(), yearsWith(storage, /^overview$/), listExpenseYears()]);
+      const turn = yearTurn({ config, years, expenseYears }, now);
+      if (turn?.next !== year) throw new ValidationError('planNotNow', 409);
+      if (isStarted(turn)) return config.plan;
+      await continueOverview(year - 1);
+      history.forget();
+      await updateBudget((data) => { Object.assign(data, { planYear: year, planReviewed: [], planSeen: null }); });
+      return (await getConfig()).plan;
+    }),
+
+    /** Why a year cannot be closed on a date, or null. */
+    async closingProblem(year, now) {
+      const [config, years, expenseYears] = await Promise.all([getConfig(), yearsWith(storage, /^overview$/), listExpenseYears()]);
+      return closingProblem(year, { config, years, expenseYears }, now);
+    },
+
+    /** Closes a year, and the plan of the next one: its calculated values are saved and it can no longer be changed. */
     closeYear: (year) => exclusive(async () => {
-      if ((await getConfig()).closedYears.includes(year)) return { closedYears: (await getConfig()).closedYears };
-      const [overview, expenseYears] = [await storage.read(`years/${year}/overview`), await listExpenseYears()];
-      if (!overview && !expenseYears.includes(year)) throw new ValidationError('yearNotFound', 404);
-      if (overview) {
-        await storage.update(`years/${year + 1}/overview`, (saved) => saved ?? validateYear({ ...overview, year: year + 1 }));
-      }
+      const { closedYears, plan } = await getConfig();
+      if (closedYears.includes(year)) return { closedYears };
+      const hasOverview = await continueOverview(year);
+      if (!hasOverview && plan.year !== year + 1 && !(await listExpenseYears()).includes(year)) throw new ValidationError('yearNotFound', 404);
       const [config, saved, tariffs, refuels, meters] = await Promise.all([
         getConfig(), household.getHousehold(), Promise.all(supplies.map(tariffsIn)), carLists.refuels.all(),
         Promise.all(Object.entries(readings).map(async ([kind, list]) => [kind, await list.all()])),
@@ -259,6 +282,7 @@ export function createStore(adapter) {
       history.forget(); // nothing done before can change a closed year
       return updateBudget((data) => {
         data.closedYears = [...data.closedYears, year].sort();
+        if (data.planYear === year + 1 && data.planReviewed.includes('tariffs')) data.tariffsChecked = year + 1;
         return { closedYears: data.closedYears };
       });
     }),
@@ -268,6 +292,7 @@ export function createStore(adapter) {
       if (!(await getConfig()).closedYears.includes(year)) throw new ValidationError('yearNotFound', 404);
       const result = await updateBudget((data) => {
         data.closedYears = data.closedYears.filter((closed) => closed !== year);
+        data.planSeen = null;
         return { closedYears: data.closedYears };
       });
       await storage.remove(`years/${year}/closing`);

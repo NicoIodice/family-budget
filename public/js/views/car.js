@@ -1,5 +1,5 @@
 import { api } from '../api.js';
-import { MONTHS, budgetMonth, managedMonth, monthsSoFar, parseAmount, sum } from '../budget.js';
+import { MONTHS, budgetMonth, monthsSoFar, parseAmount, shownMonth, sum } from '../budget.js';
 import {
   COST_TYPES, FUELS, FUEL_UNITS, costTotals, currentKm, entriesByMonth, fuelSummary, fuelsInYear, inYear, isUsedIn, monthsInUse, partAlerts, partsOf, parsePrice, powertrain, searchMaintenance, totalsByMonth, withDistances,
 } from '../car.js';
@@ -78,8 +78,8 @@ const fuelsShown = (car, data, year) => FUELS.filter((fuel) =>
   fuelsInYear(car, year).includes(fuel) || inYear(data.refuels, year).some((entry) => entry.fuel === fuel));
 
 /** What was spent each month: the charges and maintenance, the fuels of the car, and everything together. */
-function monthlyCard(car, data, year, now) {
-  const current = managedMonth(year, now);
+function monthlyCard(car, data, { year, config }, now) {
+  const current = shownMonth(year, now, config);
   const row = (name, entries, values, className) => {
     const months = entriesByMonth(entries, year);
     return h('tr', { class: className }, h('th', { scope: 'row' }, name),
@@ -335,7 +335,7 @@ export async function carView(context) {
     !car && cars.length > 0 ? noneInUse(year) : carCard(car, data, closing ?? state.config),
     !car && all.maintenance.length > 0 && maintenanceSearchCard(all, context),
     car && [
-      monthlyCard(car, data, year, now),
+      monthlyCard(car, data, state, now),
       fuelsShown(car, data, year).length > 0 && refuelsCard(car, choices.filter(({ fuels }) => fuels.length > 0), data, year, context),
       maintenanceCard(car, choices, data, year, context),
       all.maintenance.length > 0 && maintenanceSearchCard(all, context), // of every vehicle and every year

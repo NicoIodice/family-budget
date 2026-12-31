@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { METERS, UNITS, sum } from '../public/js/budget.js';
+import { METERS, PLAN_STEPS, UNITS, sum } from '../public/js/budget.js';
 import {
   CATEGORIES, CO2_METHODS, COST_TYPES, END_REASONS, FUELS, PARTS, REGISTRATION_NUMBERS, VEHICLE_KINDS, canHaveNoFuel, carProblem, electrificationsOf, emptyRegistration, fuelsInYear,
   fuelsOf, hasRegistration, registrationProblem, savedChassis, savedPlate, vehicleYear,
@@ -15,7 +15,7 @@ import { CIVIL_STATUSES, COUPLE_STATUS, GENDERS, INVERSE_RELATIONS, MEMBER_END_R
 import { PERCENT_FIELDS, SUPPLIES } from '../public/js/tariffs.js';
 
 /** How the budget is managed: who each line belongs to, the closed years, those in the archive, and what was answered to the notices. */
-export const DEFAULT_BUDGET = Object.freeze({ schemaVersion: 1, owners: {}, closedYears: [], archivedYears: [], noCar: false, tariffsChecked: null });
+export const DEFAULT_BUDGET = Object.freeze({ schemaVersion: 1, owners: {}, closedYears: [], archivedYears: [], noCar: false, tariffsChecked: null, planYear: null, planReviewed: [], planSeen: null });
 /** How the application looks. */
 export const DEFAULT_APPLICATION = Object.freeze({ schemaVersion: 1, language: 'pt-PT', theme: 'system', accent: 'teal', messageTime: 5, cards: {} });
 
@@ -91,6 +91,8 @@ export function validatePreferences(input) {
     if (key === 'cards' && isCardOrder(value)) continue;
     if (key === 'noCar' && typeof value === 'boolean') continue; // the family has no car
     if (key === 'tariffsChecked' && Number.isInteger(value)) continue; // the last year whose tariffs were confirmed
+    if (key === 'planReviewed' && Array.isArray(value) && value.every((step) => PLAN_STEPS.includes(step))) continue; // what was confirmed for the new year
+    if (key === 'planSeen' && typeof value === 'string' && /^\d{4}-[a-z-]{1,20}$/.test(value)) continue; // the last notice of the new year that was dismissed
     if (!Object.hasOwn(PREFERENCE_VALUES, key) || !PREFERENCE_VALUES[key].includes(value)) {
       throw new ValidationError('invalidPreferences');
     }

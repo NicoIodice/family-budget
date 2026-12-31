@@ -1,5 +1,5 @@
 import { api, takeUndo } from './api.js';
-import { managedYear, yearEnd, yearsToChoose } from './budget.js';
+import { defaultYear, isStarted, yearTurn, yearsToChoose } from './budget.js';
 import { movableCards } from './cards.js';
 import { h, svg } from './dom.js';
 import { errorText, setLanguage, t } from './i18n.js';
@@ -29,7 +29,7 @@ const NOT_IN_MENU = ['profile', 'settings', 'closing'];
 const YEAR_PAGES = ['overview', 'monthly', 'car', 'closing']; // the year in the header only matters in these
 
 // The year is the one in the header. Without a houseId, the expenses show every house together.
-const state = { config: null, household: null, pictures: null, years: [], expenseYears: [], folders: [], year: null, compareYear: null, expensesAs: 'tables', houseId: null, tariffHouse: null, tariffChanges: false, carId: null, today: null, noticeHidden: false, lastPurchase: null };
+const state = { config: null, household: null, pictures: null, years: [], expenseYears: [], folders: [], year: null, compareYear: null, expensesAs: 'tables', houseId: null, tariffHouse: null, tariffChanges: false, carId: null, today: null, lastPurchase: null };
 let section = null; // the part of the next page to scroll to
 let renderCount = 0;
 let shownPage = null;
@@ -111,13 +111,21 @@ const ICONS = {
   settings: () => [svg('path', { d: 'M2.5 6h8m5 0h2M2.5 14h2m5 0h8' }), svg('circle', { cx: 13, cy: 6, r: 2.3 }), svg('circle', { cx: 7, cy: 14, r: 2.3 })],
 };
 
-/** Whether a year is in the archive or closed, in a word. */
-const yearState = (year) => (state.config.archivedYears.includes(year) ? t('inArchive') : state.config.closedYears.includes(year) ? t('yearStates.closed') : null);
+/** Whether a year is in the archive, closed, or a plan that is not closed, in a word. */
+function yearState(year) {
+  if (state.config.archivedYears.includes(year)) return t('inArchive');
+  if (state.config.closedYears.includes(year)) return t('yearStates.closed');
+  const turn = yearTurn(state, currentDate());
+  return turn?.next === year && isStarted(turn) ? t('yearStates.draft') : null;
+}
 
 /** The list of the years. One without a folder is there, but cannot be chosen, and says why. */
-const chooseYear = (anchor) => openMenu(anchor, yearsToChoose(state, currentDate()).map(({ year, exists }) => ({
-  text: String(year), detail: yearState(year), current: year === state.year, blocked: !exists && t('noFolder', { year }), action: () => selectYear(year),
-})), 'year-menu');
+function chooseYear(anchor) {
+  const next = yearTurn(state, currentDate())?.next;
+  openMenu(anchor, yearsToChoose(state, currentDate()).map(({ year, exists }) => ({
+    text: String(year), detail: yearState(year), current: year === state.year, blocked: !exists && t(year === next ? 'plan.startFirst' : 'noFolder', { year }), action: () => selectYear(year),
+  })), 'year-menu');
+}
 
 const TAB_ICONS = {
   overview: () => actionIcon('overview', 22), monthly: () => actionIcon('calendar', 22), tariffs: () => billIcon('electricity', 22), car: () => vehicleIcon('car', 22),
@@ -197,9 +205,18 @@ function openCard(page, id) {
   else location.hash = `#/${page}`;
 }
 
-/** Closes a year and shows the expenses of the next one, ready to be filled in. */
+/** Starts the plan of the next year, and shows what there is to confirm. The year in use stays the same. */
+async function startPlan({ year, next }) {
+  if (!await change(() => api.startPlan(next))) return;
+  Object.assign(state, { year, compareYear: null });
+  if (currentPage() === 'closing') await render();
+  openCard('closing', 'plan');
+}
+
+/** Closes a year. The one in use closes with the plan of the next one, whose expenses are shown, ready to be filled in. */
 async function closeYear(year) {
-  if (!await change(() => api.closeYear(year))) return;
+  const isInUse = yearTurn(state, currentDate())?.year === year;
+  if (!await change(() => api.closeYear(year)) || !isInUse) return;
   if (currentPage() !== 'monthly') openExpenses(year + 1, null);
   else await selectYear(year + 1).then(scrollToSection);
 }
@@ -234,9 +251,9 @@ export async function render() {
     openYear,
     openExpenses,
     openCard,
+    startPlan,
     closeYear,
     reopenYear: (year) => change(() => api.reopenYear(year)),
-    hideNotice: () => show({ noticeHidden: true }),
   };
   const [content, shownNotices] = await Promise.all([PAGES[page](context), notices(context)]);
   if (thisRender !== renderCount) return false; // the user already moved on
@@ -271,9 +288,7 @@ export async function start() {
   state.lastPurchase = null;
   try {
     Object.assign(state, await api.state());
-    // Until it is closed, last year is still the one in use.
-    const end = yearEnd(state, currentDate());
-    state.year = end?.canClose ? end.year : managedYear(currentDate());
+    state.year = defaultYear(state, currentDate());
     window.addEventListener('hashchange', onPageChange); // the same one is only added once, when it starts again
     await render();
   } catch (error) {
